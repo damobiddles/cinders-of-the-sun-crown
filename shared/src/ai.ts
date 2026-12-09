@@ -6,18 +6,24 @@ import {
   moveHeroToZone,
   resolveEnemyAttack,
   resolveHeroAbility,
+  tickEnemyStartOfTurn,
   type RngFn,
 } from './rules.js';
 
 export function runEnemyAiTurn(params: {
   enemy: Enemy;
   heroes: Hero[];
+  allEnemies?: Enemy[];
   round: number;
   rng?: RngFn;
 }): CombatEvent[] {
-  const { enemy, heroes, round } = params;
+  const { enemy, heroes, allEnemies, round } = params;
   const rng = params.rng ?? defaultRng;
   if (enemy.hp <= 0) return [];
+
+  const events: CombatEvent[] = [];
+  const regenEvt = tickEnemyStartOfTurn(enemy, round, rng);
+  if (regenEvt) events.push(regenEvt);
 
   const validTargets = getValidHeroTargetsForEnemy(enemy.attackKind, heroes);
   if (validTargets.length === 0) return [];
@@ -44,8 +50,9 @@ export function runEnemyAiTurn(params: {
     chosen = sorted[0];
   }
 
-  const res = resolveEnemyAttack({ enemy, targetHero: chosen, heroes, round, rng });
-  return res.ok ? [res.event] : [];
+  const res = resolveEnemyAttack({ enemy, targetHero: chosen, heroes, allEnemies, round, rng });
+  if (res.ok) events.push(res.event);
+  return events;
 }
 
 export function runCompanionAiTurn(params: {

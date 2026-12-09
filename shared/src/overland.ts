@@ -25,6 +25,7 @@ import { advanceQuestsOnHexMove, buildInitialGhostQuests } from './blueFeatherIn
 import { buildInitialBounties } from './bounties.js';
 import { unlockCodex } from './lore.js';
 import { buildInitialPathLairs } from './paths.js';
+import { buildThemedOverlandPack } from './bestiary.js';
 
 export const OVERLAND_COLS = 24;
 export const OVERLAND_ROWS = 16;
@@ -411,113 +412,15 @@ export function buildOverlandAmbush(
   terrain: TerrainType,
   partyLevel: number,
   partySize: number,
-  gearScore = 0
+  gearScore = 0,
+  timeOfDay: TimeOfDay = 'DAY',
+  rng: RngFn = defaultRng
 ): { title: string; targetNumber: number; enemies: Enemy[] } {
-  const raw: Enemy[] =
-    terrain === 'SWAMP'
-      ? [
-          {
-            id: uid('enemy'),
-            name: 'Bog Lurker',
-            zone: 'ENEMY_FRONTLINE',
-            hearts: 2,
-            maxHp: 12,
-            hp: 12,
-            attackBonus: 3,
-            attackKind: 'MELEE',
-            effortDie: 6,
-            damageBonus: 1,
-            intent: 'Mire Claw (d6+1)',
-          },
-          {
-            id: uid('enemy'),
-            name: 'Mire Spitter',
-            zone: 'ENEMY_BACKLINE',
-            hearts: 1,
-            maxHp: 8,
-            hp: 8,
-            attackBonus: 3,
-            attackKind: 'BALLISTIC',
-            effortDie: 4,
-            damageBonus: 1,
-            intent: 'Venom Glob (d4+1)',
-          },
-        ]
-      : terrain === 'MOUNTAIN' || terrain === 'VOLCANO' || terrain === 'BARREN'
-        ? [
-            {
-              id: uid('enemy'),
-              name: 'Crag Ravager',
-              zone: 'ENEMY_FRONTLINE',
-              hearts: 2,
-              maxHp: 14,
-              hp: 14,
-              attackBonus: 4,
-              attackKind: 'MELEE',
-              effortDie: 6,
-              damageBonus: 2,
-              intent: 'Stone Maul (d6+2)',
-            },
-            {
-              id: uid('enemy'),
-              name: 'Ash Cultist',
-              zone: 'ENEMY_BACKLINE',
-              hearts: 1,
-              maxHp: 9,
-              hp: 9,
-              attackBonus: 3,
-              attackKind: 'RANGED_SPELL',
-              effortDie: 6,
-              damageBonus: 1,
-              intent: 'Cinder Bolt (d6+1)',
-            },
-          ]
-        : [
-            {
-              id: uid('enemy'),
-              name: 'Bandit Cutthroat',
-              zone: 'ENEMY_FRONTLINE',
-              hearts: 1,
-              maxHp: 9,
-              hp: 9,
-              attackBonus: 2,
-              attackKind: 'MELEE',
-              effortDie: 6,
-              damageBonus: 1,
-              intent: 'Shortblade (d6+1)',
-            },
-            {
-              id: uid('enemy'),
-              name: 'Road Brigand',
-              zone: 'ENEMY_FRONTLINE',
-              hearts: 1,
-              maxHp: 10,
-              hp: 10,
-              attackBonus: 2,
-              attackKind: 'MELEE',
-              effortDie: 6,
-              damageBonus: 0,
-              intent: 'Club (d6)',
-            },
-            {
-              id: uid('enemy'),
-              name: 'Highway Archer',
-              zone: 'ENEMY_BACKLINE',
-              hearts: 1,
-              maxHp: 7,
-              hp: 7,
-              attackBonus: 3,
-              attackKind: 'BALLISTIC',
-              effortDie: 4,
-              damageBonus: 1,
-              intent: 'Hunting Bow (d4+1)',
-            },
-          ];
-
+  const pack = buildThemedOverlandPack(terrain, timeOfDay, rng);
   const baseTN = terrain === 'VOLCANO' ? 14 : terrain === 'SWAMP' || terrain === 'MOUNTAIN' ? 12 : 11;
-  const scaled = scaleEncounterForParty(raw, baseTN, partyLevel, partySize, gearScore);
+  const scaled = scaleEncounterForParty(pack.enemies, baseTN, partyLevel, partySize, gearScore);
   return {
-    title: `${terrain} Ambush`,
+    title: pack.title,
     targetNumber: scaled.targetNumber,
     enemies: scaled.enemies,
   };
@@ -737,7 +640,9 @@ export function movePartyToHex(params: {
         target.terrain,
         partyLevel,
         heroes.length,
-        getAverageGearScore(heroes)
+        getAverageGearScore(heroes),
+        overland.timeOfDay,
+        rng
       )
     : null;
   overland.pendingEvent = d100.pendingEvent;

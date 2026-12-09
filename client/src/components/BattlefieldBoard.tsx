@@ -1,5 +1,6 @@
 import React from 'react';
 import {
+  ENEMY_TRAIT_META,
   PATH_CATALOG,
   PLAYER_ZONE_ORDER,
   ZONE_META,
@@ -229,6 +230,25 @@ export const BattlefieldBoard: React.FC<Props> = ({
             🔥 LAST STAND
           </div>
         )}
+        {((h.bleedRounds ?? 0) > 0 || (h.poisonRounds ?? 0) > 0 || (h.webbedRounds ?? 0) > 0) && (
+          <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginTop: 4 }}>
+            {(h.bleedRounds ?? 0) > 0 && (
+              <span className="badge" style={{ background: 'rgba(239,68,68,0.22)', color: '#fca5a5', fontSize: '0.64rem', padding: '1px 6px' }} title="Bleeding: 2 dmg at start of turn (heal to cleanse)">
+                🩸 Bleed ({h.bleedRounds})
+              </span>
+            )}
+            {(h.poisonRounds ?? 0) > 0 && (
+              <span className="badge" style={{ background: 'rgba(34,197,94,0.2)', color: '#86efac', fontSize: '0.64rem', padding: '1px 6px' }} title="Poisoned: 2 dmg at start of turn (heal to cleanse)">
+                ☠ Poison ({h.poisonRounds})
+              </span>
+            )}
+            {(h.webbedRounds ?? 0) > 0 && (
+              <span className="badge" style={{ background: 'rgba(226,232,240,0.18)', color: '#e2e8f0', fontSize: '0.64rem', padding: '1px 6px' }} title="Webbed: 0 Move on next turn">
+                🕸 Webbed
+              </span>
+            )}
+          </div>
+        )}
       </div>
     );
   };
@@ -313,6 +333,29 @@ export const BattlefieldBoard: React.FC<Props> = ({
                   <span>{e.hp}/{e.maxHp}</span>
                   <span style={{ fontSize: 'var(--text-xs)', color: '#cbd5e1', fontWeight: 500 }}>{e.intent}</span>
                 </div>
+                {e.traits && e.traits.length > 0 && (
+                  <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginTop: 5 }}>
+                    {e.traits.map((t) => {
+                      const meta = ENEMY_TRAIT_META[t];
+                      return (
+                        <span
+                          key={t}
+                          className="badge"
+                          title={meta.description}
+                          style={{
+                            background: 'rgba(15, 20, 32, 0.72)',
+                            border: `1px solid ${meta.color}66`,
+                            color: meta.color,
+                            fontSize: '0.64rem',
+                            padding: '1px 6px',
+                          }}
+                        >
+                          {meta.icon} {meta.short}
+                        </span>
+                      );
+                    })}
+                  </div>
+                )}
                 <div className="hp-bar-track" aria-hidden="true">
                   <div
                     className="hp-bar-fill enemy"

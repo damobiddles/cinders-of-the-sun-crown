@@ -349,6 +349,8 @@ export function resolveHeroAbility(params: {
       const roll = rollDie(ability.effortDie, rng);
       const healAmt = Math.max(1, roll + (ability.bonusDamage ?? 0) + getHeroEffortBonus(hero, 'HEAL_PRAYER'));
       hero.hp = Math.min(hero.maxHp, hero.hp + healAmt);
+      hero.bleedRounds = 0;
+      hero.poisonRounds = 0;
       events.push({
         id: uid('evt', rng),
         timestamp: Date.now(),
@@ -433,6 +435,8 @@ export function resolveHeroAbility(params: {
     );
     const wasDying = ally.hp <= 0;
     ally.hp = Math.min(ally.maxHp, Math.max(0, ally.hp) + healAmount);
+    ally.bleedRounds = 0;
+    ally.poisonRounds = 0;
     if (wasDying && ally.hp > 0) {
       ally.dyingTimer = null;
     }
@@ -878,6 +882,8 @@ export function attemptRecovery(
 
   const heal = Math.max(1, rollDie(6, rng) + con);
   hero.hp = Math.min(hero.maxHp, hero.hp + heal);
+  hero.bleedRounds = 0;
+  hero.poisonRounds = 0;
   return {
     ok: true,
     event: {
@@ -993,14 +999,94 @@ export function tickDyingHero(
   };
 }
 
+export function clearHeroCombatStatuses(heroes: Hero[]): void {
+  for (const h of heroes) {
+    h.bleedRounds = 0;
+    h.poisonRounds = 0;
+    h.webbedRounds = 0;
+  }
+}
+
+export function tickHeroCombatStatuses(
+  hero: Hero,
+  round: number,
+  rng: RngFn = defaultRng
+): CombatEvent | null {
+  if (hero.hp <= 0) return null;
+  const notes: string[] = [];
+  let totalDot = 0;
+
+  if ((hero.bleedRounds ?? 0) > 0) {
+    totalDot += 2;
+    hero.bleedRounds = (hero.bleedRounds ?? 1) - 1;
+    notes.push('Bleed -2 HP');
+  }
+  if ((hero.poisonRounds ?? 0) > 0) {
+    totalDot += 2;
+    hero.poisonRounds = (hero.poisonRounds ?? 1) - 1;
+    notes.push('Poison -2 HP');
+  }
+  if ((hero.webbedRounds ?? 0) > 0) {
+    hero.moveRemaining = 0;
+    hero.webbedRounds = (hero.webbedRounds ?? 1) - 1;
+    notes.push('Webbed (0 Move)');
+  }
+
+  if (notes.length === 0) return null;
+  if (totalDot > 0) {
+    hero.hp = Math.max(0, hero.hp - totalDot);
+    if (hero.hp === 0 && hero.dyingTimer === null) {
+      hero.dyingTimer = rollDie(4, rng);
+    }
+  }
+  return {
+    id: uid('evt', rng),
+    timestamp: Date.now(),
+    round,
+    actorId: hero.id,
+    actorName: hero.name,
+    actorSide: 'GM',
+    targetId: hero.id,
+    vfxKind: 'HAZARD',
+    summary: `${hero.name} suffers ${notes.join(', ')}${hero.hp === 0 ? ' — HERO DOWN!' : ''}.`,
+    finalValue: totalDot > 0 ? totalDot : undefined,
+  };
+}
+
+export function tickEnemyStartOfTurn(
+  enemy: Enemy,
+  round: number,
+  rng: RngFn = defaultRng
+): CombatEvent | null {
+  if (enemy.hp <= 0) return null;
+  if (enemy.traits?.includes('REGENERATE') && enemy.hp < enemy.maxHp) {
+    const healed = Math.min(3, enemy.maxHp - enemy.hp);
+    enemy.hp += healed;
+    return {
+      id: uid('evt', rng),
+      timestamp: Date.now(),
+      round,
+      actorId: enemy.id,
+      actorName: enemy.name,
+      actorSide: 'ENEMY',
+      targetId: enemy.id,
+      vfxKind: 'RECOVERY',
+      summary: `${enemy.name} regenerates +${healed} HP (${enemy.hp}/${enemy.maxHp}).`,
+      finalValue: healed,
+    };
+  }
+  return null;
+}
+
 export function resolveEnemyAttack(params: {
   enemy: Enemy;
   targetHero: Hero;
   heroes: Hero[];
+  allEnemies?: Enemy[];
   round: number;
   rng?: RngFn;
 }): { ok: true; event: CombatEvent } | { ok: false; reason: string } {
-  const { enemy, targetHero, heroes, round } = params;
+  const { enemy, targetHero, heroes, allEnemies, round } = params;
   const rng = params.rng ?? defaultRng;
 
   const valid = getValidHeroTargetsForEnemy(enemy.attackKind, heroes);
@@ -1011,10 +1097,19 @@ export function resolveEnemyAttack(params: {
     };
   }
 
+  const traits = enemy.traits ?? [];
+  const packFrenzyActive =
+    traits.includes('PACK_FRENZY') &&
+    Boolean(
+      enemy.family &&
+        allEnemies?.some((e) => e.id !== enemy.id && e.hp > 0 && e.family === enemy.family)
+    );
+  const effectiveAtkBonus = enemy.attackBonus + (packFrenzyActive ? 2 : 0);
+
   const ac = getEffectiveAC(targetHero, heroes);
   const d20 = rollDie(20, rng);
   const isCrit = d20 === 20;
-  const total = d20 + enemy.attackBonus;
+  const total = d20 + effectiveAtkBonus;
   const isHit = isCrit || (d20 !== 1 && total >= ac);
 
   if (!isHit) {
@@ -1031,7 +1126,7 @@ export function resolveEnemyAttack(params: {
         vfxKind: enemy.attackKind,
         summary: `${enemy.name} (${enemy.attackKind}) attacks ${targetHero.name} and misses (${total} vs AC ${ac}).`,
         d20Roll: d20,
-        statBonus: enemy.attackBonus,
+        statBonus: effectiveAtkBonus,
         targetNumber: ac,
         isHit: false,
       },
@@ -1042,11 +1137,47 @@ export function resolveEnemyAttack(params: {
   const effortRoll = rollDie(effDie, rng);
   const enragedBonus =
     enemy.affix === 'ENRAGED' && enemy.hp <= Math.floor(enemy.maxHp / 2) ? 2 : 0;
-  const dmg = Math.max(1, effortRoll + enemy.damageBonus + enragedBonus);
+  const packDmgBonus = packFrenzyActive ? 2 : 0;
+  const dmg = Math.max(1, effortRoll + enemy.damageBonus + enragedBonus + packDmgBonus);
   targetHero.hp = Math.max(0, targetHero.hp - dmg);
   if (targetHero.hp === 0 && targetHero.dyingTimer === null) {
     targetHero.dyingTimer = rollDie(4, rng);
   }
+
+  const traitNotes: string[] = [];
+  if (packFrenzyActive) traitNotes.push('Pack Frenzy');
+  if (traits.includes('BLEED') && targetHero.hp > 0) {
+    targetHero.bleedRounds = Math.max(targetHero.bleedRounds ?? 0, 2);
+    traitNotes.push('Bleeding');
+  }
+  if (traits.includes('POISON') && targetHero.hp > 0) {
+    targetHero.poisonRounds = Math.max(targetHero.poisonRounds ?? 0, 2);
+    traitNotes.push('Poisoned');
+  }
+  if (traits.includes('WEB_PIN') && targetHero.hp > 0) {
+    targetHero.webbedRounds = Math.max(targetHero.webbedRounds ?? 0, 1);
+    traitNotes.push('Webbed');
+  }
+  if (traits.includes('LIFE_DRAIN')) {
+    const drained = Math.max(2, Math.floor(dmg / 2));
+    const before = enemy.hp;
+    enemy.hp = Math.min(enemy.maxHp, enemy.hp + drained);
+    if (enemy.hp > before) traitNotes.push(`Drained +${enemy.hp - before} HP`);
+  }
+  if (traits.includes('SPLASH_BOMB')) {
+    const splashTarget = heroes.find(
+      (h) => h.id !== targetHero.id && h.hp > 0 && h.zone === targetHero.zone
+    );
+    if (splashTarget) {
+      splashTarget.hp = Math.max(0, splashTarget.hp - 2);
+      if (splashTarget.hp === 0 && splashTarget.dyingTimer === null) {
+        splashTarget.dyingTimer = rollDie(4, rng);
+      }
+      traitNotes.push(`Splashed ${splashTarget.name} for 2`);
+    }
+  }
+
+  const traitSuffix = traitNotes.length > 0 ? ` [${traitNotes.join(' • ')}]` : '';
 
   return {
     ok: true,
@@ -1059,9 +1190,9 @@ export function resolveEnemyAttack(params: {
       actorSide: 'ENEMY',
       targetId: targetHero.id,
       vfxKind: enemy.attackKind,
-      summary: `${enemy.name} hits ${targetHero.name} for ${dmg} damage (${total} vs AC ${ac})${targetHero.hp === 0 ? ' — HERO DOWN (DYING)!' : ''}${isCrit ? ' [CRIT!]' : ''}.`,
+      summary: `${enemy.name} hits ${targetHero.name} for ${dmg} damage (${total} vs AC ${ac})${traitSuffix}${targetHero.hp === 0 ? ' — HERO DOWN (DYING)!' : ''}${isCrit ? ' [CRIT!]' : ''}.`,
       d20Roll: d20,
-      statBonus: enemy.attackBonus,
+      statBonus: effectiveAtkBonus,
       targetNumber: ac,
       isHit: true,
       isCrit,

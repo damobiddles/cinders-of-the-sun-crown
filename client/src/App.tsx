@@ -1350,6 +1350,7 @@ export default function App() {
         {showCodex && room.overland && (
           <CodexModal
             unlockedIds={room.overland.unlockedCodexIds ?? []}
+            bestiaryKills={room.overland.bestiaryKills ?? {}}
             onClose={() => setShowCodex(false)}
           />
         )}

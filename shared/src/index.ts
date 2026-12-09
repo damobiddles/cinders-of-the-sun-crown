@@ -12,3 +12,4 @@ export * from './lore.js';
 export * from './bounties.js';
 export * from './lootGenerator.js';
 export * from './paths.js';
+export * from './bestiary.js';

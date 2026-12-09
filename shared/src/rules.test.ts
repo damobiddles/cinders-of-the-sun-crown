@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   ALL_PATH_IDS,
+  BESTIARY,
   BLUE_FEATHER_GHOSTS,
   CURATED_SIGNATURE_LOOT,
   PATH_CATALOG,
@@ -17,12 +18,15 @@ import {
   buildDungeonFloorplan,
   buildEncounterForDungeonRoom,
   buildOverlandState,
+  buildThemedOverlandPack,
   buyShopItemForHero,
   canHeroUseAbility,
   canMoveToDungeonRoom,
   canMoveToHex,
   chargePartyServiceGold,
   cleanseHeroAilments,
+  clearHeroCombatStatuses,
+  createEnemyFromBestiary,
   createHeroFromDraft,
   digBuriedTreasure,
   equipFromBackpack,
@@ -50,6 +54,8 @@ import {
   playGhostDiceGame,
   resolveEnemyAttack,
   resolveHeroAbility,
+  tickEnemyStartOfTurn,
+  tickHeroCombatStatuses,
   resolveRoomChoice,
   rollExplodingRarity,
   rollLootDraftChoices,
@@ -1109,5 +1115,108 @@ describe('Four Zones & ICRPG Rules Engine', () => {
     }
 
     assert.equal(sanitizeImportedHero({ classId: 'BOGUS' }, 'p1').ok, false);
+  });
+
+  it('provides 24 Bestiary foes, nocturnal ambushes, and all 7 Signature Monster Traits', () => {
+    assert.equal(BESTIARY.length, 24);
+    for (const entry of BESTIARY) {
+      const e = createEnemyFromBestiary(entry.id);
+      assert.equal(e.bestiaryId, entry.id);
+      assert.ok(e.portraitKey && e.portraitKey.startsWith('enemy-'));
+      assert.ok(e.maxHp > 0);
+    }
+
+    // Nocturnal ambush at NIGHT with low rng draws a nocturnal Undead/Wolf pack
+    const nightPack = buildThemedOverlandPack('GRASSLAND', 'NIGHT', () => 0.1);
+    assert.ok(nightPack.enemies.length >= 2);
+    assert.ok(
+      nightPack.enemies.some((e) => e.family === 'UNDEAD' || e.family === 'BEAST')
+    );
+
+    // Pack Frenzy + Bleed on Dire Wolves
+    const h1 = makeWarrior();
+    h1.zone = 'OPEN';
+    h1.maxHp = 30;
+    h1.hp = 30;
+    const h2 = makeMage();
+    h2.zone = 'OPEN';
+    h2.maxHp = 25;
+    h2.hp = 25;
+
+    const wolf1 = createEnemyFromBestiary('dire_wolf');
+    const wolf2 = createEnemyFromBestiary('dire_wolf');
+    const wolfHit = resolveEnemyAttack({
+      enemy: wolf1,
+      targetHero: h1,
+      heroes: [h1, h2],
+      allEnemies: [wolf1, wolf2],
+      round: 1,
+      rng: () => 0.9, // guaranteed hit
+    });
+    assert.equal(wolfHit.ok, true);
+    if (wolfHit.ok) {
+      assert.equal(wolfHit.event.isHit, true);
+      assert.equal(wolfHit.event.statBonus, wolf1.attackBonus + 2); // Pack Frenzy +2
+      assert.equal(h1.bleedRounds, 2);
+    }
+
+    // Web Pin + Poison + Hero turn tick
+    const hag = createEnemyFromBestiary('mire_hag');
+    resolveEnemyAttack({
+      enemy: hag,
+      targetHero: h1,
+      heroes: [h1, h2],
+      allEnemies: [hag],
+      round: 1,
+      rng: () => 0.9,
+    });
+    assert.equal(h1.poisonRounds, 2);
+    assert.equal(h1.webbedRounds, 1);
+
+    h1.moveRemaining = 1;
+    const hpBeforeTick = h1.hp;
+    const tickEvt = tickHeroCombatStatuses(h1, 2);
+    assert.ok(tickEvt);
+    assert.equal(h1.hp, hpBeforeTick - 4); // 2 bleed + 2 poison
+    assert.equal(h1.moveRemaining, 0); // Webbed!
+
+    // Life Drain on Dread Wraith
+    const wraith = createEnemyFromBestiary('dread_wraith');
+    wraith.hp = 4;
+    resolveEnemyAttack({
+      enemy: wraith,
+      targetHero: h1,
+      heroes: [h1, h2],
+      allEnemies: [wraith],
+      round: 2,
+      rng: () => 0.9,
+    });
+    assert.ok(wraith.hp > 4);
+
+    // Regenerate on Cave Troll
+    const troll = createEnemyFromBestiary('cave_troll');
+    troll.hp = 10;
+    const regenEvt = tickEnemyStartOfTurn(troll, 2);
+    assert.ok(regenEvt);
+    assert.equal(troll.hp, 13);
+
+    // Splash Bomb on Goblin Sapper hits second hero in same zone
+    const sapper = createEnemyFromBestiary('goblin_sapper');
+    const h2BeforeSplash = h2.hp;
+    resolveEnemyAttack({
+      enemy: sapper,
+      targetHero: h1,
+      heroes: [h1, h2],
+      allEnemies: [sapper],
+      round: 2,
+      rng: () => 0.9,
+    });
+    assert.equal(h2.hp, h2BeforeSplash - 2);
+
+    // Clear statuses on combat end
+    clearHeroCombatStatuses([h1, h2]);
+    assert.equal(h1.bleedRounds, 0);
+    assert.equal(h1.poisonRounds, 0);
+    assert.equal(h1.webbedRounds, 0);
   });
 });

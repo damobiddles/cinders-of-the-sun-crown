@@ -8,6 +8,7 @@ import type {
 } from './types.js';
 import { defaultRng, getHeroStat, rollDie, uid, type RngFn } from './rules.js';
 import { scaleEncounterForParty } from './scaling.js';
+import { createEnemyFromBestiary } from './bestiary.js';
 
 export function buildDungeonFloorplan(dungeonId = 'ashenfell'): DungeonFloorplanState {
   if (dungeonId === 'mirehold') {
@@ -523,62 +524,23 @@ export function buildEncounterForDungeonRoom(
   };
 
   if (roomId === 'armory' || roomId === 'sludge_hall' || roomId === 'guardhall') {
-    const enemies: Enemy[] = [
-      {
-        id: uid('enemy'),
-        name: 'Goblin Raider',
-        zone: 'ENEMY_FRONTLINE',
-        hearts: 1,
-        maxHp: 8,
-        hp: 8,
-        attackBonus: 2,
-        attackKind: 'MELEE',
-        effortDie: 6,
-        damageBonus: 1,
-        intent: 'Melee Slash (d6+1)',
-      },
-      {
-        id: uid('enemy'),
-        name: 'Goblin Shield-Scrapper',
-        zone: 'ENEMY_FRONTLINE',
-        hearts: 1,
-        maxHp: 10,
-        hp: 10,
-        attackBonus: 2,
-        attackKind: 'MELEE',
-        effortDie: 6,
-        damageBonus: 0,
-        intent: 'Rusty Cleaver (d6)',
-      },
-      {
-        id: uid('enemy'),
-        name: 'Goblin Slinger',
-        zone: 'ENEMY_BACKLINE',
-        hearts: 1,
-        maxHp: 6,
-        hp: 6,
-        attackBonus: 3,
-        attackKind: 'BALLISTIC',
-        effortDie: 4,
-        damageBonus: 1,
-        intent: 'Sling Stone (d4+1, hits Ranged)',
-      },
-    ];
-    if (scale >= 3) {
-      enemies.push({
-        id: uid('enemy'),
-        name: 'Goblin Slinger II',
-        zone: 'ENEMY_BACKLINE',
-        hearts: 1,
-        maxHp: 6,
-        hp: 6,
-        attackBonus: 3,
-        attackKind: 'BALLISTIC',
-        effortDie: 4,
-        damageBonus: 1,
-        intent: 'Sling Stone (d4+1, hits Ranged)',
-      });
-    }
+    const packIds =
+      dungeon.dungeonId === 'mirehold'
+        ? scale >= 3
+          ? ['bog_lurker', 'broodfang_spider', 'venom_spitter', 'crypt_ghoul']
+          : ['bog_lurker', 'broodfang_spider', 'venom_spitter']
+        : dungeon.dungeonId === 'frostpeak'
+          ? scale >= 3
+            ? ['iron_dwarf_berserker', 'orc_cleaver', 'goblin_sapper', 'dire_wolf']
+            : ['iron_dwarf_berserker', 'orc_cleaver', 'goblin_sapper']
+          : dungeon.dungeonId === 'caldera'
+            ? scale >= 3
+              ? ['obsidian_gargoyle', 'bone_knight', 'cinder_pyromancer', 'ash_cultist']
+              : ['obsidian_gargoyle', 'bone_knight', 'cinder_pyromancer']
+            : scale >= 3
+              ? ['orc_cleaver', 'goblin_skitterer', 'goblin_sapper', 'goblin_hex_shaman']
+              : ['orc_cleaver', 'goblin_skitterer', 'goblin_sapper'];
+    const enemies: Enemy[] = packIds.map((id) => createEnemyFromBestiary(id));
     return finalize(enemies, node.targetNumber, node.backdropIndex, {
       name: 'Crumbling Archway',
       description: 'Every 3 rounds, falling masonry strikes the Open zone for 2 damage.',
@@ -590,94 +552,36 @@ export function buildEncounterForDungeonRoom(
   }
 
   if (roomId === 'crypt') {
-    const enemies: Enemy[] = [
-      {
-        id: uid('enemy'),
-        name: 'Bone Shieldbearer',
-        zone: 'ENEMY_FRONTLINE',
-        hearts: 2,
-        maxHp: 14,
-        hp: 14,
-        attackBonus: 3,
-        attackKind: 'MELEE',
-        effortDie: 6,
-        damageBonus: 2,
-        intent: 'Bone Halberd (d6+2)',
-      },
-      {
-        id: uid('enemy'),
-        name: 'Necro-Acolyte',
-        zone: 'ENEMY_BACKLINE',
-        hearts: 1,
-        maxHp: 10,
-        hp: 10,
-        attackBonus: 3,
-        attackKind: 'RANGED_SPELL',
-        effortDie: 6,
-        damageBonus: 2,
-        intent: 'Shadow Bolt (hits Ranged)',
-      },
-    ];
-    if (scale >= 3) {
-      enemies.push({
-        id: uid('enemy'),
-        name: 'Grave Hound',
-        zone: 'ENEMY_FRONTLINE',
-        hearts: 1,
-        maxHp: 10,
-        hp: 10,
-        attackBonus: 4,
-        attackKind: 'MELEE',
-        effortDie: 6,
-        damageBonus: 1,
-        intent: 'Rending Bite (d6+1)',
-      });
-    }
+    const packIds =
+      dungeon.dungeonId === 'mirehold'
+        ? scale >= 3
+          ? ['crypt_ghoul', 'broodfang_spider', 'mire_hag']
+          : ['crypt_ghoul', 'mire_hag']
+        : dungeon.dungeonId === 'frostpeak'
+          ? scale >= 3
+            ? ['winterfang_alpha', 'dire_wolf', 'obsidian_gargoyle']
+            : ['winterfang_alpha', 'dire_wolf']
+          : dungeon.dungeonId === 'caldera'
+            ? scale >= 3
+              ? ['bone_knight', 'dread_wraith', 'necromancer_acolyte']
+              : ['bone_knight', 'necromancer_acolyte']
+            : scale >= 3
+              ? ['bone_knight', 'dire_wolf', 'necromancer_acolyte']
+              : ['bone_knight', 'necromancer_acolyte'];
+    const enemies: Enemy[] = packIds.map((id) => createEnemyFromBestiary(id));
     return finalize(enemies, node.targetNumber, node.backdropIndex, null);
   }
 
   if (roomId === 'bridge') {
-    const enemies: Enemy[] = [
-      {
-        id: uid('enemy'),
-        name: 'Bone Shieldbearer',
-        zone: 'ENEMY_FRONTLINE',
-        hearts: 2,
-        maxHp: 14,
-        hp: 14,
-        attackBonus: 3,
-        attackKind: 'MELEE',
-        effortDie: 6,
-        damageBonus: 2,
-        intent: 'Bone Halberd (d6+2)',
-      },
-      {
-        id: uid('enemy'),
-        name: 'Grave Hound',
-        zone: 'ENEMY_FRONTLINE',
-        hearts: 1,
-        maxHp: 10,
-        hp: 10,
-        attackBonus: 4,
-        attackKind: 'MELEE',
-        effortDie: 6,
-        damageBonus: 1,
-        intent: 'Rending Bite (d6+1)',
-      },
-      {
-        id: uid('enemy'),
-        name: 'Risen Marksman',
-        zone: 'ENEMY_BACKLINE',
-        hearts: 1,
-        maxHp: 9,
-        hp: 9,
-        attackBonus: 4,
-        attackKind: 'BALLISTIC',
-        effortDie: 6,
-        damageBonus: 1,
-        intent: 'Bone Bow (d6+1, hits Ranged)',
-      },
-    ];
+    const packIds =
+      dungeon.dungeonId === 'mirehold'
+        ? ['cave_troll', 'bog_lurker', 'mire_hag']
+        : dungeon.dungeonId === 'frostpeak'
+          ? ['cave_troll', 'iron_dwarf_berserker', 'goblin_sapper']
+          : dungeon.dungeonId === 'caldera'
+            ? ['foundry_slag_golem', 'obsidian_gargoyle', 'cinder_pyromancer']
+            : ['bone_knight', 'crypt_ghoul', 'dread_wraith'];
+    const enemies: Enemy[] = packIds.map((id) => createEnemyFromBestiary(id));
     return finalize(enemies, node.targetNumber, node.backdropIndex, {
       name: 'Choking Miasma',
       description: 'Every 2 rounds, necrotic fog deals 2 damage to heroes in Forward.',

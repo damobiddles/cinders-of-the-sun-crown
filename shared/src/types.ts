@@ -184,11 +184,35 @@ export interface Hero {
   pathItems?: PathItem[]; // Dedicated 6-Slot Path Altar
   pathTitle?: string | null; // Earned at 6/6 Path Mastery
   ailments: AilmentType[];
+  bleedRounds?: number;
+  poisonRounds?: number;
+  webbedRounds?: number;
   lastAttempt: LastAttemptInfo | null;
 }
 
+export type EnemyFamily =
+  | 'UNDEAD'
+  | 'BEAST'
+  | 'GREENSKIN'
+  | 'CRAWLER'
+  | 'CONSTRUCT_CULT'
+  | 'FELL_KIN';
+
+export type EnemyTrait =
+  | 'BLEED'
+  | 'POISON'
+  | 'LIFE_DRAIN'
+  | 'REGENERATE'
+  | 'WEB_PIN'
+  | 'PACK_FRENZY'
+  | 'SPLASH_BOMB';
+
 export interface Enemy {
   id: string;
+  bestiaryId?: string;
+  family?: EnemyFamily;
+  traits?: EnemyTrait[];
+  portraitKey?: string;
   name: string;
   zone: EnemyZone;
   hearts: number;
@@ -462,6 +486,7 @@ export interface OverlandState {
   quests: GhostQuestState[];
   bounties: BountyState[];
   unlockedCodexIds: string[];
+  bestiaryKills?: Record<string, number>;
   turnCount: number;
   timeOfDay: TimeOfDay;
   weather: WeatherType;

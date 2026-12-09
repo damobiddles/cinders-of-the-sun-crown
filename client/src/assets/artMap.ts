@@ -57,10 +57,55 @@ export function getHeroPortrait(
   }
 }
 
-export function getEnemyPortrait(enemy: Pick<Enemy, 'name' | 'isBoss' | 'attackKind'>): string {
+export function getPortraitByKey(portraitKey: string): string {
+  return `/assets/art/${portraitKey}.webp`;
+}
+
+export function getEnemyPortrait(
+  enemy: Pick<Enemy, 'name' | 'isBoss' | 'attackKind' | 'portraitKey'>
+): string {
+  if (enemy.portraitKey) {
+    return `/assets/art/${enemy.portraitKey}.webp`;
+  }
   const n = enemy.name.toLowerCase();
   if (enemy.isBoss || n.includes('valkor')) {
     return '/assets/art/boss-valkor.webp';
+  }
+  if (n.includes('wolf') || n.includes('winterfang') || n.includes('boar')) {
+    return '/assets/art/enemy-dire-wolf.webp';
+  }
+  if (n.includes('ghoul')) {
+    return '/assets/art/enemy-ghoul.webp';
+  }
+  if (n.includes('wraith') || n.includes('raven')) {
+    return '/assets/art/enemy-wraith.webp';
+  }
+  if (n.includes('bone knight') || n.includes('shieldbearer')) {
+    return '/assets/art/enemy-bone-knight.webp';
+  }
+  if (n.includes('necromancer') || n.includes('necro-')) {
+    return '/assets/art/enemy-necromancer.webp';
+  }
+  if (n.includes('spider') || n.includes('venom')) {
+    return '/assets/art/enemy-spider.webp';
+  }
+  if (n.includes('troll')) {
+    return '/assets/art/enemy-cave-troll.webp';
+  }
+  if (n.includes('orc')) {
+    return '/assets/art/enemy-orc-brute.webp';
+  }
+  if (n.includes('sapper')) {
+    return '/assets/art/enemy-goblin-sapper.webp';
+  }
+  if (n.includes('shaman')) {
+    return '/assets/art/enemy-goblin-shaman.webp';
+  }
+  if (n.includes('gargoyle') || n.includes('golem')) {
+    return '/assets/art/enemy-gargoyle.webp';
+  }
+  if (n.includes('hag') || n.includes('bog lurker')) {
+    return '/assets/art/enemy-swamp-hag.webp';
   }
   if (n.includes('dwarf') || n.includes('kragos') || n.includes('berserker')) {
     return '/assets/art/enemy-dwarf.webp';

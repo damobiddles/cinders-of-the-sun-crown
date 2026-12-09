@@ -12,6 +12,7 @@ import {
   buildPathLairEncounter,
   buyMerchantOffer,
   cleanseHeroAilments,
+  clearHeroCombatStatuses,
   generateProceduralLoot,
   getHeroAllAbilities,
   makeWildCamp,
@@ -22,6 +23,7 @@ import {
   scoutWildHex,
   socketPathItemOnHero,
   switchHeroPathAndShatter,
+  tickHeroCombatStatuses,
   attemptFleeCombat,
   attemptRecovery,
   autoOptimizeLoadout,
@@ -565,6 +567,8 @@ export class RoomManager {
     for (const ab of getHeroAllAbilities(hero)) {
       if (ab.cooldownRemaining > 0) ab.cooldownRemaining -= 1;
     }
+    const statusEvt = tickHeroCombatStatuses(hero, room.room.round);
+    if (statusEvt) appendLog(room, statusEvt);
   }
 
   private applyPathMasteryCombatStart(room: GameRoomState): void {
@@ -745,6 +749,16 @@ export class RoomManager {
   private checkEncounterOutcome(room: GameRoomState): boolean {
     const allEnemiesDown = room.enemies.every((e) => e.hp <= 0);
     if (allEnemiesDown) {
+      clearHeroCombatStatuses(room.heroes);
+      if (room.overland) {
+        if (!room.overland.bestiaryKills) room.overland.bestiaryKills = {};
+        for (const e of room.enemies) {
+          if (e.bestiaryId) {
+            room.overland.bestiaryKills[e.bestiaryId] =
+              (room.overland.bestiaryKills[e.bestiaryId] ?? 0) + 1;
+          }
+        }
+      }
       const finalBlow = this.tagFinalBlow(room);
 
       if (room.mode === 'CAMPAIGN' && room.overland && room.overland.pendingCombatReturnPhase === 'OVERLAND') {
@@ -1253,6 +1267,7 @@ export class RoomManager {
         const events = runEnemyAiTurn({
           enemy,
           heroes: room.heroes,
+          allEnemies: room.enemies,
           round: room.room.round,
         });
         appendLog(room, ...events);
