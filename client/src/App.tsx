@@ -1,0 +1,1318 @@
+import { Suspense, lazy, useEffect, useRef, useState } from 'react';
+import {
+  getEffectiveAC,
+  getValidEnemyTargetsForHero,
+  isRangedProtected,
+  type Ability,
+  type BattleVictorySummary,
+  type CombatEvent,
+  type GameMode,
+  type GameRoomState,
+  type HeroClassId,
+  type HeroDraftInput,
+  type PlayerZone,
+} from '@four-zones/shared';
+import { getSocket, subscribeNetStats, type NetStats } from './socket.ts';
+import { LobbyScreen } from './components/LobbyScreen.tsx';
+import {
+  BattlefieldBoard,
+  type FloatingPopup,
+  type ProjectileVfx,
+} from './components/BattlefieldBoard.tsx';
+import { ActionBar } from './components/ActionBar.tsx';
+import { DiceTrayAndLog } from './components/DiceTrayAndLog.tsx';
+import { LootDraftModal } from './components/LootDraftModal.tsx';
+import { Dice3DOverlay } from './components/Dice3DOverlay.tsx';
+import { AtmosphereLayer } from './components/AtmosphereLayer.tsx';
+import { DungeonFloorplan } from './components/DungeonFloorplan.tsx';
+import { TurnOrderRibbon } from './components/TurnOrderRibbon.tsx';
+import { DuelClashOverlay } from './components/DuelClashOverlay.tsx';
+import { CombatVictoryModal } from './components/CombatVictoryModal.tsx';
+import { OverlandEventModal } from './components/OverlandEventModal.tsx';
+import { OverlandMap } from './components/OverlandMap.tsx';
+import { PartyPresenceBar } from './components/PartyPresenceBar.tsx';
+import { TableChatDrawer } from './components/TableChatDrawer.tsx';
+import { TradeOfferModal } from './components/TradeOfferModal.tsx';
+const TownHubModal = lazy(() =>
+  import('./components/TownHubModal.tsx').then((m) => ({ default: m.TownHubModal }))
+);
+const RulesGuideModal = lazy(() =>
+  import('./components/RulesGuideModal.tsx').then((m) => ({ default: m.RulesGuideModal }))
+);
+const CharacterSheetModal = lazy(() =>
+  import('./components/CharacterSheetModal.tsx').then((m) => ({ default: m.CharacterSheetModal }))
+);
+const CodexModal = lazy(() =>
+  import('./components/CodexModal.tsx').then((m) => ({ default: m.CodexModal }))
+);
+import {
+  OutcomeSplashOverlay,
+  type OutcomeSplashData,
+} from './components/DmStoryStage.tsx';
+import { REALM_CODEX } from '@four-zones/shared';
+import { soundEngine } from './audio/soundEngine.ts';
+import { getHeroPortrait, preloadCombatPortraits } from './assets/artMap.ts';
+import {
+  BookMarked,
+  HelpCircle,
+  Flame,
+  Music,
+  Shield,
+  Skull,
+  Target,
+  Trophy,
+  Users,
+  Volume2,
+  VolumeX,
+  Wind,
+} from 'lucide-react';
+
+export default function App() {
+  const [room, setRoom] = useState<GameRoomState | null>(null);
+  const [playerId, setPlayerId] = useState<string | null>(() =>
+    sessionStorage.getItem('fz_playerId')
+  );
+  const [error, setError] = useState<string | null>(null);
+  const [selectedAbility, setSelectedAbility] = useState<Ability | null>(null);
+
+  const [muted, setMuted] = useState(false);
+  const [musicOn, setMusicOn] = useState(true);
+  const [ambienceOn, setAmbienceOn] = useState(true);
+  const [showRules, setShowRules] = useState(false);
+  const [showCodex, setShowCodex] = useState(false);
+  const [chatOpen, setChatOpen] = useState(false);
+  const [lastReadChatCount, setLastReadChatCount] = useState(0);
+  const [netStats, setNetStats] = useState<NetStats>({ status: 'offline', rttMs: null, clockOffsetMs: 0 });
+  const [sheetHeroId, setSheetHeroId] = useState<string | null>(null);
+  const [diceEvent, setDiceEvent] = useState<CombatEvent | null>(null);
+  const [duelQueue, setDuelQueue] = useState<CombatEvent[]>([]);
+  const [pendingVictory, setPendingVictory] = useState<BattleVictorySummary | null>(null);
+  const seenVictoryIdRef = useRef<string | null>(null);
+  const seenFinalBlowIdRef = useRef<string | null>(null);
+  const [underAttackUnitId, setUnderAttackUnitId] = useState<string | null>(null);
+  const [popups, setPopups] = useState<Record<string, FloatingPopup>>({});
+  const [hitUnitIds, setHitUnitIds] = useState<Set<string>>(new Set());
+  const [activeVfx, setActiveVfx] = useState<ProjectileVfx | null>(null);
+  const [outcomeSplash, setOutcomeSplash] = useState<OutcomeSplashData | null>(null);
+  const [banner, setBanner] = useState<{
+    id: string;
+    title: string;
+    subtitle?: string;
+    tone: 'GOLD' | 'CRIMSON' | 'ARCANE';
+  } | null>(null);
+
+  const lastSeenEventIdRef = useRef<string | null>(null);
+  const lastRoundRef = useRef<number>(0);
+  const prevRangedExposedRef = useRef<boolean>(false);
+  const prevPhaseRef = useRef<string>('LOBBY');
+  const prevAwaitingClashAckRef = useRef<boolean>(false);
+
+  const triggerBanner = (
+    title: string,
+    subtitle: string | undefined,
+    tone: 'GOLD' | 'CRIMSON' | 'ARCANE'
+  ) => {
+    const id = `${Date.now()}_${Math.random()}`;
+    setBanner({ id, title, subtitle, tone });
+    setTimeout(() => {
+      setBanner((cur) => (cur?.id === id ? null : cur));
+    }, 2150);
+  };
+
+  useEffect(() => {
+    const unlock = () => soundEngine.unlock();
+    window.addEventListener('pointerdown', unlock, { once: true });
+    const unsubNet = subscribeNetStats(setNetStats);
+    return () => {
+      window.removeEventListener('pointerdown', unlock);
+      unsubNet();
+    };
+  }, []);
+
+  useEffect(() => {
+    const socket = getSocket();
+
+    const tryReconnect = () => {
+      const savedRoom = sessionStorage.getItem('fz_roomCode');
+      const savedPlayer = sessionStorage.getItem('fz_playerId');
+      if (savedRoom && savedPlayer) {
+        socket.emit('room:reconnect', { roomCode: savedRoom, playerId: savedPlayer }, (res: { ok: boolean }) => {
+          if (!res.ok) {
+            sessionStorage.removeItem('fz_roomCode');
+            sessionStorage.removeItem('fz_playerId');
+            setPlayerId(null);
+          }
+        });
+      }
+    };
+    tryReconnect();
+    socket.on('connect', tryReconnect);
+
+    const onState = (nextRoom: GameRoomState) => {
+      setRoom(nextRoom);
+      // Preserve Final Blow clash even after phase transitions out of COMBAT!
+      const recentFinalBlow = nextRoom.combatLog
+        .slice(-5)
+        .find((e) => e.isFinalBlow && e.id !== seenFinalBlowIdRef.current);
+      if (recentFinalBlow) {
+        seenFinalBlowIdRef.current = recentFinalBlow.id;
+        setDuelQueue((prev) =>
+          prev.some((e) => e.id === recentFinalBlow.id) ? prev : [...prev, recentFinalBlow]
+        );
+      } else if (nextRoom.phase !== 'COMBAT') {
+        setDuelQueue((prev) => prev.filter((e) => Boolean(e.isFinalBlow)));
+      }
+      if (
+        nextRoom.lastVictorySummary &&
+        nextRoom.lastVictorySummary.id !== seenVictoryIdRef.current
+      ) {
+        seenVictoryIdRef.current = nextRoom.lastVictorySummary.id;
+        setPendingVictory(nextRoom.lastVictorySummary);
+      }
+      setSelectedAbility(null);
+
+      // Adaptive Music, Ambience & Phase Stingers
+      const hasBoss = nextRoom.enemies.some((e) => e.isBoss && e.hp > 0);
+      if (nextRoom.phase === 'EXPLORE' || nextRoom.phase === 'OVERLAND' || nextRoom.phase === 'TOWN') {
+        soundEngine.setMusicState('EXPLORE');
+        soundEngine.setAmbienceState('DUNGEON');
+      } else if (nextRoom.phase === 'COMBAT') {
+        preloadCombatPortraits(nextRoom.heroes, nextRoom.enemies);
+        soundEngine.setMusicState(hasBoss ? 'BOSS' : 'COMBAT');
+        soundEngine.setAmbienceState('SANCTUM');
+        if (prevPhaseRef.current !== 'COMBAT') {
+          soundEngine.playWarHorn();
+        }
+      } else if (nextRoom.phase === 'LOOT_DRAFT') {
+        soundEngine.setMusicState('EXPLORE');
+        soundEngine.setAmbienceState('DUNGEON');
+        if (prevPhaseRef.current !== 'LOOT_DRAFT') {
+          soundEngine.playLoot();
+        }
+      } else if (nextRoom.phase === 'VICTORY') {
+        soundEngine.setMusicState('NONE');
+        soundEngine.setAmbienceState('NONE');
+        if (prevPhaseRef.current !== 'VICTORY') {
+          soundEngine.playVictory();
+        }
+      }
+      prevPhaseRef.current = nextRoom.phase;
+
+      // Detect round transition
+      if (nextRoom.phase === 'COMBAT' && nextRoom.room.round !== lastRoundRef.current) {
+        lastRoundRef.current = nextRoom.room.round;
+        if (nextRoom.room.round > 1) {
+          triggerBanner(
+            `ROUND ${nextRoom.room.round}`,
+            nextRoom.room.hazard &&
+              nextRoom.room.hazard.nextTriggerRound === nextRoom.room.round + 1
+              ? `${nextRoom.room.hazard.name} strikes next round!`
+              : undefined,
+            'GOLD'
+          );
+        }
+      }
+
+      // Detect Defensive broken -> Ranged Exposed tension moment!
+      const hasRangedHero = nextRoom.heroes.some((h) => h.zone === 'RANGED' && h.hp > 0);
+      const rangedExposedNow =
+        nextRoom.phase === 'COMBAT' && hasRangedHero && !isRangedProtected(nextRoom.heroes);
+      if (rangedExposedNow && !prevRangedExposedRef.current) {
+        soundEngine.playTensionGong();
+        triggerBanner(
+          'DEFENSIVE LINE BROKEN!',
+          'Heroes in Ranged are now exposed to enemy melee!',
+          'CRIMSON'
+        );
+      }
+      prevRangedExposedRef.current = rangedExposedNow;
+
+      // If the active player/Leader just acknowledged a clash, sync-clear duelQueue for co-op spectators
+      if (prevAwaitingClashAckRef.current && !nextRoom.awaitingClashAck) {
+        setDuelQueue([]);
+      }
+      prevAwaitingClashAckRef.current = Boolean(nextRoom.awaitingClashAck);
+
+      // Process newest CombatEvent for 3D Dice, SFX, Popups & Projectile VFX
+      const latest = nextRoom.combatLog[nextRoom.combatLog.length - 1];
+      if (latest && latest.id !== lastSeenEventIdRef.current) {
+        lastSeenEventIdRef.current = latest.id;
+        soundEngine.playCombatEvent(latest);
+
+        if (latest.d20Roll !== undefined || latest.effortRoll !== undefined) {
+          setDiceEvent(latest);
+          setTimeout(() => {
+            setDiceEvent((cur) => (cur?.id === latest.id ? null : cur));
+          }, 3400);
+        }
+
+        if (latest.isCrit) {
+          triggerBanner('NAT 20 ULTIMATE!', latest.summary, 'GOLD');
+        } else if (latest.vfxKind === 'HAZARD') {
+          triggerBanner('ROOM HAZARD!', latest.summary, 'CRIMSON');
+        }
+
+        // Unified Center-Stage Duel Clash Showcase (waits for manual Continue)
+        if (
+          (latest.actorSide === 'HERO' || latest.actorSide === 'ENEMY') &&
+          latest.targetId &&
+          latest.vfxKind !== 'HEAL_PRAYER' &&
+          latest.vfxKind !== 'MOVE' &&
+          latest.vfxKind !== 'RECOVERY'
+        ) {
+          setDuelQueue((prev) => (prev.some((e) => e.id === latest.id) ? prev : [...prev, latest]));
+        }
+
+        // Target hero highlight when an enemy strikes
+        if (latest.actorSide === 'ENEMY' && latest.targetId) {
+          setUnderAttackUnitId(latest.targetId);
+          setTimeout(() => {
+            setUnderAttackUnitId((cur) => (cur === latest.targetId ? null : cur));
+          }, 2200);
+        }
+
+        let nextSplash: OutcomeSplashData | null = null;
+        if (latest.summary.includes('DISCOVERED: THE CROOKED RAVEN')) {
+          nextSplash = {
+            id: latest.id,
+            headline: 'DISCOVERED: THE CROOKED RAVEN!',
+            subline: 'A hidden ghost tavern glows beside the forest lake.',
+            tone: 'DISCOVERY',
+          };
+        } else if (latest.summary.includes('contracted ')) {
+          nextSplash = {
+            id: latest.id,
+            headline: 'WILD AILMENT!',
+            subline: latest.summary,
+            tone: 'AILMENT',
+          };
+        }
+        if (nextSplash) {
+          setOutcomeSplash(nextSplash);
+          setTimeout(() => {
+            setOutcomeSplash((cur) => (cur?.id === latest.id ? null : cur));
+          }, 1700);
+        }
+
+        // Projectile / slash streak
+        if (latest.actorId && latest.targetId && latest.actorId !== latest.targetId) {
+          const color =
+            latest.actorSide === 'ENEMY'
+              ? '#ef4444'
+              : latest.vfxKind === 'RANGED_SPELL'
+                ? '#a78bfa'
+                : latest.vfxKind === 'PRAYER' || latest.vfxKind === 'HEAL_PRAYER'
+                  ? '#fde047'
+                  : latest.vfxKind === 'BALLISTIC'
+                    ? '#34d399'
+                    : '#f87171';
+          setActiveVfx({
+            id: latest.id,
+            fromId: latest.actorId,
+            toId: latest.targetId,
+            color,
+            durationMs: latest.actorSide === 'ENEMY' ? 2100 : 750,
+          });
+        }
+
+        // Target popups & hit-shake
+        const targets = latest.targetIds?.length
+          ? latest.targetIds
+          : latest.targetId
+            ? [latest.targetId]
+            : [];
+
+        if (targets.length > 0 && (latest.finalValue !== undefined || latest.isHit === false)) {
+          const isHeal = latest.vfxKind === 'HEAL_PRAYER' || latest.vfxKind === 'RECOVERY';
+          const text =
+            latest.isHit === false
+              ? 'MISS!'
+              : isHeal
+                ? `+${latest.finalValue} HP`
+                : latest.isCrit
+                  ? `CRIT -${latest.finalValue}!`
+                  : `-${latest.finalValue}`;
+          const color =
+            latest.isHit === false
+              ? '#cbd5e1'
+              : isHeal
+                ? '#4ade80'
+                : latest.isCrit
+                  ? '#facc15'
+                  : '#f87171';
+
+          const nextPopups: Record<string, FloatingPopup> = {};
+          const shakeSet = new Set<string>();
+          for (const tid of targets) {
+            nextPopups[tid] = { id: `${latest.id}_${tid}`, text, color };
+            if (latest.isHit !== false && !isHeal) {
+              shakeSet.add(tid);
+            }
+          }
+          setPopups(nextPopups);
+          setHitUnitIds(shakeSet);
+
+          setTimeout(() => {
+            setHitUnitIds(new Set());
+          }, 480);
+          setTimeout(() => {
+            setPopups({});
+          }, 1400);
+        }
+      }
+    };
+
+    const onChatDelta = (payload: { message: NonNullable<GameRoomState['chatMessages']>[number] }) => {
+      if (!payload?.message) return;
+      setRoom((cur) => {
+        if (!cur) return cur;
+        const prev = cur.chatMessages ?? [];
+        if (prev.some((m) => m.id === payload.message.id)) return cur;
+        return { ...cur, chatMessages: [...prev, payload.message].slice(-50) };
+      });
+    };
+
+    const onVoteDelta = (payload: { activeVote: GameRoomState['activeVote'] }) => {
+      setRoom((cur) => (cur ? { ...cur, activeVote: payload.activeVote ?? null } : cur));
+    };
+
+    const onClashAckDelta = (payload: { awaitingClashAck: boolean }) => {
+      if (!payload.awaitingClashAck) {
+        setDuelQueue([]);
+      }
+      prevAwaitingClashAckRef.current = Boolean(payload.awaitingClashAck);
+      setRoom((cur) => (cur ? { ...cur, awaitingClashAck: payload.awaitingClashAck } : cur));
+    };
+
+    socket.on('room:state', onState);
+    socket.on('room:chat', onChatDelta);
+    socket.on('room:vote', onVoteDelta);
+    socket.on('room:clashAck', onClashAckDelta);
+    return () => {
+      socket.off('connect', tryReconnect);
+      socket.off('room:state', onState);
+      socket.off('room:chat', onChatDelta);
+      socket.off('room:vote', onVoteDelta);
+      socket.off('room:clashAck', onClashAckDelta);
+    };
+  }, []);
+
+  const showError = (msg?: string) => {
+    if (!msg) return;
+    setError(msg);
+    setTimeout(() => setError(null), 4000);
+  };
+
+  const handleCreateRoom = (playerName: string, mode: GameMode) => {
+    getSocket().emit(
+      'room:create',
+      { playerName, mode },
+      (res: { ok: boolean; roomCode?: string; playerId?: string; error?: string }) => {
+        if (!res.ok) return showError(res.error);
+        if (res.roomCode && res.playerId) {
+          sessionStorage.setItem('fz_roomCode', res.roomCode);
+          sessionStorage.setItem('fz_playerId', res.playerId);
+          setPlayerId(res.playerId);
+        }
+      }
+    );
+  };
+
+  const handleQuickStart = (playerName: string, classId: HeroClassId) => {
+    getSocket().emit(
+      'room:quickStart',
+      { playerName, classId },
+      (res: { ok: boolean; roomCode?: string; playerId?: string; error?: string }) => {
+        if (!res.ok) return showError(res.error);
+        if (res.roomCode && res.playerId) {
+          sessionStorage.setItem('fz_roomCode', res.roomCode);
+          sessionStorage.setItem('fz_playerId', res.playerId);
+          setPlayerId(res.playerId);
+        }
+      }
+    );
+  };
+
+  const handleJoinRoom = (roomCode: string, playerName: string) => {
+    getSocket().emit(
+      'room:join',
+      { roomCode, playerName },
+      (res: { ok: boolean; roomCode?: string; playerId?: string; error?: string }) => {
+        if (!res.ok) return showError(res.error);
+        if (res.roomCode && res.playerId) {
+          sessionStorage.setItem('fz_roomCode', res.roomCode);
+          sessionStorage.setItem('fz_playerId', res.playerId);
+          setPlayerId(res.playerId);
+        }
+      }
+    );
+  };
+
+  const handleLoadCampaign = (roomCode: string, playerName: string) => {
+    getSocket().emit(
+      'campaign:load',
+      { roomCode, playerName },
+      (res: { ok: boolean; roomCode?: string; playerId?: string; error?: string }) => {
+        if (!res.ok) return showError(res.error);
+        if (res.roomCode && res.playerId) {
+          sessionStorage.setItem('fz_roomCode', res.roomCode);
+          sessionStorage.setItem('fz_playerId', res.playerId);
+          setPlayerId(res.playerId);
+        }
+      }
+    );
+  };
+
+  if (!room || room.phase === 'LOBBY') {
+    return (
+      <>
+        <AtmosphereLayer isDanger={false} banner={null} />
+        <div style={{ position: 'relative', zIndex: 5 }}>
+          <LobbyScreen
+            room={room}
+            playerId={playerId}
+            error={error}
+            onCreateRoom={handleCreateRoom}
+            onQuickStart={handleQuickStart}
+            onJoinRoom={handleJoinRoom}
+            onLoadCampaign={handleLoadCampaign}
+            onSetMode={(mode) =>
+              getSocket().emit('lobby:setMode', { mode }, (r: { ok: boolean; error?: string }) =>
+                showError(r?.error)
+              )
+            }
+            onAddHero={(draft: HeroDraftInput) =>
+              getSocket().emit('lobby:addHero', draft, (r: { ok: boolean; error?: string }) =>
+                showError(r?.error)
+              )
+            }
+            onRemoveHero={(heroId: string) =>
+              getSocket().emit('lobby:removeHero', { heroId }, (r: { ok: boolean; error?: string }) =>
+                showError(r?.error)
+              )
+            }
+            onStartGame={() =>
+              getSocket().emit('lobby:start', (r: { ok: boolean; error?: string }) =>
+                showError(r?.error)
+              )
+            }
+          />
+        </div>
+      </>
+    );
+  }
+
+  const activeActor = room.turnOrder[room.activeTurnIndex];
+  const activeHero =
+    activeActor?.side === 'HERO'
+      ? room.heroes.find((h) => h.id === activeActor.id) ?? null
+      : null;
+  const activeEnemyId = activeActor?.side === 'ENEMY' ? activeActor.id : null;
+  const isHost = room.players.some((p) => p.playerId === playerId && p.isHost);
+  const isLeader = room.leaderPlayerId === playerId || (!room.leaderPlayerId && isHost);
+  const connectedHumans = room.players.filter((p) => p.connected);
+  const canControlActive = Boolean(
+    activeHero &&
+      ((activeHero.ownerPlayerId === playerId && !activeHero.isAiCompanion) ||
+        ((isLeader || isHost) && activeHero.isAiCompanion))
+  );
+
+  // Determine who drives the Combat Clash Continue button in 2-4 player co-op
+  const clashEvent = duelQueue[0];
+  const clashHero =
+    clashEvent?.actorSide === 'HERO' && clashEvent.actorId
+      ? room.heroes.find((h) => h.id === clashEvent.actorId) ?? null
+      : null;
+  const clashOwnerPlayer = clashHero?.ownerPlayerId
+    ? room.players.find((p) => p.playerId === clashHero.ownerPlayerId) ?? null
+    : null;
+  const leaderPlayer = room.players.find((p) => p.playerId === room.leaderPlayerId) ?? null;
+  const canContinueClash =
+    connectedHumans.length <= 1 ||
+    isLeader ||
+    Boolean(clashHero && clashHero.ownerPlayerId === playerId && !clashHero.isAiCompanion);
+  const continueOwnerLabel =
+    clashHero && !clashHero.isAiCompanion && clashOwnerPlayer
+      ? clashOwnerPlayer.name
+      : leaderPlayer?.name ?? 'Party Leader';
+
+  const anyDying = room.heroes.some((h) => h.hp <= 0);
+  const rangedExposed =
+    room.heroes.some((h) => h.zone === 'RANGED' && h.hp > 0) && !isRangedProtected(room.heroes);
+  const isDanger = room.phase === 'COMBAT' && (anyDying || rangedExposed);
+  const hazardImminent = Boolean(
+    room.room.hazard && room.room.hazard.nextTriggerRound <= room.room.round + 1
+  );
+
+  const handleSelectAbility = (ability: Ability | null) => {
+    if (!ability) {
+      setSelectedAbility(null);
+      return;
+    }
+    if (ability.targetScope === 'SELF') {
+      getSocket().emit(
+        'combat:useAbility',
+        { abilityId: ability.id },
+        (r: { ok: boolean; error?: string }) => showError(r?.error)
+      );
+      return;
+    }
+    if (activeHero && (ability.targetScope === 'ENEMY' || ability.targetScope === 'ENEMY_LANE')) {
+      const validTargets = getValidEnemyTargetsForHero(activeHero, ability, room.enemies);
+      if (validTargets.length === 1) {
+        getSocket().emit(
+          'combat:useAbility',
+          { abilityId: ability.id, targetId: validTargets[0].id },
+          (r: { ok: boolean; error?: string }) => showError(r?.error)
+        );
+        return;
+      }
+    }
+    if (ability.targetScope === 'ALLY') {
+      const wounded = room.heroes.filter((h) => h.hp < h.maxHp || h.dyingTimer !== null);
+      if (wounded.length === 1) {
+        getSocket().emit(
+          'combat:useAbility',
+          { abilityId: ability.id, targetId: wounded[0].id },
+          (r: { ok: boolean; error?: string }) => showError(r?.error)
+        );
+        return;
+      }
+      if (room.heroes.length === 1) {
+        getSocket().emit(
+          'combat:useAbility',
+          { abilityId: ability.id, targetId: room.heroes[0].id },
+          (r: { ok: boolean; error?: string }) => showError(r?.error)
+        );
+        return;
+      }
+    }
+    setSelectedAbility(ability);
+  };
+
+  return (
+    <>
+      <AtmosphereLayer
+        isDanger={isDanger}
+        weather={room.overland?.weather ?? 'CLEAR'}
+        timeOfDay={room.overland?.timeOfDay ?? 'DAY'}
+        banner={banner}
+      />
+      {duelQueue[0] && (
+        <DuelClashOverlay
+          key={duelQueue[0].id}
+          event={duelQueue[0]}
+          queueRemaining={Math.max(0, duelQueue.length - 1)}
+          enemies={room.enemies}
+          heroes={room.heroes}
+          canContinue={canContinueClash}
+          continueOwnerLabel={continueOwnerLabel}
+          onContinue={() => {
+            setDuelQueue((prev) => {
+              const next = prev.slice(1);
+              if (next.length === 0) {
+                getSocket().emit('combat:continueClash', (r: { ok: boolean; error?: string }) =>
+                  showError(r?.error)
+                );
+              }
+              return next;
+            });
+          }}
+        />
+      )}
+      {duelQueue.length === 0 && pendingVictory && (
+        <CombatVictoryModal
+          summary={pendingVictory}
+          onContinue={() => setPendingVictory(null)}
+        />
+      )}
+      {duelQueue.length === 0 &&
+        !pendingVictory &&
+        room.phase === 'OVERLAND' &&
+        room.overland?.pendingEvent && (
+          <OverlandEventModal
+            event={room.overland.pendingEvent}
+            heroes={room.heroes}
+            partyGold={room.partyGold ?? 0}
+            players={room.players}
+            activeVote={room.activeVote}
+            isLeader={isLeader}
+            onChoose={(choiceId) =>
+              getSocket().emit(
+                'overland:resolveEvent',
+                { choiceId },
+                (r: { ok: boolean; error?: string }) => showError(r?.error)
+              )
+            }
+            onLeaderForceVote={(optionId) =>
+              getSocket().emit(
+                'coop:leaderForceVote',
+                { optionId },
+                (r: { ok: boolean; error?: string }) => showError(r?.error)
+              )
+            }
+            onBuyOffer={(offerId, heroId) =>
+              getSocket().emit(
+                'overland:buyMerchantItem',
+                { offerId, heroId },
+                (r: { ok: boolean; error?: string }) => showError(r?.error)
+              )
+            }
+            onDismiss={() =>
+              getSocket().emit('overland:dismissEvent', (r: { ok: boolean; error?: string }) =>
+                showError(r?.error)
+              )
+            }
+          />
+        )}
+      {duelQueue.length === 0 && !pendingVictory && <Dice3DOverlay event={diceEvent} />}
+
+      <div
+        style={{
+          position: 'relative',
+          zIndex: 5,
+          maxWidth: 1340,
+          margin: '0 auto',
+          padding: '16px 18px 36px',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 14,
+        }}
+      >
+        {/* Room Header */}
+        <div
+          className="stone-panel"
+          style={{
+            padding: '12px 18px',
+            display: 'flex',
+            flexWrap: 'wrap',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: 12,
+          }}
+        >
+          <div>
+            <div style={{ fontSize: '0.72rem', color: 'var(--gold)', textTransform: 'uppercase', fontWeight: 700 }}>
+              Room {room.roomCode} • Encounter {room.room.roomIndex + 1}/{room.room.totalRooms} • Round {room.room.round}
+            </div>
+            <h1 style={{ margin: 0, fontSize: '1.35rem', color: 'var(--gold-bright)' }}>
+              {room.room.name}
+            </h1>
+          </div>
+
+          <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+            <div
+              className="badge"
+              title="Live WebSocket connection & clock-sync latency"
+              style={{
+                background:
+                  netStats.status === 'connected'
+                    ? 'rgba(16, 185, 129, 0.16)'
+                    : netStats.status === 'reconnecting'
+                      ? 'rgba(250, 204, 21, 0.2)'
+                      : 'rgba(239, 68, 68, 0.2)',
+                border: `1px solid ${
+                  netStats.status === 'connected'
+                    ? 'rgba(52, 211, 153, 0.4)'
+                    : netStats.status === 'reconnecting'
+                      ? 'rgba(250, 204, 21, 0.5)'
+                      : 'rgba(239, 68, 68, 0.5)'
+                }`,
+                color:
+                  netStats.status === 'connected'
+                    ? '#6ee7b7'
+                    : netStats.status === 'reconnecting'
+                      ? '#fde047'
+                      : '#fca5a5',
+                padding: '5px 10px',
+                fontSize: '0.74rem',
+              }}
+            >
+              {netStats.status === 'connected'
+                ? `● Synced${netStats.rttMs !== null ? ` • ${netStats.rttMs}ms` : ''}`
+                : netStats.status === 'reconnecting'
+                  ? '● Reconnecting…'
+                  : '● Offline'}
+            </div>
+            {room.phase === 'COMBAT' && (
+              <div
+                className="badge"
+                style={{
+                  background: (room.momentum ?? 0) >= 3 ? '#facc15' : 'rgba(139,92,246,0.22)',
+                  color: (room.momentum ?? 0) >= 3 ? '#1a1207' : '#ddd6fe',
+                  padding: '6px 12px',
+                  fontSize: '0.78rem',
+                }}
+              >
+                {(room.momentum ?? 0) >= 3
+                  ? '⚡ DAWN SURGE READY (+2 EFFORT)!'
+                  : `⚡ Momentum: ${room.momentum ?? 0}/3`}
+              </div>
+            )}
+            <div className="badge" style={{ background: 'rgba(212,168,75,0.2)', color: 'var(--gold-bright)', padding: '6px 12px', fontSize: '0.84rem' }}>
+              <Target size={14} /> Room Target: {room.room.targetNumber}
+            </div>
+            {room.room.hazard && (
+              <div
+                className={`badge ${hazardImminent ? 'doom-pulse' : ''}`}
+                style={{
+                  background: hazardImminent ? 'rgba(239,68,68,0.34)' : 'rgba(239,68,68,0.18)',
+                  color: '#fca5a5',
+                  padding: '6px 12px',
+                  fontSize: '0.78rem',
+                }}
+                title={room.room.hazard.description}
+              >
+                <Flame size={14} /> {room.room.hazard.name} (R{room.room.hazard.nextTriggerRound})
+              </div>
+            )}
+            {room.heroes.length > 0 && (
+              <button
+                className="btn"
+                style={{ padding: '6px 10px', fontSize: '0.78rem' }}
+                onClick={() => setSheetHeroId(activeHero?.id ?? room.heroes[0]?.id ?? null)}
+                title="Open Character Sheet, Loadout & Portrait Picker"
+              >
+                <Users size={14} /> Party Sheet
+              </button>
+            )}
+            {room.overland && (
+              <button
+                className="btn"
+                style={{ padding: '6px 10px', fontSize: '0.78rem' }}
+                onClick={() => setShowCodex(true)}
+                title="Realm Lore & History Codex"
+              >
+                <BookMarked size={14} /> Codex ({room.overland.unlockedCodexIds?.length ?? 0}/{REALM_CODEX.length})
+              </button>
+            )}
+            <button
+              className="btn"
+              style={{ padding: '6px 10px', fontSize: '0.78rem' }}
+              onClick={() => setShowRules(true)}
+              title="Four Zones & ICRPG Rules Guide"
+            >
+              <HelpCircle size={14} /> Rules
+            </button>
+            <button
+              className={`btn ${musicOn ? 'btn-gold' : ''}`}
+              style={{ padding: '6px 10px', fontSize: '0.78rem' }}
+              onClick={() => {
+                const next = soundEngine.toggleMusic();
+                setMusicOn(next);
+                setMuted(soundEngine.isMuted());
+              }}
+              title="Toggle Adaptive Music"
+            >
+              <Music size={14} /> {musicOn ? 'Music On' : 'Music Off'}
+            </button>
+            <button
+              className={`btn ${ambienceOn ? 'btn-gold' : ''}`}
+              style={{ padding: '6px 10px', fontSize: '0.78rem' }}
+              onClick={() => {
+                const next = soundEngine.toggleAmbience();
+                setAmbienceOn(next);
+                setMuted(soundEngine.isMuted());
+              }}
+              title="Toggle Dungeon Ambience"
+            >
+              <Wind size={14} /> {ambienceOn ? 'Ambience' : 'Amb Off'}
+            </button>
+            <button
+              className="btn"
+              style={{ padding: '6px 10px', fontSize: '0.78rem' }}
+              onClick={() => {
+                const next = !muted;
+                soundEngine.setMuted(next);
+                setMuted(next);
+                setMusicOn(soundEngine.isMusicOn());
+                setAmbienceOn(soundEngine.isAmbienceOn());
+              }}
+              title={muted ? 'Unmute All Audio' : 'Mute All Audio'}
+            >
+              {muted ? <VolumeX size={14} /> : <Volume2 size={14} />}
+            </button>
+          </div>
+        </div>
+
+        {error && (
+          <div style={{ background: '#7f1d1d', border: '1px solid #ef4444', padding: 10, borderRadius: 8 }}>
+            {error}
+          </div>
+        )}
+
+        {/* 2–4 Player Party Presence Bar & Drop-In Seat Claim */}
+        <PartyPresenceBar
+          room={room}
+          playerId={playerId ?? ''}
+          activeHeroId={activeHero?.id ?? null}
+          chatOpen={chatOpen}
+          unreadChatCount={Math.max(0, (room.chatMessages?.length ?? 0) - lastReadChatCount)}
+          onToggleChat={() => {
+            setChatOpen((v) => {
+              const next = !v;
+              if (next) setLastReadChatCount(room.chatMessages?.length ?? 0);
+              return next;
+            });
+          }}
+          onClaimHero={(heroId) =>
+            getSocket().emit('coop:claimHero', { heroId }, (r: { ok: boolean; error?: string }) =>
+              showError(r?.error)
+            )
+          }
+          onPassLeadership={(targetPlayerId) =>
+            getSocket().emit(
+              'coop:passLeadership',
+              { targetPlayerId },
+              (r: { ok: boolean; error?: string }) => showError(r?.error)
+            )
+          }
+        />
+
+        <OutcomeSplashOverlay splash={outcomeSplash} />
+
+        {/* Victory / Defeat Banner */}
+        {(room.phase === 'VICTORY' || room.phase === 'DEFEAT') && (
+          <div
+            className="stone-panel"
+            style={{
+              padding: 24,
+              textAlign: 'center',
+              borderColor: room.phase === 'VICTORY' ? 'var(--gold-bright)' : '#ef4444',
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 8 }}>
+              {room.phase === 'VICTORY' ? (
+                <Trophy size={36} color="var(--gold-bright)" />
+              ) : (
+                <Skull size={36} color="#ef4444" />
+              )}
+            </div>
+            <h2 style={{ margin: '0 0 8px', color: room.phase === 'VICTORY' ? 'var(--gold-bright)' : '#fca5a5' }}>
+              {room.phase === 'VICTORY' ? 'DUNGEON CONQUERED!' : 'THE PARTY HAS FALLEN'}
+            </h2>
+            <button
+              className="btn btn-gold"
+              onClick={() => {
+                sessionStorage.removeItem('fz_roomCode');
+                sessionStorage.removeItem('fz_playerId');
+                window.location.reload();
+              }}
+            >
+              Return to Title
+            </button>
+          </div>
+        )}
+
+        {/* Turn-Order Ribbon during Combat */}
+        {room.phase === 'COMBAT' && (
+          <TurnOrderRibbon
+            turnOrder={room.turnOrder}
+            activeTurnIndex={room.activeTurnIndex}
+            heroes={room.heroes}
+            enemies={room.enemies}
+          />
+        )}
+
+        {/* Overland Realm Map OR Dungeon Floorplan Exploration OR Four-Zone Combat Board */}
+        {(room.phase === 'OVERLAND' || room.phase === 'TOWN') && room.overland ? (
+          <OverlandMap
+            overland={room.overland}
+            heroes={room.heroes}
+            partyGold={room.partyGold ?? 0}
+            players={room.players}
+            activeVote={room.activeVote}
+            isLeader={isLeader}
+            onMoveHex={(targetHexId) =>
+              getSocket().emit(
+                'overland:moveHex',
+                { targetHexId },
+                (r: { ok: boolean; error?: string }) => showError(r?.error)
+              )
+            }
+            onEnterTown={() =>
+              getSocket().emit('overland:enterTown', (r: { ok: boolean; error?: string }) =>
+                showError(r?.error)
+              )
+            }
+            onEnterDungeon={() =>
+              getSocket().emit('overland:enterDungeon', (r: { ok: boolean; error?: string }) =>
+                showError(r?.error)
+              )
+            }
+            onScout={() =>
+              getSocket().emit('overland:scout', (r: { ok: boolean; error?: string }) =>
+                showError(r?.error)
+              )
+            }
+            onCamp={() =>
+              getSocket().emit('overland:camp', (r: { ok: boolean; error?: string }) =>
+                showError(r?.error)
+              )
+            }
+            onLeaderForceVote={(optionId) =>
+              getSocket().emit(
+                'coop:leaderForceVote',
+                { optionId },
+                (r: { ok: boolean; error?: string }) => showError(r?.error)
+              )
+            }
+          />
+        ) : room.phase === 'EXPLORE' && room.dungeon ? (
+          <DungeonFloorplan
+            dungeon={room.dungeon}
+            heroes={room.heroes}
+            playerId={playerId}
+            isHost={isHost}
+            canLeaveToOverland={room.mode === 'CAMPAIGN'}
+            onMoveToRoom={(targetRoomId) =>
+              getSocket().emit(
+                'dungeon:moveToRoom',
+                { targetRoomId },
+                (r: { ok: boolean; error?: string }) => showError(r?.error)
+              )
+            }
+            onChooseOption={(choiceId, heroId) =>
+              getSocket().emit(
+                'dungeon:chooseOption',
+                { choiceId, heroId },
+                (r: { ok: boolean; error?: string }) => showError(r?.error)
+              )
+            }
+            onLeaveToOverland={() =>
+              getSocket().emit(
+                'dungeon:leaveToOverland',
+                (r: { ok: boolean; error?: string }) => showError(r?.error)
+              )
+            }
+          />
+        ) : (
+          <BattlefieldBoard
+            heroes={room.heroes}
+            enemies={room.enemies}
+            roomIndex={room.room.roomIndex}
+            activeHero={activeHero}
+            activeEnemyId={activeEnemyId}
+            underAttackUnitId={underAttackUnitId}
+            canControlActive={canControlActive}
+            selectedAbility={selectedAbility}
+            popups={popups}
+            hitUnitIds={hitUnitIds}
+            activeVfx={activeVfx}
+            onMoveToZone={(zone: PlayerZone) =>
+              getSocket().emit('combat:move', { zone }, (r: { ok: boolean; error?: string }) =>
+                showError(r?.error)
+              )
+            }
+            onTargetEnemy={(enemyId: string) => {
+              if (!selectedAbility) return;
+              const abId = selectedAbility.id;
+              setSelectedAbility(null);
+              getSocket().emit(
+                'combat:useAbility',
+                { abilityId: abId, targetId: enemyId },
+                (r: { ok: boolean; error?: string }) => showError(r?.error)
+              );
+            }}
+            onTargetAlly={(heroId: string) => {
+              if (!selectedAbility) return;
+              const abId = selectedAbility.id;
+              setSelectedAbility(null);
+              getSocket().emit(
+                'combat:useAbility',
+                { abilityId: abId, targetId: heroId },
+                (r: { ok: boolean; error?: string }) => showError(r?.error)
+              );
+            }}
+          />
+        )}
+
+        {/* Active Turn Action Bar */}
+        {room.phase === 'COMBAT' && (
+          <ActionBar
+            activeHero={activeHero}
+            canControl={canControlActive}
+            isBossFight={room.enemies.some((e) => e.isBoss && e.hp > 0)}
+            selectedAbility={selectedAbility}
+            onSelectAbility={handleSelectAbility}
+            onRecovery={() =>
+              getSocket().emit('combat:recovery', (r: { ok: boolean; error?: string }) =>
+                showError(r?.error)
+              )
+            }
+            onFlee={() =>
+              getSocket().emit('combat:flee', (r: { ok: boolean; error?: string }) =>
+                showError(r?.error)
+              )
+            }
+            onSpendHeroCoin={(mode) =>
+              getSocket().emit('combat:heroCoin', { mode }, (r: { ok: boolean; error?: string }) =>
+                showError(r?.error)
+              )
+            }
+            onEndTurn={() =>
+              getSocket().emit('combat:endTurn', (r: { ok: boolean; error?: string }) =>
+                showError(r?.error)
+              )
+            }
+          />
+        )}
+
+        {/* Party Index Cards Summary (hidden during COMBAT to keep 1-screen focus) */}
+        {room.phase !== 'COMBAT' && (
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))', gap: 10 }}>
+            {room.heroes.map((h) => (
+              <div
+                key={h.id}
+                onClick={() => setSheetHeroId(h.id)}
+                className="parchment-card"
+                style={{ padding: 12, display: 'flex', gap: 10, alignItems: 'center', cursor: 'pointer' }}
+                title="Click to open Character Sheet, Loadout & Backpack"
+              >
+                <img
+                  src={getHeroPortrait(h.classId, h.portraitId)}
+                  alt={h.classId}
+                  style={{
+                    width: 48,
+                    height: 48,
+                    borderRadius: 8,
+                    objectFit: 'cover',
+                    border: '2px solid rgba(250, 204, 21, 0.35)',
+                    flexShrink: 0,
+                  }}
+                />
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                    <strong>{h.name} <span style={{ fontSize: '0.72rem', color: '#fde68a' }}>Lv{h.level ?? 1}</span></strong>
+                    <span style={{ fontSize: '0.74rem', fontWeight: 700, color: '#cbd5e1' }}>
+                      <Shield size={12} style={{ verticalAlign: 'middle' }} /> AC {getEffectiveAC(h)} • HP {h.hp}/{h.maxHp}
+                    </span>
+                  </div>
+                  <div style={{ fontSize: '0.68rem', color: '#cbd5e1', marginBottom: 3 }}>
+                    XP: {h.xp ?? 0}/{h.xpToNext ?? 100} • Pack: {h.backpack?.length ?? 0}
+                  </div>
+                  <div style={{ fontSize: '0.74rem', color: '#e2e8f0', display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                    <span>STR +{h.stats.STR}</span>
+                    <span>DEX +{h.stats.DEX}</span>
+                    <span>CON +{h.stats.CON}</span>
+                    <span>INT +{h.stats.INT}</span>
+                    <span>WIS +{h.stats.WIS}</span>
+                  </div>
+                  <div style={{ fontSize: '0.72rem', color: '#fde68a', marginTop: 4 }}>
+                    Equipped: {h.loot.map((l) => l.name).join(', ') || 'None'} <span style={{ textDecoration: 'underline', marginLeft: 4 }}>Sheet →</span>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* Dice Tray & Combat Log */}
+        <DiceTrayAndLog log={room.combatLog} />
+
+        {/* Loot Draft Modal (waits until Final Blow & Battle Victory modal finish) */}
+        {duelQueue.length === 0 && !pendingVictory && (
+          <LootDraftModal
+            room={room}
+            playerId={playerId}
+            onPickLoot={(heroId, lootId) =>
+              getSocket().emit('loot:pick', { heroId, lootId }, (r: { ok: boolean; error?: string }) =>
+                showError(r?.error)
+              )
+            }
+          />
+        )}
+
+        {/* Town / Crooked Raven & Lazy-Loaded Modals */}
+        <Suspense fallback={null}>
+        {room.phase === 'TOWN' && room.overland && (room.overland.inCrookedRaven || room.overland.activeSettlementId) && (
+          <TownHubModal
+            settlement={
+              room.overland.activeSettlementId
+                ? room.overland.settlements[room.overland.activeSettlementId]
+                : null
+            }
+            inCrookedRaven={room.overland.inCrookedRaven}
+            heroes={room.heroes}
+            partyGold={room.partyGold ?? 0}
+            quests={room.overland.quests ?? []}
+            bounties={room.overland.bounties ?? []}
+            onAction={(action, heroId, itemId) =>
+              getSocket().emit(
+                'town:action',
+                { action, heroId, itemId },
+                (r: { ok: boolean; error?: string }) => showError(r?.error)
+              )
+            }
+            onPlayGhostDice={(ghostId, heroId, wager) =>
+              getSocket().emit(
+                'inn:playDice',
+                { ghostId, heroId, wager },
+                (r: { ok: boolean; error?: string }) => showError(r?.error)
+              )
+            }
+            onAcceptQuest={(questId) =>
+              getSocket().emit(
+                'inn:acceptQuest',
+                { questId },
+                (r: { ok: boolean; error?: string }) => showError(r?.error)
+              )
+            }
+            onTurnInQuest={(questId, heroId) =>
+              getSocket().emit(
+                'inn:turnInQuest',
+                { questId, heroId },
+                (r: { ok: boolean; error?: string }) => showError(r?.error)
+              )
+            }
+            onAcceptBounty={(bountyId) =>
+              getSocket().emit(
+                'bounty:accept',
+                { bountyId },
+                (r: { ok: boolean; error?: string }) => showError(r?.error)
+              )
+            }
+            onTurnInBounty={(bountyId) =>
+              getSocket().emit(
+                'bounty:turnIn',
+                { bountyId },
+                (r: { ok: boolean; error?: string }) => showError(r?.error)
+              )
+            }
+            onBuyGhostRound={() =>
+              getSocket().emit('inn:buyGhostRound', (r: { ok: boolean; error?: string }) =>
+                showError(r?.error)
+              )
+            }
+            onSellItem={(heroId, backpackIndex) =>
+              getSocket().emit(
+                'town:sellItem',
+                { heroId, backpackIndex },
+                (r: { ok: boolean; error?: string }) => showError(r?.error)
+              )
+            }
+            onLeave={() =>
+              getSocket().emit('overland:leaveTown', (r: { ok: boolean; error?: string }) =>
+                showError(r?.error)
+              )
+            }
+          />
+        )}
+        {showRules && <RulesGuideModal onClose={() => setShowRules(false)} />}
+        {showCodex && room.overland && (
+          <CodexModal
+            unlockedIds={room.overland.unlockedCodexIds ?? []}
+            onClose={() => setShowCodex(false)}
+          />
+        )}
+
+        {sheetHeroId && (() => {
+          const sheetHero = room.heroes.find((h) => h.id === sheetHeroId);
+          if (!sheetHero) return null;
+          const canManage =
+            sheetHero.ownerPlayerId === playerId || (isHost && sheetHero.isAiCompanion);
+          return (
+            <CharacterSheetModal
+              hero={sheetHero}
+              allHeroes={room.heroes}
+              canManage={canManage}
+              inCombat={room.phase === 'COMBAT'}
+              onEquip={(heroId, backpackIndex) =>
+                getSocket().emit(
+                  'hero:equipItem',
+                  { heroId, backpackIndex },
+                  (r: { ok: boolean; error?: string }) => showError(r?.error)
+                )
+              }
+              onUnequip={(heroId, equippedIndex) =>
+                getSocket().emit(
+                  'hero:unequipItem',
+                  { heroId, equippedIndex },
+                  (r: { ok: boolean; error?: string }) => showError(r?.error)
+                )
+              }
+              onGiveItem={(fromHeroId, toHeroId, source, index) =>
+                getSocket().emit(
+                  'hero:giveItem',
+                  { fromHeroId, toHeroId, source, index },
+                  (r: { ok: boolean; error?: string }) => showError(r?.error)
+                )
+              }
+              onGiftGold={(fromHeroId, toHeroId, amount) =>
+                getSocket().emit(
+                  'coop:giftGold',
+                  { fromHeroId, toHeroId, amount },
+                  (r: { ok: boolean; error?: string }) => showError(r?.error)
+                )
+              }
+              onProposeTrade={(fromHeroId, toHeroId) =>
+                getSocket().emit(
+                  'trade:propose',
+                  { fromHeroId, toHeroId },
+                  (r: { ok: boolean; error?: string }) => showError(r?.error)
+                )
+              }
+              onOptimize={(heroId) =>
+                getSocket().emit(
+                  'hero:optimizeLoadout',
+                  { heroId },
+                  (r: { ok: boolean; error?: string }) => showError(r?.error)
+                )
+              }
+              onUpdateProfile={(heroId, updates) =>
+                getSocket().emit(
+                  'hero:updateProfile',
+                  { heroId, ...updates },
+                  (r: { ok: boolean; error?: string }) => showError(r?.error)
+                )
+              }
+              onClose={() => setSheetHeroId(null)}
+            />
+          );
+        })()}
+        </Suspense>
+
+        {chatOpen && (
+          <TableChatDrawer
+            messages={room.chatMessages ?? []}
+            playerId={playerId ?? ''}
+            onSend={(text, isCallout) =>
+              getSocket().emit('chat:send', { text, isCallout }, (r: { ok: boolean; error?: string }) =>
+                showError(r?.error)
+              )
+            }
+            onClose={() => {
+              setChatOpen(false);
+              setLastReadChatCount(room.chatMessages?.length ?? 0);
+            }}
+          />
+        )}
+
+        {room.pendingTrade && (
+          <TradeOfferModal
+            trade={room.pendingTrade}
+            heroes={room.heroes}
+            playerId={playerId ?? ''}
+            onUpdateOffer={(gold, backpackIndices) =>
+              getSocket().emit(
+                'trade:update',
+                { gold, backpackIndices },
+                (r: { ok: boolean; error?: string }) => showError(r?.error)
+              )
+            }
+            onToggleAccept={() =>
+              getSocket().emit('trade:toggleAccept', (r: { ok: boolean; error?: string }) =>
+                showError(r?.error)
+              )
+            }
+            onCancel={() =>
+              getSocket().emit('trade:cancel', (r: { ok: boolean; error?: string }) =>
+                showError(r?.error)
+              )
+            }
+          />
+        )}
+      </div>
+    </>
+  );
+}

@@ -1,0 +1,914 @@
+import type {
+  CombatEvent,
+  DungeonFloorplanState,
+  DungeonRoomNode,
+  DungeonRoomState,
+  Enemy,
+  Hero,
+} from './types.js';
+import { defaultRng, getHeroStat, rollDie, uid, type RngFn } from './rules.js';
+import { scaleEncounterForParty } from './scaling.js';
+
+export function buildDungeonFloorplan(dungeonId = 'ashenfell'): DungeonFloorplanState {
+  if (dungeonId === 'mirehold') {
+    const rooms: Record<string, DungeonRoomNode> = {
+      gate: {
+        id: 'gate',
+        name: 'Flooded Causeway',
+        subtitle: 'Moss-Slicked Marsh Entry',
+        kind: 'ENTRANCE',
+        x: 50,
+        y: 84,
+        connections: ['sludge_hall', 'tide_shrine'],
+        targetNumber: 12,
+        backdropIndex: 1,
+        description: 'Brackish water laps against sunken marble steps. The Tide-Crown rests somewhere beneath these flooded vaults.',
+        cleared: true,
+        visited: true,
+        choices: [
+          {
+            id: 'gate_watchman',
+            label: 'Search the Sunken Pack',
+            description: 'WIS check (TN 12) — Salvage a Hero Coin from a drowned smuggler’s satchel.',
+            stat: 'WIS',
+            difficultyOffset: 0,
+            resolved: false,
+          },
+        ],
+      },
+      sludge_hall: {
+        id: 'sludge_hall',
+        name: 'Tide-Gated Cistern',
+        subtitle: 'Bog Lurker Nest',
+        kind: 'COMBAT',
+        x: 24,
+        y: 54,
+        connections: ['gate', 'crypt'],
+        targetNumber: 12,
+        backdropIndex: 1,
+        description: 'Knee-deep mire hides snapping bog-beasts.',
+        cleared: false,
+        visited: false,
+        choices: [],
+      },
+      tide_shrine: {
+        id: 'tide_shrine',
+        name: 'Altar of Salt',
+        subtitle: 'Ancient Sea-Shrine',
+        kind: 'STORY',
+        x: 76,
+        y: 54,
+        connections: ['gate', 'antechamber'],
+        targetNumber: 12,
+        backdropIndex: 1,
+        description: 'A barnacled basin still hums with clean tidal magic.',
+        cleared: true,
+        visited: false,
+        choices: [
+          {
+            id: 'shrine_brazier',
+            label: 'Drink from the Pure Basin',
+            description: 'WIS check (TN 12) — Restore +4 HP to all & gain Sun-Blessing.',
+            stat: 'WIS',
+            difficultyOffset: 0,
+            resolved: false,
+          },
+        ],
+      },
+      crypt: {
+        id: 'crypt',
+        name: 'Drowned Armory',
+        subtitle: 'Vault of the Tide-Key',
+        kind: 'COMBAT',
+        x: 24,
+        y: 28,
+        connections: ['sludge_hall', 'antechamber'],
+        targetNumber: 13,
+        backdropIndex: 1,
+        description: 'Risen marsh-guards defend the bronze key-pedestal.',
+        cleared: false,
+        visited: false,
+        choices: [],
+      },
+      antechamber: {
+        id: 'antechamber',
+        name: 'The Sluice Chamber',
+        subtitle: 'Before the Vault Core',
+        kind: 'STORY',
+        x: 58,
+        y: 26,
+        connections: ['tide_shrine', 'crypt', 'sanctum'],
+        targetNumber: 13,
+        backdropIndex: 2,
+        description: 'A heavy bronze floodgate bars the Tide-Warden’s chamber.',
+        cleared: true,
+        visited: false,
+        choices: [
+          { id: 'ante_hearth', label: 'Catch Your Breath', description: 'Restore +5 HP to all heroes (once).', resolved: false },
+          { id: 'ante_unlock_key', label: 'Turn the Sun-Key in the Floodgate', description: 'Requires key from Drowned Armory.', requiresSunKey: true, resolved: false },
+          { id: 'ante_shatter_seal', label: 'Force the Floodgate', description: 'STR check (TN 15).', stat: 'STR', difficultyOffset: 2, resolved: false },
+        ],
+      },
+      sanctum: {
+        id: 'sanctum',
+        name: 'Vault of the Tide-Warden',
+        subtitle: 'Boss Chamber',
+        kind: 'BOSS',
+        x: 50,
+        y: 8,
+        connections: ['antechamber'],
+        targetNumber: 14,
+        backdropIndex: 2,
+        description: 'Tide-Warden Skarr rises from the black water clutching a coral trident!',
+        cleared: false,
+        visited: false,
+        lockedBySeal: true,
+        choices: [],
+      },
+    };
+    return {
+      dungeonId: 'mirehold',
+      title: 'Sunken Vault of Mirehold',
+      currentRoomId: 'gate',
+      rooms,
+      hasSunKey: false,
+      bossWeakened: false,
+      sunBlessing: false,
+      storyJournal: ['You descend into the Sunken Vault of Mirehold to claim the Tide-Crown from Skarr.'],
+    };
+  }
+
+  if (dungeonId === 'frostpeak' || dungeonId === 'caldera') {
+    const isVolcano = dungeonId === 'caldera';
+    const baseTN = isVolcano ? 14 : 13;
+    const rooms: Record<string, DungeonRoomNode> = {
+      gate: {
+        id: 'gate',
+        name: isVolcano ? 'Obsidian Causeway' : 'Frozen Minehead',
+        subtitle: isVolcano ? 'Ash-Lit Threshold' : 'Shattered Dwarven Arch',
+        kind: 'ENTRANCE',
+        x: 50,
+        y: 84,
+        connections: ['guardhall', 'shrine'],
+        targetNumber: baseTN,
+        backdropIndex: isVolcano ? 2 : 0,
+        description: isVolcano
+          ? 'Rivers of slow magma illuminate the Caldera’s outer bridge.'
+          : 'Glacial wind howls through carved dwarven pillars.',
+        cleared: true,
+        visited: true,
+        choices: [
+          {
+            id: 'gate_watchman',
+            label: 'Inspect Fallen Expedition',
+            description: `WIS check (TN ${baseTN}) — Recover +1 Hero Coin.`,
+            stat: 'WIS',
+            difficultyOffset: 0,
+            resolved: false,
+          },
+        ],
+      },
+      guardhall: {
+        id: 'guardhall',
+        name: isVolcano ? 'Cinder Barracks' : 'Rime-Choked Gallery',
+        subtitle: 'Hostile Vanguard',
+        kind: 'COMBAT',
+        x: 24,
+        y: 52,
+        connections: ['gate', 'crypt'],
+        targetNumber: baseTN,
+        backdropIndex: isVolcano ? 2 : 1,
+        description: 'Elite sentinels block the inner passage.',
+        cleared: false,
+        visited: false,
+        choices: [],
+      },
+      shrine: {
+        id: 'shrine',
+        name: isVolcano ? 'Forge of Forgotten Kings' : 'Hall of Frozen Echoes',
+        subtitle: 'Ancient Relic Chamber',
+        kind: 'STORY',
+        x: 76,
+        y: 52,
+        connections: ['gate', 'antechamber'],
+        targetNumber: baseTN,
+        backdropIndex: isVolcano ? 2 : 1,
+        description: 'Old runes pulse with dormant power.',
+        cleared: true,
+        visited: false,
+        choices: [
+          {
+            id: 'shrine_brazier',
+            label: 'Tap the Ancient Blessing',
+            description: `WIS check (TN ${baseTN}) — +4 HP to all & Sun-Blessing.`,
+            stat: 'WIS',
+            difficultyOffset: 0,
+            resolved: false,
+          },
+        ],
+      },
+      crypt: {
+        id: 'crypt',
+        name: isVolcano ? 'Vault of Cinders' : 'Crystal Reliquary',
+        subtitle: 'Key Vault',
+        kind: 'COMBAT',
+        x: 24,
+        y: 28,
+        connections: ['guardhall', 'antechamber'],
+        targetNumber: baseTN + 1,
+        backdropIndex: 2,
+        description: 'Fierce guardians protect the Sanctum Key.',
+        cleared: false,
+        visited: false,
+        choices: [],
+      },
+      antechamber: {
+        id: 'antechamber',
+        name: isVolcano ? 'The Magma Gate' : 'The Ice-Sealed Door',
+        subtitle: 'Threshold of the Boss',
+        kind: 'STORY',
+        x: 56,
+        y: 26,
+        connections: ['shrine', 'crypt', 'sanctum'],
+        targetNumber: baseTN + 1,
+        backdropIndex: 2,
+        description: 'Beyond this massive seal waits the master of the stronghold.',
+        cleared: true,
+        visited: false,
+        choices: [
+          { id: 'ante_hearth', label: 'Rest & Mend Gear', description: '+5 HP to all heroes (once).', resolved: false },
+          { id: 'ante_oathstone', label: 'Study the Boss Runes', description: `INT check (TN ${baseTN + 1}) — Weaken Boss (-6 HP).`, stat: 'INT', difficultyOffset: 0, resolved: false },
+          { id: 'ante_unlock_key', label: 'Use the Vault Key', description: 'Requires key from the Key Vault.', requiresSunKey: true, resolved: false },
+          { id: 'ante_shatter_seal', label: 'Shatter the Seal', description: `STR check (TN ${baseTN + 3}).`, stat: 'STR', difficultyOffset: 2, resolved: false },
+        ],
+      },
+      sanctum: {
+        id: 'sanctum',
+        name: isVolcano ? 'Throne of the Ember Lord' : 'Frostpeak Heart',
+        subtitle: 'Boss Chamber',
+        kind: 'BOSS',
+        x: 50,
+        y: 8,
+        connections: ['antechamber'],
+        targetNumber: baseTN + 1,
+        backdropIndex: 2,
+        description: isVolcano
+          ? 'Ignis, Lord of Cinders, towers amid swirling ash!'
+          : 'Kragos the Crystal Wyrm unfurls across the frozen cavern!',
+        cleared: false,
+        visited: false,
+        lockedBySeal: true,
+        choices: [],
+      },
+    };
+    return {
+      dungeonId,
+      title: isVolcano ? 'Caldera of the Ember Lord' : 'Frostpeak Caverns',
+      currentRoomId: 'gate',
+      rooms,
+      hasSunKey: false,
+      bossWeakened: false,
+      sunBlessing: false,
+      storyJournal: [
+        isVolcano
+          ? 'You brave the scorching Caldera of the Ember Lord!'
+          : 'You enter the freezing depths of Frostpeak Caverns!',
+      ],
+    };
+  }
+
+  const rooms: Record<string, DungeonRoomNode> = {
+    gate: {
+      id: 'gate',
+      name: 'The Shattered Gate',
+      subtitle: 'Ruined Dawnwatch Archway',
+      kind: 'ENTRANCE',
+      x: 50,
+      y: 86,
+      connections: ['armory', 'shrine'],
+      targetNumber: 11,
+      backdropIndex: 0,
+      description:
+        'Iron portcullis teeth hang like broken fangs above the Watchtower Ashenfell threshold. Ash drifts from the upper halls, carrying the scent of old ozone and burnt parchment.',
+      cleared: true,
+      visited: true,
+      choices: [
+        {
+          id: 'gate_watchman',
+          label: 'Search the Fallen Watchman',
+          description: 'WIS check (TN 11) — Inspect the Dawnwatch sentinel slumped beside the gate.',
+          stat: 'WIS',
+          difficultyOffset: 0,
+          resolved: false,
+        },
+      ],
+    },
+    armory: {
+      id: 'armory',
+      name: 'The Ruined Armory',
+      subtitle: 'Goblin Scavenger Outpost',
+      kind: 'COMBAT',
+      x: 22,
+      y: 62,
+      connections: ['gate', 'crypt'],
+      targetNumber: 11,
+      backdropIndex: 0,
+      description:
+        'Rusted weapon racks lie overturned across cracked flagstones. Goblin sappers have claimed the forge-alcoves, hurling sling-stones from behind iron shields.',
+      cleared: false,
+      visited: false,
+      choices: [],
+    },
+    shrine: {
+      id: 'shrine',
+      name: 'Chapel of the Dimming Sun',
+      subtitle: 'Forgotten Dawnwatch Shrine',
+      kind: 'STORY',
+      x: 78,
+      y: 62,
+      connections: ['gate', 'bridge'],
+      targetNumber: 12,
+      backdropIndex: 1,
+      description:
+        'A bronze sun-brazier flickers weakly in the center of a silent nave. Murals of Captain Valkor kneeling before the Dawn-Crown have been scarred with soot.',
+      cleared: true,
+      visited: false,
+      choices: [
+        {
+          id: 'shrine_brazier',
+          label: 'Rekindle the Sun-Brazier',
+          description: 'WIS check (TN 12) — Restore +4 HP to all heroes & gain Sun-Blessing (+1 Attack vs Valkor).',
+          stat: 'WIS',
+          difficultyOffset: 0,
+          resolved: false,
+        },
+        {
+          id: 'shrine_altar',
+          label: 'Decipher the Chipped Altar',
+          description: 'INT check (TN 11) — Uncover why Valkor broke his oath (+1 Hero Coin).',
+          stat: 'INT',
+          difficultyOffset: -1,
+          resolved: false,
+        },
+      ],
+    },
+    crypt: {
+      id: 'crypt',
+      name: "The Watchman's Crypt",
+      subtitle: 'Vault of the Sun-Key',
+      kind: 'COMBAT',
+      x: 22,
+      y: 36,
+      connections: ['armory', 'bridge', 'antechamber'],
+      targetNumber: 13,
+      backdropIndex: 1,
+      description:
+        'Stone sarcophagi line a frost-rimmed gallery. An undead Bone Shieldbearer and a Necro-Acolyte guard the pedestal holding the Sun-Key.',
+      cleared: false,
+      visited: false,
+      choices: [],
+    },
+    bridge: {
+      id: 'bridge',
+      name: 'The Ossuary Bridge',
+      subtitle: 'Span Over the Choking Abyss',
+      kind: 'COMBAT',
+      x: 78,
+      y: 36,
+      connections: ['shrine', 'crypt', 'antechamber'],
+      targetNumber: 13,
+      backdropIndex: 1,
+      description:
+        'A narrow bone-paved span arches over a swirling chasm of necrotic fog. Risen guards patrol the far pilings.',
+      cleared: false,
+      visited: false,
+      choices: [],
+    },
+    antechamber: {
+      id: 'antechamber',
+      name: 'The Ash-Choked Antechamber',
+      subtitle: 'Threshold of the Obsidian Sanctum',
+      kind: 'STORY',
+      x: 50,
+      y: 26,
+      connections: ['crypt', 'bridge', 'sanctum'],
+      targetNumber: 14,
+      backdropIndex: 2,
+      description:
+        'Twin obsidian doors stand sealed behind a ring of cold embers. An Oath-Stone etched in Knight-Script stands beside the lock.',
+      cleared: true,
+      visited: false,
+      choices: [
+        {
+          id: 'ante_hearth',
+          label: 'Rest by the Cold Hearth',
+          description: 'Catch your breath before the final clash (+5 HP to every hero, once).',
+          resolved: false,
+        },
+        {
+          id: 'ante_oathstone',
+          label: "Decipher Valkor's Oath-Stone",
+          description: 'INT check (TN 14) — Learn Valkor’s true name of sorrow (-6 Boss HP).',
+          stat: 'INT',
+          difficultyOffset: 0,
+          resolved: false,
+        },
+        {
+          id: 'ante_unlock_key',
+          label: 'Turn the Sun-Key in the Seal',
+          description: 'Requires the Sun-Key from the Watchman’s Crypt to unbar the Boss Sanctum.',
+          requiresSunKey: true,
+          resolved: false,
+        },
+        {
+          id: 'ante_shatter_seal',
+          label: 'Shatter the Sun-Seal by Force',
+          description: 'STR check (HARD TN 16) — Smash open the Boss Sanctum without the Sun-Key.',
+          stat: 'STR',
+          difficultyOffset: 2,
+          resolved: false,
+        },
+      ],
+    },
+    sanctum: {
+      id: 'sanctum',
+      name: 'The Obsidian Sanctum',
+      subtitle: 'Throne of the Ashen Knight',
+      kind: 'BOSS',
+      x: 50,
+      y: 8,
+      connections: ['antechamber'],
+      targetNumber: 15,
+      backdropIndex: 2,
+      description:
+        'A towering obsidian throne room lit by a burning ember altar. Valkor, Ashen Knight, rises with his greatsword drawn.',
+      cleared: false,
+      visited: false,
+      lockedBySeal: true,
+      choices: [],
+    },
+  };
+
+  return {
+    dungeonId: 'ashenfell',
+    title: 'Watchtower Ashenfell',
+    currentRoomId: 'gate',
+    rooms,
+    hasSunKey: false,
+    bossWeakened: false,
+    sunBlessing: false,
+    storyJournal: [
+      'You step beneath the Shattered Gate of Watchtower Ashenfell. Captain Valkor’s broken oath has woken the dead—find a way into the Obsidian Sanctum and end his reign.',
+    ],
+  };
+}
+
+export function getVisibleRoomIds(dungeon: DungeonFloorplanState): Set<string> {
+  const visible = new Set<string>();
+  for (const room of Object.values(dungeon.rooms)) {
+    if (room.visited) {
+      visible.add(room.id);
+      for (const conn of room.connections) {
+        visible.add(conn);
+      }
+    }
+  }
+  return visible;
+}
+
+export function canMoveToDungeonRoom(
+  dungeon: DungeonFloorplanState,
+  targetRoomId: string
+): { ok: true } | { ok: false; reason: string } {
+  const current = dungeon.rooms[dungeon.currentRoomId];
+  const target = dungeon.rooms[targetRoomId];
+  if (!current || !target) return { ok: false, reason: 'Room does not exist.' };
+  if (current.id === target.id) return { ok: false, reason: 'Already in this room.' };
+  if (!current.connections.includes(targetRoomId)) {
+    return { ok: false, reason: 'That chamber is not directly connected.' };
+  }
+  if (target.lockedBySeal) {
+    return {
+      ok: false,
+      reason: 'The Obsidian Sanctum is sealed! Use the Sun-Key or shatter the seal in the Antechamber.',
+    };
+  }
+  return { ok: true };
+}
+
+export function buildEncounterForDungeonRoom(
+  roomId: string,
+  partySize: number,
+  dungeon: DungeonFloorplanState,
+  partyLevel = 1,
+  gearScore = 0
+): { room: DungeonRoomState; enemies: Enemy[] } {
+  const scale = Math.max(1, partySize);
+  const node = dungeon.rooms[roomId];
+
+  const finalize = (rawEnemies: Enemy[], baseTN: number, roomIndex: number, hazard: DungeonRoomState['hazard']) => {
+    const scaled = scaleEncounterForParty(rawEnemies, baseTN, partyLevel, partySize, gearScore);
+    return {
+      room: {
+        roomIndex,
+        totalRooms: 4,
+        name: node.name,
+        subtitle: node.subtitle,
+        targetNumber: scaled.targetNumber,
+        round: 1,
+        hazard,
+      },
+      enemies: scaled.enemies,
+    };
+  };
+
+  if (roomId === 'armory' || roomId === 'sludge_hall' || roomId === 'guardhall') {
+    const enemies: Enemy[] = [
+      {
+        id: uid('enemy'),
+        name: 'Goblin Raider',
+        zone: 'ENEMY_FRONTLINE',
+        hearts: 1,
+        maxHp: 8,
+        hp: 8,
+        attackBonus: 2,
+        attackKind: 'MELEE',
+        effortDie: 6,
+        damageBonus: 1,
+        intent: 'Melee Slash (d6+1)',
+      },
+      {
+        id: uid('enemy'),
+        name: 'Goblin Shield-Scrapper',
+        zone: 'ENEMY_FRONTLINE',
+        hearts: 1,
+        maxHp: 10,
+        hp: 10,
+        attackBonus: 2,
+        attackKind: 'MELEE',
+        effortDie: 6,
+        damageBonus: 0,
+        intent: 'Rusty Cleaver (d6)',
+      },
+      {
+        id: uid('enemy'),
+        name: 'Goblin Slinger',
+        zone: 'ENEMY_BACKLINE',
+        hearts: 1,
+        maxHp: 6,
+        hp: 6,
+        attackBonus: 3,
+        attackKind: 'BALLISTIC',
+        effortDie: 4,
+        damageBonus: 1,
+        intent: 'Sling Stone (d4+1, hits Ranged)',
+      },
+    ];
+    if (scale >= 3) {
+      enemies.push({
+        id: uid('enemy'),
+        name: 'Goblin Slinger II',
+        zone: 'ENEMY_BACKLINE',
+        hearts: 1,
+        maxHp: 6,
+        hp: 6,
+        attackBonus: 3,
+        attackKind: 'BALLISTIC',
+        effortDie: 4,
+        damageBonus: 1,
+        intent: 'Sling Stone (d4+1, hits Ranged)',
+      });
+    }
+    return finalize(enemies, node.targetNumber, node.backdropIndex, {
+      name: 'Crumbling Archway',
+      description: 'Every 3 rounds, falling masonry strikes the Open zone for 2 damage.',
+      everyNRounds: 3,
+      nextTriggerRound: 3,
+      targetZone: 'OPEN',
+      damage: 2,
+    });
+  }
+
+  if (roomId === 'crypt') {
+    const enemies: Enemy[] = [
+      {
+        id: uid('enemy'),
+        name: 'Bone Shieldbearer',
+        zone: 'ENEMY_FRONTLINE',
+        hearts: 2,
+        maxHp: 14,
+        hp: 14,
+        attackBonus: 3,
+        attackKind: 'MELEE',
+        effortDie: 6,
+        damageBonus: 2,
+        intent: 'Bone Halberd (d6+2)',
+      },
+      {
+        id: uid('enemy'),
+        name: 'Necro-Acolyte',
+        zone: 'ENEMY_BACKLINE',
+        hearts: 1,
+        maxHp: 10,
+        hp: 10,
+        attackBonus: 3,
+        attackKind: 'RANGED_SPELL',
+        effortDie: 6,
+        damageBonus: 2,
+        intent: 'Shadow Bolt (hits Ranged)',
+      },
+    ];
+    if (scale >= 3) {
+      enemies.push({
+        id: uid('enemy'),
+        name: 'Grave Hound',
+        zone: 'ENEMY_FRONTLINE',
+        hearts: 1,
+        maxHp: 10,
+        hp: 10,
+        attackBonus: 4,
+        attackKind: 'MELEE',
+        effortDie: 6,
+        damageBonus: 1,
+        intent: 'Rending Bite (d6+1)',
+      });
+    }
+    return finalize(enemies, node.targetNumber, node.backdropIndex, null);
+  }
+
+  if (roomId === 'bridge') {
+    const enemies: Enemy[] = [
+      {
+        id: uid('enemy'),
+        name: 'Bone Shieldbearer',
+        zone: 'ENEMY_FRONTLINE',
+        hearts: 2,
+        maxHp: 14,
+        hp: 14,
+        attackBonus: 3,
+        attackKind: 'MELEE',
+        effortDie: 6,
+        damageBonus: 2,
+        intent: 'Bone Halberd (d6+2)',
+      },
+      {
+        id: uid('enemy'),
+        name: 'Grave Hound',
+        zone: 'ENEMY_FRONTLINE',
+        hearts: 1,
+        maxHp: 10,
+        hp: 10,
+        attackBonus: 4,
+        attackKind: 'MELEE',
+        effortDie: 6,
+        damageBonus: 1,
+        intent: 'Rending Bite (d6+1)',
+      },
+      {
+        id: uid('enemy'),
+        name: 'Risen Marksman',
+        zone: 'ENEMY_BACKLINE',
+        hearts: 1,
+        maxHp: 9,
+        hp: 9,
+        attackBonus: 4,
+        attackKind: 'BALLISTIC',
+        effortDie: 6,
+        damageBonus: 1,
+        intent: 'Bone Bow (d6+1, hits Ranged)',
+      },
+    ];
+    return finalize(enemies, node.targetNumber, node.backdropIndex, {
+      name: 'Choking Miasma',
+      description: 'Every 2 rounds, necrotic fog deals 2 damage to heroes in Forward.',
+      everyNRounds: 2,
+      nextTriggerRound: 2,
+      targetZone: 'FORWARD',
+      damage: 2,
+    });
+  }
+
+  // SANCTUM BOSS
+  const bossName =
+    dungeon.dungeonId === 'mirehold'
+      ? 'Tide-Warden Skarr'
+      : dungeon.dungeonId === 'frostpeak'
+        ? 'Kragos, Crystal Wyrm'
+        : dungeon.dungeonId === 'caldera'
+          ? 'Ignis, Lord of Cinders'
+          : 'Valkor, Ashen Knight';
+  const baseValkorHp = 24 - (dungeon.bossWeakened ? 6 : 0);
+  const enemies: Enemy[] = [
+    {
+      id: uid('enemy'),
+      name: bossName,
+      zone: 'ENEMY_FRONTLINE',
+      hearts: 3,
+      maxHp: baseValkorHp,
+      hp: baseValkorHp,
+      attackBonus: 5,
+      attackKind: 'MELEE',
+      effortDie: 10,
+      damageBonus: 2,
+      isBoss: true,
+      intent: 'Boss Cleave (d10+2)',
+    },
+    {
+      id: uid('enemy'),
+      name: 'Cultist Chanter',
+      zone: 'ENEMY_BACKLINE',
+      hearts: 1,
+      maxHp: 10,
+      hp: 10,
+      attackBonus: 4,
+      attackKind: 'RANGED_SPELL',
+      effortDie: 6,
+      damageBonus: 2,
+      intent: 'Hexfire (d6+2, hits Ranged)',
+    },
+  ];
+  if (scale >= 3) {
+    enemies.push({
+      id: uid('enemy'),
+      name: 'Ashen Vanguard',
+      zone: 'ENEMY_FRONTLINE',
+      hearts: 2,
+      maxHp: 15,
+      hp: 15,
+      attackBonus: 4,
+      attackKind: 'MELEE',
+      effortDie: 6,
+      damageBonus: 2,
+      intent: 'Obsidian Pike (d6+2)',
+    });
+  }
+
+  return finalize(enemies, node.targetNumber, 2, {
+    name: 'Altar Shockwave',
+    description: 'Every 2 rounds, dark embers scorch Forward for 2 damage.',
+    everyNRounds: 2,
+    nextTriggerRound: 2,
+    targetZone: 'FORWARD',
+    damage: 2,
+  });
+}
+
+export function resolveRoomChoice(params: {
+  dungeon: DungeonFloorplanState;
+  heroes: Hero[];
+  choiceId: string;
+  actorHeroId: string;
+  round?: number;
+  rng?: RngFn;
+}): { ok: true; event: CombatEvent } | { ok: false; reason: string } {
+  const { dungeon, heroes, choiceId, actorHeroId } = params;
+  const round = params.round ?? 1;
+  const rng = params.rng ?? defaultRng;
+
+  const room = dungeon.rooms[dungeon.currentRoomId];
+  if (!room) return { ok: false, reason: 'Room not found.' };
+  const choice = room.choices.find((c) => c.id === choiceId);
+  if (!choice) return { ok: false, reason: 'Choice not found.' };
+  if (choice.resolved) return { ok: false, reason: 'Already resolved.' };
+
+  const hero = heroes.find((h) => h.id === actorHeroId) ?? heroes[0];
+  if (!hero) return { ok: false, reason: 'No hero available.' };
+
+  if (choice.requiresSunKey && !dungeon.hasSunKey) {
+    return { ok: false, reason: 'You do not have the Sun-Key yet (check the Watchman’s Crypt).' };
+  }
+
+  // Non-roll choices
+  if (choice.id === 'ante_hearth') {
+    choice.resolved = true;
+    for (const h of heroes) {
+      h.hp = Math.min(h.maxHp, h.hp + 5);
+      h.dyingTimer = null;
+    }
+    dungeon.storyJournal.push('The party rests beside the Cold Hearth, tending wounds (+5 HP to all heroes).');
+    return {
+      ok: true,
+      event: {
+        id: uid('evt', rng),
+        timestamp: Date.now(),
+        round,
+        actorId: hero.id,
+        actorName: hero.name,
+        actorSide: 'HERO',
+        vfxKind: 'HEAL_PRAYER',
+        summary: 'The party rests by the Cold Hearth (+5 HP to all heroes).',
+      },
+    };
+  }
+
+  if (choice.id === 'ante_unlock_key') {
+    choice.resolved = true;
+    dungeon.rooms.sanctum.lockedBySeal = false;
+    const shatter = room.choices.find((c) => c.id === 'ante_shatter_seal');
+    if (shatter) shatter.resolved = true;
+    dungeon.storyJournal.push('The Sun-Key turns with a resonant chime — the Obsidian Sanctum doors swing wide!');
+    return {
+      ok: true,
+      event: {
+        id: uid('evt', rng),
+        timestamp: Date.now(),
+        round,
+        actorId: hero.id,
+        actorName: hero.name,
+        actorSide: 'GM',
+        summary: `${hero.name} turns the Sun-Key! The Obsidian Sanctum is unlocked.`,
+      },
+    };
+  }
+
+  // Skill Check Choice
+  const statKey = choice.stat ?? 'WIS';
+  const statBonus = getHeroStat(hero, statKey);
+  const tn = room.targetNumber + (choice.difficultyOffset ?? 0);
+  const d20 = rollDie(20, rng);
+  const isCrit = d20 === 20;
+  const total = d20 + statBonus;
+  const isHit = isCrit || (d20 !== 1 && total >= tn);
+
+  choice.resolved = true;
+
+  if (!isHit) {
+    dungeon.storyJournal.push(`${hero.name} attempted "${choice.label}" and failed (${total} vs TN ${tn}).`);
+    return {
+      ok: true,
+      event: {
+        id: uid('evt', rng),
+        timestamp: Date.now(),
+        round,
+        actorId: hero.id,
+        actorName: hero.name,
+        actorSide: 'HERO',
+        d20Roll: d20,
+        statBonus,
+        targetNumber: tn,
+        isHit: false,
+        isCrit: false,
+        summary: `${hero.name} fails ${choice.label} (${total} vs TN ${tn}).`,
+      },
+    };
+  }
+
+  // Success effects!
+  let summary = `${hero.name} succeeds at ${choice.label} (${total} vs TN ${tn})!`;
+  if (choice.id === 'gate_watchman') {
+    hero.heroCoins = Math.min(3, hero.heroCoins + 1);
+    dungeon.storyJournal.push(
+      'In the fallen watchman’s fist you find a tarnished Dawnwatch Coin (+1 Hero Coin) and a note: "The Sun-Key lies in the Crypt."'
+    );
+    summary += ' Found +1 Hero Coin & Crypt clue!';
+  } else if (choice.id === 'shrine_brazier') {
+    dungeon.sunBlessing = true;
+    for (const h of heroes) {
+      h.hp = Math.min(h.maxHp, h.hp + 4);
+      h.dyingTimer = null;
+    }
+    dungeon.storyJournal.push(
+      'The Sun-Brazier roars to life! Warmth restores +4 HP to the party and grants the Sun-Blessing.'
+    );
+    summary += ' +4 HP to all & Sun-Blessing!';
+  } else if (choice.id === 'shrine_altar') {
+    hero.heroCoins = Math.min(3, hero.heroCoins + 1);
+    dungeon.storyJournal.push(
+      'The chipped altar reveals Valkor’s tragedy: he forged the Ash-Pact to save his garrison from frost, only to doom them all (+1 Hero Coin).'
+    );
+    summary += ' Learned Valkor’s secret (+1 Hero Coin)!';
+  } else if (choice.id === 'ante_oathstone') {
+    dungeon.bossWeakened = true;
+    dungeon.storyJournal.push(
+      'Deciphering the Oath-Stone reveals Valkor’s true oath—speaking it will shatter his guard (-6 Boss HP in the Sanctum)!'
+    );
+    summary += ' Valkor weakened (-6 Boss HP)!';
+  } else if (choice.id === 'ante_shatter_seal') {
+    dungeon.rooms.sanctum.lockedBySeal = false;
+    const keyChoice = room.choices.find((c) => c.id === 'ante_unlock_key');
+    if (keyChoice) keyChoice.resolved = true;
+    dungeon.storyJournal.push(
+      `${hero.name} shatters the Sun-Seal with sheer might! The Obsidian Sanctum stands open.`
+    );
+    summary += ' The Obsidian Sanctum is broken open!';
+  }
+
+  return {
+    ok: true,
+    event: {
+      id: uid('evt', rng),
+      timestamp: Date.now(),
+      round,
+      actorId: hero.id,
+      actorName: hero.name,
+      actorSide: 'HERO',
+      vfxKind: choice.id === 'shrine_brazier' ? 'HEAL_PRAYER' : 'SUPPORT',
+      d20Roll: d20,
+      statBonus,
+      targetNumber: tn,
+      isHit: true,
+      isCrit,
+      summary,
+    },
+  };
+}

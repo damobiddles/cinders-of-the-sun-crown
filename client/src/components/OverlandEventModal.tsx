@@ -1,0 +1,238 @@
+import React, { useState } from 'react';
+import type { Hero, OverlandEventState, PartyVoteState, PlayerSession } from '@four-zones/shared';
+import { ArrowRight, BookOpen, Coins, Compass, Crown, Sparkles, Store } from 'lucide-react';
+
+interface Props {
+  event: OverlandEventState;
+  heroes: Hero[];
+  partyGold: number;
+  players?: PlayerSession[];
+  activeVote?: PartyVoteState | null;
+  isLeader?: boolean;
+  onChoose: (choiceId: string) => void;
+  onLeaderForceVote?: (optionId: string) => void;
+  onBuyOffer: (offerId: string, heroId: string) => void;
+  onDismiss: () => void;
+}
+
+export const OverlandEventModal: React.FC<Props> = ({
+  event,
+  heroes,
+  partyGold,
+  players = [],
+  activeVote,
+  isLeader = false,
+  onChoose,
+  onLeaderForceVote,
+  onBuyOffer,
+  onDismiss,
+}) => {
+  const [selectedHeroId, setSelectedHeroId] = useState<string>(heroes[0]?.id ?? '');
+  const selectedHero = heroes.find((h) => h.id === selectedHeroId) ?? heroes[0];
+
+  const Icon =
+    event.kind === 'MERCHANT'
+      ? Store
+      : event.kind === 'LANDMARK'
+        ? Compass
+        : event.kind === 'STORY'
+          ? BookOpen
+          : Sparkles;
+
+  return (
+    <div className="duel-clash-backdrop" role="dialog" aria-label={event.title}>
+      <div
+        className="stone-panel duel-clash-stage"
+        style={{
+          maxWidth: 680,
+          width: '94vw',
+          border:
+            event.kind === 'LANDMARK'
+              ? '2px solid #facc15'
+              : event.kind === 'MERCHANT'
+                ? '2px solid #34d399'
+                : '2px solid rgba(196, 181, 253, 0.55)',
+          maxHeight: '90vh',
+          overflowY: 'auto',
+        }}
+      >
+        {/* Header */}
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, marginBottom: 8 }}>
+          <span
+            className="badge"
+            style={{
+              background: 'rgba(250, 204, 21, 0.16)',
+              border: '1px solid rgba(250, 204, 21, 0.4)',
+              color: '#fde68a',
+            }}
+          >
+            <Icon size={12} /> {event.subtitle}
+          </span>
+          {event.d100Roll !== undefined && (
+            <span
+              className="badge"
+              style={{ background: 'rgba(15, 23, 42, 0.78)', border: '1px solid rgba(255,255,255,0.18)', color: '#c4b5fd' }}
+            >
+              d100 = {event.d100Roll}
+            </span>
+          )}
+        </div>
+
+        <h2 className="font-display" style={{ margin: '0 0 10px', fontSize: '1.5rem', color: '#fef08a' }}>
+          {event.title}
+        </h2>
+
+        <p
+          style={{
+            margin: '0 0 16px',
+            fontFamily: 'var(--font-serif)',
+            fontStyle: 'italic',
+            fontSize: 'var(--text-base)',
+            lineHeight: 1.55,
+            color: '#e2e8f0',
+          }}
+        >
+          {event.prose}
+        </p>
+
+        {/* Outcome Box (when resolved) */}
+        {event.outcomeText && (
+          <div
+            style={{
+              marginBottom: 16,
+              padding: '12px 14px',
+              borderRadius: 10,
+              background: 'rgba(16, 185, 129, 0.14)',
+              border: '1px solid rgba(52, 211, 153, 0.45)',
+              color: '#a7f3d0',
+              fontSize: 'var(--text-sm)',
+              fontWeight: 600,
+            }}
+          >
+            ✦ {event.outcomeText}
+          </div>
+        )}
+
+        {/* Story / Dilemma Choices */}
+        {!event.resolved && event.choices && event.choices.length > 0 && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginBottom: 8 }}>
+            {event.choices.map((c) => {
+              const voters =
+                activeVote?.kind === 'OVERLAND_EVENT_CHOICE'
+                  ? Object.entries(activeVote.votesByPlayerId)
+                      .filter(([, opt]) => opt === c.id)
+                      .map(([pid]) => players.find((p) => p.playerId === pid)?.name ?? 'Player')
+                  : [];
+              return (
+                <div key={c.id} style={{ display: 'flex', gap: 8, alignItems: 'stretch' }}>
+                  <button
+                    type="button"
+                    className="btn"
+                    style={{
+                      flex: 1,
+                      justifyContent: 'space-between',
+                      padding: '12px 14px',
+                      textAlign: 'left',
+                      borderColor: voters.length > 0 ? 'var(--gold-bright)' : undefined,
+                    }}
+                    onClick={() => onChoose(c.id)}
+                  >
+                    <div>
+                      <span style={{ fontWeight: 700, color: '#f8fafc' }}>{c.label}</span>
+                      {voters.length > 0 && (
+                        <div style={{ fontSize: 'var(--text-xs)', color: '#fde047', marginTop: 3 }}>
+                          Votes ({voters.length}): {voters.join(', ')}
+                        </div>
+                      )}
+                    </div>
+                    <span style={{ fontSize: 'var(--text-xs)', color: '#fde68a' }}>{c.hint}</span>
+                  </button>
+                  {isLeader && activeVote?.kind === 'OVERLAND_EVENT_CHOICE' && onLeaderForceVote && (
+                    <button
+                      type="button"
+                      className="btn btn-gold"
+                      style={{ padding: '0 12px', fontSize: 'var(--text-xs)' }}
+                      onClick={() => onLeaderForceVote(c.id)}
+                      title="Party Leader: Lock in this choice now"
+                    >
+                      <Crown size={13} /> Lock In
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Travelling Merchant Stock */}
+        {event.kind === 'MERCHANT' && event.merchantOffers && (
+          <div style={{ marginBottom: 16 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, flexWrap: 'wrap', gap: 8 }}>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                <span style={{ fontSize: 'var(--text-xs)', color: '#cbd5e1' }}>Buyer:</span>
+                {heroes.map((h) => (
+                  <button
+                    key={h.id}
+                    type="button"
+                    className={`btn ${selectedHero?.id === h.id ? 'btn-gold' : ''}`}
+                    style={{ padding: '4px 10px', fontSize: 'var(--text-xs)' }}
+                    onClick={() => setSelectedHeroId(h.id)}
+                  >
+                    {h.name} ({h.gold ?? 0}g)
+                  </button>
+                ))}
+              </div>
+              <span className="badge" style={{ background: 'rgba(250,204,21,0.18)', color: '#fde047', padding: '5px 10px' }}>
+                <Coins size={13} /> {partyGold}g
+              </span>
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              {event.merchantOffers.map((offer) => (
+                <div
+                  key={offer.id}
+                  className="parchment-card"
+                  style={{
+                    padding: '10px 14px',
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: 12,
+                    opacity: offer.sold ? 0.5 : 1,
+                  }}
+                >
+                  <div>
+                    <strong style={{ fontSize: 'var(--text-sm)', color: '#f8fafc' }}>{offer.name}</strong>
+                    <div style={{ fontSize: 'var(--text-xs)', color: '#cbd5e1', marginTop: 2 }}>
+                      {offer.description}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-gold"
+                    disabled={offer.sold || partyGold < offer.cost || !selectedHero}
+                    style={{ whiteSpace: 'nowrap' }}
+                    onClick={() => selectedHero && onBuyOffer(offer.id, selectedHero.id)}
+                  >
+                    {offer.sold ? 'Sold ✓' : `Buy (${offer.cost}g)`}
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {(event.resolved || event.kind === 'MERCHANT') && (
+          <button
+            type="button"
+            className="btn btn-gold"
+            style={{ width: '100%', padding: '11px 18px', fontSize: 'var(--text-base)' }}
+            onClick={onDismiss}
+          >
+            Continue Journey <ArrowRight size={16} />
+          </button>
+        )}
+      </div>
+    </div>
+  );
+};

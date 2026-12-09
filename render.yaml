@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: four-zones-icrpg-server
+    runtime: docker
+    plan: free
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: CORS_ORIGIN
+        sync: false

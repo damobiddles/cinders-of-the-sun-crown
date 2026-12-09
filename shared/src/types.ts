@@ -1,0 +1,531 @@
+export type PlayerZone = 'RANGED' | 'DEFENSIVE' | 'OPEN' | 'FORWARD';
+export type EnemyZone = 'ENEMY_FRONTLINE' | 'ENEMY_BACKLINE';
+export type ZoneId = PlayerZone | EnemyZone;
+
+export type HeroClassId = 'WARRIOR' | 'RANGER' | 'MAGE' | 'CLERIC';
+export type StatKey = 'STR' | 'DEX' | 'CON' | 'INT' | 'WIS' | 'CHA';
+export type AbilityKind =
+  | 'MELEE'
+  | 'BALLISTIC'
+  | 'RANGED_SPELL'
+  | 'PRAYER'
+  | 'HEAL_PRAYER'
+  | 'SUPPORT';
+
+export type EffortDie = 4 | 6 | 8 | 10 | 12;
+export type TargetScope = 'ENEMY' | 'ALLY' | 'ENEMY_LANE' | 'SELF';
+export type GameMode = 'CAMPAIGN' | 'DUNGEON' | 'SKIRMISH';
+export type RoomPhase =
+  | 'LOBBY'
+  | 'OVERLAND'
+  | 'TOWN'
+  | 'EXPLORE'
+  | 'COMBAT'
+  | 'LOOT_DRAFT'
+  | 'VICTORY'
+  | 'DEFEAT';
+
+export interface ZoneMeta {
+  id: PlayerZone;
+  label: string;
+  acMod: number;
+  dmgMod: number;
+  description: string;
+  allowedKinds: AbilityKind[] | 'ALL';
+}
+
+export interface Stats {
+  STR: number;
+  DEX: number;
+  CON: number;
+  INT: number;
+  WIS: number;
+  CHA: number;
+}
+
+export interface Ability {
+  id: string;
+  name: string;
+  kind: AbilityKind;
+  stat: StatKey;
+  effortDie: EffortDie;
+  targetScope: TargetScope;
+  difficultyOffset: number; // -3 Easy, 0 Standard, +3 Hard
+  bonusDamage?: number;
+  tempAcSelf?: number;
+  cooldownMax: number;
+  cooldownRemaining: number;
+  description: string;
+  lore?: string;
+}
+
+export type LootRarity = 'WHITE' | 'GREEN' | 'BLUE' | 'PURPLE' | 'GOLD';
+export type EliteAffix = 'ARMORED' | 'ENRAGED' | 'THORNS';
+
+export interface LootCard {
+  id: string;
+  name: string;
+  slot: 'WEAPON' | 'ARMOR' | 'TRINKET';
+  rarity?: LootRarity;
+  exploded?: boolean;
+  description: string;
+  lore?: string;
+  acBonus?: number;
+  maxHpBonus?: number;
+  statBonus?: Partial<Stats>;
+  meleeAttackBonus?: number;
+  ballisticAttackBonus?: number;
+  magicAttackBonus?: number;
+  effortBonus?: number;
+  healBonus?: number;
+  critThreshold?: number; // e.g. 19 -> Crits on 19-20
+  lifestealOnHit?: number; // heals hero on successful hit
+  grantedAbility?: Ability;
+}
+
+export interface LastAttemptInfo {
+  abilityId: string;
+  targetId?: string;
+  isHit: boolean;
+  isCrit: boolean;
+  d20Roll: number;
+  totalRoll: number;
+  targetNumber: number;
+  damageDealt: number;
+  rerolled: boolean;
+  ultimateAdded: boolean;
+}
+
+export type AilmentType = 'ASH_BLIGHT' | 'MIRE_ROT' | 'FROST_CHILL';
+
+export interface Hero {
+  id: string;
+  name: string;
+  classId: HeroClassId;
+  portraitId?: string;
+  ownerPlayerId: string | null; // null = AI Companion
+  originalOwnerPlayerId?: string | null; // remembered on disconnect for auto-reclaim
+  isAiCompanion: boolean;
+  gold: number; // Personal gold pouch
+  zone: PlayerZone;
+  stats: Stats;
+  level: number;
+  xp: number;
+  xpToNext: number;
+  effortBonusLevel: number;
+  maxHp: number; // 1 Heart = 10 HP
+  hp: number;
+  armorBonus: number;
+  tempAcBonus: number;
+  heroCoins: number;
+  dyingTimer: number | null; // 1d4 rounds when hp === 0
+  moveRemaining: number;
+  actionRemaining: number;
+  abilities: Ability[];
+  loot: LootCard[]; // Equipped loadout: max 1 WEAPON, 1 ARMOR, 2 TRINKET
+  backpack: LootCard[];
+  ailments: AilmentType[];
+  lastAttempt: LastAttemptInfo | null;
+}
+
+export interface Enemy {
+  id: string;
+  name: string;
+  zone: EnemyZone;
+  hearts: number;
+  maxHp: number;
+  hp: number;
+  attackBonus: number;
+  attackKind: 'MELEE' | 'BALLISTIC' | 'RANGED_SPELL';
+  effortDie: EffortDie;
+  damageBonus: number;
+  isBoss?: boolean;
+  affix?: EliteAffix;
+  intent: string;
+}
+
+export interface RoomHazard {
+  name: string;
+  description: string;
+  everyNRounds: number;
+  nextTriggerRound: number;
+  targetZone: PlayerZone | 'ALL_PLAYERS';
+  damage: number;
+}
+
+export interface DungeonRoomState {
+  roomIndex: number; // 0, 1, 2
+  totalRooms: number;
+  name: string;
+  subtitle: string;
+  targetNumber: number;
+  round: number;
+  hazard: RoomHazard | null;
+}
+
+export interface CombatEvent {
+  id: string;
+  timestamp: number;
+  /** Server wall-clock ms when all clients should simultaneously begin this clash/dice animation */
+  syncStartAt?: number;
+  round: number;
+  actorId?: string;
+  actorName: string;
+  actorSide: 'HERO' | 'ENEMY' | 'GM';
+  targetId?: string;
+  targetIds?: string[];
+  vfxKind?: AbilityKind | 'HAZARD' | 'DYING' | 'MOVE' | 'RECOVERY';
+  summary: string;
+  d20Roll?: number;
+  statBonus?: number;
+  targetNumber?: number;
+  isCrit?: boolean;
+  isHit?: boolean;
+  effortRoll?: number;
+  effortDie?: EffortDie;
+  zoneDmgMod?: number;
+  finalValue?: number;
+  isFinalBlow?: boolean;
+  targetSnapshot?: {
+    id: string;
+    name: string;
+    hp: number;
+    maxHp: number;
+    isBoss?: boolean;
+    attackKind: 'MELEE' | 'BALLISTIC' | 'RANGED_SPELL';
+  };
+}
+
+export interface PlayerSession {
+  playerId: string;
+  name: string;
+  connected: boolean;
+  isHost: boolean;
+}
+
+export interface TurnActorRef {
+  side: 'HERO' | 'ENEMY';
+  id: string;
+}
+
+export interface LootDraftState {
+  choicesByHeroId: Record<string, LootCard[]>;
+  pickedByHeroId: Record<string, string | null>;
+}
+
+export type DungeonRoomKind = 'ENTRANCE' | 'COMBAT' | 'STORY' | 'BOSS';
+
+export interface RoomChoice {
+  id: string;
+  label: string;
+  description: string;
+  stat?: StatKey;
+  difficultyOffset?: number;
+  requiresSunKey?: boolean;
+  resolved: boolean;
+}
+
+export interface DungeonRoomNode {
+  id: string;
+  name: string;
+  subtitle: string;
+  kind: DungeonRoomKind;
+  x: number; // 0-100 percentage on floorplan
+  y: number; // 0-100 percentage on floorplan
+  connections: string[];
+  targetNumber: number;
+  backdropIndex: number;
+  description: string;
+  cleared: boolean;
+  visited: boolean;
+  lockedBySeal?: boolean;
+  choices: RoomChoice[];
+}
+
+export type TerrainType =
+  | 'ROAD'
+  | 'GRASSLAND'
+  | 'FOREST'
+  | 'MOUNTAIN'
+  | 'RIVER'
+  | 'LAKE'
+  | 'SEA'
+  | 'SWAMP'
+  | 'BARREN'
+  | 'VOLCANO';
+
+export interface SettlementNode {
+  id: string;
+  name: string;
+  isHub: boolean;
+  hexId: string;
+  description: string;
+  localStory: string;
+  hasShrine: boolean;
+}
+
+export interface DungeonLocationNode {
+  id: string;
+  name: string;
+  subtitle: string;
+  hexId: string;
+  recommendedLevel: number;
+  cleared: boolean;
+}
+
+export interface LandmarkNode {
+  id: string;
+  name: string;
+  subtitle: string;
+  hexId: string;
+  history: string;
+  rewardKind: 'HERO_COINS' | 'FULL_HEAL_CLEANSE' | 'STAT_BLESSING' | 'EXPLODING_LOOT' | 'GOLD_XP';
+  discovered: boolean;
+}
+
+export interface OverlandEventChoice {
+  id: string;
+  label: string;
+  hint: string;
+}
+
+export interface RoamingBossNode {
+  id: string;
+  name: string;
+  title: string;
+  hexId: string;
+  homeTerrains: TerrainType[];
+  defeated: boolean;
+}
+
+export interface TravellingMerchantOffer {
+  id: string;
+  name: string;
+  cost: number;
+  description: string;
+  kind: 'LOOT' | 'POTION' | 'TREASURE_MAP';
+  loot?: LootCard;
+  healAmount?: number;
+  sold?: boolean;
+}
+
+export interface OverlandEventState {
+  id: string;
+  kind: 'LANDMARK' | 'STORY' | 'MERCHANT' | 'DILEMMA';
+  d100Roll?: number;
+  title: string;
+  subtitle: string;
+  prose: string;
+  choices?: OverlandEventChoice[];
+  merchantOffers?: TravellingMerchantOffer[];
+  outcomeText?: string;
+  resolved?: boolean;
+}
+
+export interface HexTile {
+  id: string;
+  col: number;
+  row: number;
+  terrain: TerrainType;
+  passable: boolean;
+  visited: boolean;
+  settlementId?: string;
+  dungeonId?: string;
+  landmarkId?: string;
+}
+
+export type GhostQuestStatus = 'AVAILABLE' | 'ACTIVE' | 'READY' | 'COMPLETED';
+
+export interface GhostQuestState {
+  id: string;
+  ghostId: string;
+  title: string;
+  description: string;
+  kind: 'TERRAIN_VISIT' | 'SETTLEMENT_VISIT' | 'DUNGEON_CLEAR';
+  targetKey: string;
+  progress: number;
+  goal: number;
+  rewardGold: number;
+  rewardXp: number;
+  rewardLoot?: LootCard;
+  status: GhostQuestStatus;
+}
+
+export type CodexCategory = 'HISTORY' | 'WARDEN' | 'SETTLEMENT' | 'GHOST';
+
+export interface CodexEntry {
+  id: string;
+  category: CodexCategory;
+  title: string;
+  text: string;
+}
+
+export type TimeOfDay = 'DAWN' | 'DAY' | 'DUSK' | 'NIGHT';
+export type WeatherType = 'CLEAR' | 'ASHFALL' | 'MIST' | 'STORM';
+
+export interface BountyState {
+  id: string;
+  settlementId: string;
+  settlementName: string;
+  title: string;
+  description: string;
+  kind: 'KILL_ENEMY' | 'DUNGEON_CLEAR';
+  targetKeywords: string[];
+  progress: number;
+  goal: number;
+  rewardGold: number;
+  rewardXp: number;
+  status: GhostQuestStatus;
+}
+
+export interface OverlandState {
+  cols: number;
+  rows: number;
+  currentHexId: string;
+  hexes: Record<string, HexTile>;
+  settlements: Record<string, SettlementNode>;
+  dungeons: Record<string, DungeonLocationNode>;
+  landmarks: Record<string, LandmarkNode>;
+  roamingBosses: Record<string, RoamingBossNode>;
+  treasureHexIds: string[];
+  scoutedHexId?: string | null;
+  activeRoamingBossId?: string | null;
+  seenEventIds: string[];
+  overlandLog: string[];
+  activeSettlementId: string | null;
+  pendingEvent?: OverlandEventState | null;
+  crookedRavenHexId: string;
+  crookedRavenDiscovered: boolean;
+  inCrookedRaven: boolean;
+  pendingCombatReturnPhase: 'OVERLAND' | 'EXPLORE';
+  quests: GhostQuestState[];
+  bounties: BountyState[];
+  unlockedCodexIds: string[];
+  turnCount: number;
+  timeOfDay: TimeOfDay;
+  weather: WeatherType;
+}
+
+export interface ShopItem {
+  id: string;
+  name: string;
+  category: 'WEAPON' | 'ARMOR' | 'TRINKET' | 'SPELL' | 'PRAYER' | 'POTION';
+  cost: number;
+  minLevel: number;
+  classRestriction?: HeroClassId;
+  description: string;
+  loot?: LootCard;
+  ability?: Ability;
+  healAmount?: number;
+}
+
+export interface DungeonFloorplanState {
+  dungeonId: string;
+  title: string;
+  currentRoomId: string;
+  rooms: Record<string, DungeonRoomNode>;
+  hasSunKey: boolean;
+  bossWeakened: boolean;
+  sunBlessing: boolean;
+  storyJournal: string[];
+}
+
+export interface VictoryHeroSummary {
+  heroId: string;
+  name: string;
+  classId: HeroClassId;
+  portraitId?: string;
+  oldLevel: number;
+  newLevel: number;
+  xpGained: number;
+  xp: number;
+  xpToNext: number;
+  levelUpPerks: string[];
+}
+
+export interface BattleVictorySummary {
+  id: string;
+  encounterTitle: string;
+  finalBlowHeroName: string;
+  finalBlowEnemyName: string;
+  goldGained: number;
+  xpGained: number;
+  bountyNotes: string[];
+  heroes: VictoryHeroSummary[];
+  hasLootDraft: boolean;
+}
+
+export type VoteKind =
+  | 'OVERLAND_HEX'
+  | 'ENTER_TOWN'
+  | 'LEAVE_TOWN'
+  | 'ENTER_DUNGEON'
+  | 'DUNGEON_ROOM'
+  | 'OVERLAND_EVENT_CHOICE';
+
+export interface PartyVoteState {
+  id: string;
+  kind: VoteKind;
+  votesByPlayerId: Record<string, string>;
+  optionLabels: Record<string, string>;
+  startedAt: number;
+}
+
+export interface TradeOfferSide {
+  heroId: string;
+  playerId: string;
+  gold: number;
+  backpackIndices: number[];
+  accepted: boolean;
+}
+
+export interface PendingTradeState {
+  id: string;
+  from: TradeOfferSide;
+  to: TradeOfferSide;
+  createdAt: number;
+}
+
+export interface ChatMessage {
+  id: string;
+  senderPlayerId: string;
+  senderName: string;
+  heroName?: string;
+  text: string;
+  isCallout?: boolean;
+  timestamp: number;
+}
+
+export interface GameRoomState {
+  roomCode: string;
+  mode: GameMode;
+  phase: RoomPhase;
+  players: PlayerSession[];
+  leaderPlayerId: string | null;
+  heroes: Hero[];
+  enemies: Enemy[];
+  room: DungeonRoomState;
+  dungeon: DungeonFloorplanState | null;
+  overland: OverlandState | null;
+  partyGold: number; // Synced sum of all heroes' gold pouches
+  momentum: number; // 0..3 Party Momentum meter; at 3, next hit gets +2 Dawn Surge Effort!
+  turnOrder: TurnActorRef[];
+  activeTurnIndex: number;
+  awaitingClashAck?: boolean;
+  activeVote?: PartyVoteState | null;
+  pendingTrade?: PendingTradeState | null;
+  chatMessages?: ChatMessage[];
+  combatLog: CombatEvent[];
+  lootDraft: LootDraftState | null;
+  lastVictorySummary?: BattleVictorySummary | null;
+}
+
+export interface HeroDraftInput {
+  name: string;
+  classId: HeroClassId;
+  portraitId?: string;
+  isAiCompanion: boolean;
+  bonusStat1: StatKey;
+  bonusStat2: StatKey;
+  startingLootId: string;
+}

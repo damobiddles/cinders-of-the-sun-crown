@@ -1,0 +1,1332 @@
+import type {
+  Ability,
+  AbilityKind,
+  AilmentType,
+  CombatEvent,
+  EffortDie,
+  Enemy,
+  Hero,
+  LootCard,
+  PlayerZone,
+  StatKey,
+  TradeOfferSide,
+  ZoneMeta,
+} from './types.js';
+
+export const AILMENT_META: Record<
+  AilmentType,
+  { id: AilmentType; label: string; penaltyText: string; origin: string }
+> = {
+  ASH_BLIGHT: {
+    id: 'ASH_BLIGHT',
+    label: 'Ash Blight',
+    penaltyText: '-1 Attack',
+    origin: 'Scorched ash & volcanic fumes',
+  },
+  MIRE_ROT: {
+    id: 'MIRE_ROT',
+    label: 'Mire Rot',
+    penaltyText: '-1 AC',
+    origin: 'Fetid swamp waters',
+  },
+  FROST_CHILL: {
+    id: 'FROST_CHILL',
+    label: 'Frost Chill',
+    penaltyText: '-1 Effort',
+    origin: 'Biting mountain gales',
+  },
+};
+
+export function inflictHeroAilment(hero: Hero, ailment: AilmentType): boolean {
+  if (!hero.ailments) hero.ailments = [];
+  if (hero.ailments.includes(ailment)) return false;
+  hero.ailments.push(ailment);
+  return true;
+}
+
+export function cleanseHeroAilments(heroes: Hero[]): number {
+  let count = 0;
+  for (const h of heroes) {
+    if (h.ailments && h.ailments.length > 0) {
+      count += h.ailments.length;
+      h.ailments = [];
+    }
+  }
+  return count;
+}
+
+export type RngFn = () => number;
+
+export const defaultRng: RngFn = () => Math.random();
+
+export const PLAYER_ZONE_ORDER: PlayerZone[] = ['RANGED', 'DEFENSIVE', 'OPEN', 'FORWARD'];
+
+export const ZONE_META: Record<PlayerZone, ZoneMeta> = {
+  RANGED: {
+    id: 'RANGED',
+    label: 'Ranged',
+    acMod: 0,
+    dmgMod: 0,
+    description:
+      'Ballistic weapons, ranged spells (Mage), or prayers (Cleric) only. Protected from enemy melee while any standing hero holds Defensive.',
+    allowedKinds: ['BALLISTIC', 'RANGED_SPELL', 'PRAYER', 'HEAL_PRAYER'],
+  },
+  DEFENSIVE: {
+    id: 'DEFENSIVE',
+    label: 'Defensive',
+    acMod: 2,
+    dmgMod: -2,
+    description: '+2 to Armour Class / -2 to Damage. Shields heroes in the Ranged zone from enemy melee.',
+    allowedKinds: 'ALL',
+  },
+  OPEN: {
+    id: 'OPEN',
+    label: 'Open',
+    acMod: 0,
+    dmgMod: 0,
+    description: 'No bonus or penalty. Flexible skirmish ground.',
+    allowedKinds: 'ALL',
+  },
+  FORWARD: {
+    id: 'FORWARD',
+    label: 'Forward',
+    acMod: -2,
+    dmgMod: 2,
+    description: '-2 to Armour Class / +2 to Damage. High-risk vanguard.',
+    allowedKinds: 'ALL',
+  },
+};
+
+export function rollDie(sides: number, rng: RngFn = defaultRng): number {
+  return Math.floor(rng() * sides) + 1;
+}
+
+export function uid(prefix: string, rng: RngFn = defaultRng): string {
+  return `${prefix}_${Math.floor(rng() * 1e9).toString(36)}`;
+}
+
+export function getHeroAllAbilities(hero: Hero): Ability[] {
+  const granted = hero.loot
+    .map((item) => item.grantedAbility)
+    .filter((ab): ab is Ability => Boolean(ab));
+  return [...hero.abilities, ...granted];
+}
+
+export function getHeroCritThreshold(hero: Hero): number {
+  return hero.loot.reduce((min, item) => Math.min(min, item.critThreshold ?? 20), 20);
+}
+
+export function getHeroLifesteal(hero: Hero): number {
+  return hero.loot.reduce((sum, item) => sum + (item.lifestealOnHit ?? 0), 0);
+}
+
+export function getHeroStat(hero: Hero, stat: StatKey): number {
+  const lootBonus = hero.loot.reduce((sum, item) => sum + (item.statBonus?.[stat] ?? 0), 0);
+  return hero.stats[stat] + lootBonus;
+}
+
+export function getActiveZoneSynergy(hero: Hero): string | null {
+  if (hero.classId === 'WARRIOR' && hero.zone === 'DEFENSIVE') return 'Bulwark (+1 AC)';
+  if (hero.classId === 'RANGER' && hero.zone === 'RANGED') return 'Vantage (+1 Effort)';
+  if (hero.classId === 'MAGE' && hero.zone === 'RANGED') return 'Focused (+1 Spell Atk)';
+  if (hero.classId === 'CLERIC' && (hero.zone === 'DEFENSIVE' || hero.zone === 'RANGED')) {
+    return 'Beacon (+1 Heal)';
+  }
+  return null;
+}
+
+export function isLastStandActive(hero: Hero, heroes: Hero[]): boolean {
+  if (hero.hp <= 0 || heroes.length <= 1) return false;
+  const standingCount = heroes.filter((h) => h.hp > 0).length;
+  const dyingCount = heroes.filter((h) => h.hp <= 0).length;
+  return standingCount === 1 && dyingCount >= 1;
+}
+
+export function getEffectiveAC(hero: Hero, allHeroes?: Hero[]): number {
+  const lootAc = hero.loot.reduce((sum, item) => sum + (item.acBonus ?? 0), 0);
+  const con = getHeroStat(hero, 'CON');
+  const synergyAc = hero.classId === 'WARRIOR' && hero.zone === 'DEFENSIVE' ? 1 : 0;
+  const lastStandAc = allHeroes && isLastStandActive(hero, allHeroes) ? 2 : 0;
+  const mirePenalty = hero.ailments?.includes('MIRE_ROT') ? 1 : 0;
+  return (
+    10 +
+    con +
+    hero.armorBonus +
+    lootAc +
+    hero.tempAcBonus +
+    ZONE_META[hero.zone].acMod +
+    synergyAc +
+    lastStandAc -
+    mirePenalty
+  );
+}
+
+export function isRangedProtected(heroes: Hero[]): boolean {
+  return heroes.some((h) => h.zone === 'DEFENSIVE' && h.hp > 0);
+}
+
+export function canHeroUseAbility(
+  hero: Hero,
+  ability: Ability
+): { ok: true } | { ok: false; reason: string } {
+  if (hero.hp <= 0) {
+    return { ok: false, reason: `${hero.name} is Dying and cannot act.` };
+  }
+  if (hero.actionRemaining <= 0) {
+    return { ok: false, reason: 'No Action remaining this turn.' };
+  }
+  if (ability.cooldownRemaining > 0) {
+    return { ok: false, reason: `${ability.name} is on cooldown (${ability.cooldownRemaining}t).` };
+  }
+  const allowed = ZONE_META[hero.zone].allowedKinds;
+  if (allowed !== 'ALL' && !allowed.includes(ability.kind)) {
+    return {
+      ok: false,
+      reason: `${ability.name} (${ability.kind}) cannot be used in the Ranged zone. Only ballistic weapons, ranged spells, or prayers are allowed.`,
+    };
+  }
+  return { ok: true };
+}
+
+export function getValidEnemyTargetsForHero(
+  hero: Hero,
+  ability: Ability,
+  enemies: Enemy[]
+): Enemy[] {
+  const living = enemies.filter((e) => e.hp > 0);
+  if (ability.kind === 'MELEE') {
+    const frontline = living.filter((e) => e.zone === 'ENEMY_FRONTLINE');
+    return frontline.length > 0 ? frontline : living;
+  }
+  return living;
+}
+
+export function getValidHeroTargetsForEnemy(
+  attackKind: Enemy['attackKind'],
+  heroes: Hero[]
+): Hero[] {
+  const living = heroes.filter((h) => h.hp > 0);
+  if (attackKind === 'MELEE' && isRangedProtected(heroes)) {
+    return living.filter((h) => h.zone !== 'RANGED');
+  }
+  return living;
+}
+
+export function getZoneDistance(from: PlayerZone, to: PlayerZone): number {
+  return Math.abs(PLAYER_ZONE_ORDER.indexOf(from) - PLAYER_ZONE_ORDER.indexOf(to));
+}
+
+export function canMoveHeroToZone(
+  hero: Hero,
+  targetZone: PlayerZone
+): { ok: true; isSprint: boolean } | { ok: false; reason: string } {
+  if (hero.hp <= 0) {
+    return { ok: false, reason: 'Dying heroes cannot move.' };
+  }
+  const dist = getZoneDistance(hero.zone, targetZone);
+  if (dist === 0) {
+    return { ok: false, reason: 'Already in that zone.' };
+  }
+  if (dist === 1) {
+    if (hero.moveRemaining < 1) {
+      return { ok: false, reason: 'No Move remaining this turn.' };
+    }
+    return { ok: true, isSprint: false };
+  }
+  if (dist === 2) {
+    if (hero.moveRemaining < 1 || hero.actionRemaining < 1) {
+      return { ok: false, reason: 'Sprinting 2 zones requires both Move and Action.' };
+    }
+    return { ok: true, isSprint: true };
+  }
+  return { ok: false, reason: 'Cannot move 3 zones in a single turn (max 2 via Sprint).' };
+}
+
+export function moveHeroToZone(
+  hero: Hero,
+  targetZone: PlayerZone,
+  round: number,
+  rng: RngFn = defaultRng
+): { ok: true; event: CombatEvent } | { ok: false; reason: string } {
+  const check = canMoveHeroToZone(hero, targetZone);
+  if (!check.ok) return check;
+  const fromLabel = ZONE_META[hero.zone].label;
+  const toLabel = ZONE_META[targetZone].label;
+  hero.zone = targetZone;
+  hero.moveRemaining -= 1;
+  if (check.isSprint) {
+    hero.actionRemaining -= 1;
+  }
+  return {
+    ok: true,
+    event: {
+      id: uid('evt', rng),
+      timestamp: Date.now(),
+      round,
+      actorId: hero.id,
+      actorName: hero.name,
+      actorSide: 'HERO',
+      vfxKind: 'MOVE',
+      summary: check.isSprint
+        ? `${hero.name} sprints from ${fromLabel} to ${toLabel} (used Move + Action).`
+        : `${hero.name} moves from ${fromLabel} to ${toLabel}.`,
+    },
+  };
+}
+
+function getAbilityGearAttackBonus(hero: Hero, kind: AbilityKind): number {
+  const gear = hero.loot.reduce((sum, item) => {
+    if (kind === 'MELEE') return sum + (item.meleeAttackBonus ?? 0);
+    if (kind === 'BALLISTIC') return sum + (item.ballisticAttackBonus ?? 0);
+    if (kind === 'RANGED_SPELL' || kind === 'PRAYER' || kind === 'HEAL_PRAYER') {
+      return sum + (item.magicAttackBonus ?? 0);
+    }
+    return sum;
+  }, 0);
+  const synergyAtk = hero.classId === 'MAGE' && hero.zone === 'RANGED' && kind === 'RANGED_SPELL' ? 1 : 0;
+  const ashPenalty = hero.ailments?.includes('ASH_BLIGHT') ? 1 : 0;
+  return gear + synergyAtk - ashPenalty;
+}
+
+function getHeroEffortBonus(hero: Hero, kind: AbilityKind): number {
+  const lootSum = hero.loot.reduce((sum, item) => {
+    let b = item.effortBonus ?? 0;
+    if (kind === 'HEAL_PRAYER') b += item.healBonus ?? 0;
+    return sum + b;
+  }, 0);
+  const rangerSynergy = hero.classId === 'RANGER' && hero.zone === 'RANGED' && kind === 'BALLISTIC' ? 1 : 0;
+  const clericSynergy =
+    hero.classId === 'CLERIC' &&
+    (hero.zone === 'DEFENSIVE' || hero.zone === 'RANGED') &&
+    kind === 'HEAL_PRAYER'
+      ? 1
+      : 0;
+  const frostPenalty = hero.ailments?.includes('FROST_CHILL') ? 1 : 0;
+  return lootSum + (hero.effortBonusLevel ?? 0) + rangerSynergy + clericSynergy - frostPenalty;
+}
+
+export function resolveHeroAbility(params: {
+  hero: Hero;
+  abilityId: string;
+  targetId?: string;
+  heroes: Hero[];
+  enemies: Enemy[];
+  roomTarget: number;
+  round: number;
+  bonusEffort?: number;
+  rng?: RngFn;
+}): { ok: true; events: CombatEvent[] } | { ok: false; reason: string } {
+  const { hero, abilityId, targetId, heroes, enemies, roomTarget, round } = params;
+  const rng = params.rng ?? defaultRng;
+  const lastStandDmg = isLastStandActive(hero, heroes) ? 2 : 0;
+  const extraEffort = (params.bonusEffort ?? 0) + lastStandDmg;
+
+  const ability = getHeroAllAbilities(hero).find((a) => a.id === abilityId);
+  if (!ability) return { ok: false, reason: 'Ability not found.' };
+
+  const usable = canHeroUseAbility(hero, ability);
+  if (!usable.ok) return usable;
+
+  const events: CombatEvent[] = [];
+  const statBonus = getHeroStat(hero, ability.stat) + getAbilityGearAttackBonus(hero, ability.kind);
+  const tn = roomTarget + ability.difficultyOffset;
+
+  // SELF SUPPORT (e.g., Brace / Guard)
+  if (ability.targetScope === 'SELF') {
+    hero.actionRemaining -= 1;
+    if (ability.cooldownMax > 0) ability.cooldownRemaining = ability.cooldownMax;
+    if (ability.tempAcSelf) hero.tempAcBonus += ability.tempAcSelf;
+    events.push({
+      id: uid('evt', rng),
+      timestamp: Date.now(),
+      round,
+      actorId: hero.id,
+      actorName: hero.name,
+      actorSide: 'HERO',
+      vfxKind: 'SUPPORT',
+      summary: `${hero.name} uses ${ability.name}, gaining +${ability.tempAcSelf ?? 0} AC until next turn.`,
+    });
+    return { ok: true, events };
+  }
+
+  // HEAL PRAYER
+  if (ability.kind === 'HEAL_PRAYER' && ability.targetScope === 'ALLY') {
+    const ally = heroes.find((h) => h.id === targetId);
+    if (!ally) return { ok: false, reason: 'Select an ally to heal.' };
+
+    hero.actionRemaining -= 1;
+    if (ability.cooldownMax > 0) ability.cooldownRemaining = ability.cooldownMax;
+
+    const d20 = rollDie(20, rng);
+    const isCrit = d20 >= getHeroCritThreshold(hero);
+    const total = d20 + statBonus;
+    const isHit = isCrit || (d20 !== 1 && total >= tn);
+
+    if (!isHit) {
+      hero.lastAttempt = {
+        abilityId: ability.id,
+        targetId: ally.id,
+        isHit: false,
+        isCrit: false,
+        d20Roll: d20,
+        totalRoll: total,
+        targetNumber: tn,
+        damageDealt: 0,
+        rerolled: false,
+        ultimateAdded: false,
+      };
+      events.push({
+        id: uid('evt', rng),
+        timestamp: Date.now(),
+        round,
+        actorId: hero.id,
+        actorName: hero.name,
+        actorSide: 'HERO',
+        targetId: ally.id,
+        vfxKind: 'HEAL_PRAYER',
+        summary: `${hero.name} chants ${ability.name} for ${ally.name}, but misses the Target (${total} vs TN ${tn}).`,
+        d20Roll: d20,
+        statBonus,
+        targetNumber: tn,
+        isCrit: false,
+        isHit: false,
+      });
+      return { ok: true, events };
+    }
+
+    const effDie: EffortDie = isCrit ? 12 : ability.effortDie;
+    const effortRoll = rollDie(effDie, rng);
+    const healAmount = Math.max(
+      1,
+      effortRoll + getHeroStat(hero, ability.stat) + getHeroEffortBonus(hero, ability.kind)
+    );
+    const wasDying = ally.hp <= 0;
+    ally.hp = Math.min(ally.maxHp, Math.max(0, ally.hp) + healAmount);
+    if (wasDying && ally.hp > 0) {
+      ally.dyingTimer = null;
+    }
+    if (isCrit && hero.heroCoins < 3) {
+      hero.heroCoins += 1;
+    }
+    hero.lastAttempt = {
+      abilityId: ability.id,
+      targetId: ally.id,
+      isHit: true,
+      isCrit,
+      d20Roll: d20,
+      totalRoll: total,
+      targetNumber: tn,
+      damageDealt: healAmount,
+      rerolled: false,
+      ultimateAdded: false,
+    };
+
+    events.push({
+      id: uid('evt', rng),
+      timestamp: Date.now(),
+      round,
+      actorId: hero.id,
+      actorName: hero.name,
+      actorSide: 'HERO',
+      targetId: ally.id,
+      vfxKind: 'HEAL_PRAYER',
+      summary: `${hero.name}'s ${ability.name} heals ${ally.name} for ${healAmount} HP${wasDying ? ' (Revived from Dying!)' : ''}${isCrit ? ' [NAT 20 ULTIMATE +1 Hero Coin!]' : ''}.`,
+      d20Roll: d20,
+      statBonus,
+      targetNumber: tn,
+      isCrit,
+      isHit: true,
+      effortRoll,
+      effortDie: effDie,
+      zoneDmgMod: 0,
+      finalValue: healAmount,
+    });
+    return { ok: true, events };
+  }
+
+  // ENEMY LANE AoE (e.g., Ember Storm)
+  if (ability.targetScope === 'ENEMY_LANE') {
+    const chosen = enemies.find((e) => e.id === targetId && e.hp > 0);
+    if (!chosen) return { ok: false, reason: 'Select an enemy in the target lane.' };
+    const laneTargets = enemies.filter((e) => e.zone === chosen.zone && e.hp > 0).slice(0, 2);
+
+    hero.actionRemaining -= 1;
+    if (ability.cooldownMax > 0) ability.cooldownRemaining = ability.cooldownMax;
+
+    const d20 = rollDie(20, rng);
+    const isCrit = d20 >= getHeroCritThreshold(hero);
+    const total = d20 + statBonus;
+    const isHit = isCrit || (d20 !== 1 && total >= tn);
+
+    if (!isHit) {
+      hero.lastAttempt = {
+        abilityId: ability.id,
+        targetId: chosen.id,
+        isHit: false,
+        isCrit: false,
+        d20Roll: d20,
+        totalRoll: total,
+        targetNumber: tn,
+        damageDealt: 0,
+        rerolled: false,
+        ultimateAdded: false,
+      };
+      events.push({
+        id: uid('evt', rng),
+        timestamp: Date.now(),
+        round,
+        actorId: hero.id,
+        actorName: hero.name,
+        actorSide: 'HERO',
+        targetId: chosen.id,
+        targetIds: laneTargets.map((t) => t.id),
+        vfxKind: ability.kind,
+        summary: `${hero.name} unleashes ${ability.name}, but misses (${total} vs TN ${tn}).`,
+        d20Roll: d20,
+        statBonus,
+        targetNumber: tn,
+        isCrit: false,
+        isHit: false,
+      });
+      return { ok: true, events };
+    }
+
+    const effDie: EffortDie = isCrit ? 12 : ability.effortDie;
+    const effortRoll = rollDie(effDie, rng);
+    const zoneDmgMod = ZONE_META[hero.zone].dmgMod;
+    const dmg = Math.max(
+      1,
+      effortRoll +
+        getHeroEffortBonus(hero, ability.kind) +
+        (ability.bonusDamage ?? 0) +
+        zoneDmgMod +
+        extraEffort
+    );
+
+    for (const enemy of laneTargets) {
+      const actualDmg = enemy.affix === 'ARMORED' ? Math.max(1, dmg - 1) : dmg;
+      enemy.hp = Math.max(0, enemy.hp - actualDmg);
+    }
+    const steal = getHeroLifesteal(hero);
+    if (steal > 0) {
+      hero.hp = Math.min(hero.maxHp, hero.hp + steal);
+    }
+    if (isCrit && hero.heroCoins < 3) {
+      hero.heroCoins += 1;
+    }
+    hero.lastAttempt = {
+      abilityId: ability.id,
+      targetId: chosen.id,
+      isHit: true,
+      isCrit,
+      d20Roll: d20,
+      totalRoll: total,
+      targetNumber: tn,
+      damageDealt: dmg,
+      rerolled: false,
+      ultimateAdded: false,
+    };
+
+    events.push({
+      id: uid('evt', rng),
+      timestamp: Date.now(),
+      round,
+      actorId: hero.id,
+      actorName: hero.name,
+      actorSide: 'HERO',
+      targetId: chosen.id,
+      targetIds: laneTargets.map((t) => t.id),
+      vfxKind: ability.kind,
+      summary: `${hero.name}'s ${ability.name} hits ${laneTargets.map((t) => t.name).join(' & ')} for ${dmg} damage each${isCrit ? ' [NAT 20 ULTIMATE!]' : ''}.`,
+      d20Roll: d20,
+      statBonus,
+      targetNumber: tn,
+      isCrit,
+      isHit: true,
+      effortRoll,
+      effortDie: effDie,
+      zoneDmgMod,
+      finalValue: dmg,
+    });
+    return { ok: true, events };
+  }
+
+  // SINGLE TARGET ENEMY ATTACK
+  const validTargets = getValidEnemyTargetsForHero(hero, ability, enemies);
+  const target = validTargets.find((e) => e.id === targetId);
+  if (!target) {
+    return {
+      ok: false,
+      reason:
+        ability.kind === 'MELEE'
+          ? 'Melee attacks must target standing Enemy Frontline foes first.'
+          : 'Invalid or defeated target.',
+    };
+  }
+
+  hero.actionRemaining -= 1;
+  if (ability.cooldownMax > 0) ability.cooldownRemaining = ability.cooldownMax;
+  if (ability.tempAcSelf) hero.tempAcBonus += ability.tempAcSelf;
+
+  const d20 = rollDie(20, rng);
+  const isCrit = d20 >= getHeroCritThreshold(hero);
+  const total = d20 + statBonus;
+  const isHit = isCrit || (d20 !== 1 && total >= tn);
+
+  if (!isHit) {
+    hero.lastAttempt = {
+      abilityId: ability.id,
+      targetId: target.id,
+      isHit: false,
+      isCrit: false,
+      d20Roll: d20,
+      totalRoll: total,
+      targetNumber: tn,
+      damageDealt: 0,
+      rerolled: false,
+      ultimateAdded: false,
+    };
+    events.push({
+      id: uid('evt', rng),
+      timestamp: Date.now(),
+      round,
+      actorId: hero.id,
+      actorName: hero.name,
+      actorSide: 'HERO',
+      targetId: target.id,
+      vfxKind: ability.kind,
+      summary: `${hero.name} attacks ${target.name} with ${ability.name} and misses (${total} vs TN ${tn}).`,
+      d20Roll: d20,
+      statBonus,
+      targetNumber: tn,
+      isCrit: false,
+      isHit: false,
+    });
+    return { ok: true, events };
+  }
+
+  const effDie: EffortDie = isCrit ? 12 : ability.effortDie;
+  const effortRoll = rollDie(effDie, rng);
+  const zoneDmgMod = ZONE_META[hero.zone].dmgMod;
+  const dmg = Math.max(
+    1,
+    effortRoll +
+      getHeroEffortBonus(hero, ability.kind) +
+      (ability.bonusDamage ?? 0) +
+      zoneDmgMod +
+      extraEffort -
+      (target.affix === 'ARMORED' ? 1 : 0)
+  );
+
+  target.hp = Math.max(0, target.hp - dmg);
+  const steal = getHeroLifesteal(hero);
+  if (steal > 0) {
+    hero.hp = Math.min(hero.maxHp, hero.hp + steal);
+  }
+  if (target.affix === 'THORNS' && ability.kind === 'MELEE' && target.hp > 0) {
+    hero.hp = Math.max(1, hero.hp - 1);
+  }
+  if (isCrit && hero.heroCoins < 3) {
+    hero.heroCoins += 1;
+  }
+
+  hero.lastAttempt = {
+    abilityId: ability.id,
+    targetId: target.id,
+    isHit: true,
+    isCrit,
+    d20Roll: d20,
+    totalRoll: total,
+    targetNumber: tn,
+    damageDealt: dmg,
+    rerolled: false,
+    ultimateAdded: false,
+  };
+
+  events.push({
+    id: uid('evt', rng),
+    timestamp: Date.now(),
+    round,
+    actorId: hero.id,
+    actorName: hero.name,
+    actorSide: 'HERO',
+    targetId: target.id,
+    vfxKind: ability.kind,
+    summary: `${hero.name} strikes ${target.name} with ${ability.name} for ${dmg} damage${target.hp === 0 ? ' (DEFEATED!)' : ''}${isCrit ? ' [NAT 20 ULTIMATE +1 Hero Coin!]' : ''}.`,
+    d20Roll: d20,
+    statBonus,
+    targetNumber: tn,
+    isCrit,
+    isHit: true,
+    effortRoll,
+    effortDie: effDie,
+    zoneDmgMod,
+    finalValue: dmg,
+  });
+
+  return { ok: true, events };
+}
+
+export function spendHeroCoin(params: {
+  hero: Hero;
+  mode: 'REROLL' | 'ULTIMATE';
+  enemies: Enemy[];
+  heroes: Hero[];
+  roomTarget: number;
+  round: number;
+  rng?: RngFn;
+}): { ok: true; event: CombatEvent } | { ok: false; reason: string } {
+  const { hero, mode, enemies, heroes, roomTarget, round } = params;
+  const rng = params.rng ?? defaultRng;
+
+  if (hero.heroCoins <= 0) return { ok: false, reason: 'No Hero Coins remaining.' };
+  const last = hero.lastAttempt;
+  if (!last) return { ok: false, reason: 'Perform an action this turn first.' };
+
+  const ability = hero.abilities.find((a) => a.id === last.abilityId);
+  if (!ability) return { ok: false, reason: 'Previous ability unavailable.' };
+
+  if (mode === 'REROLL') {
+    if (last.isHit || last.rerolled) {
+      return { ok: false, reason: 'Can only reroll a missed attempt once.' };
+    }
+    hero.heroCoins -= 1;
+    last.rerolled = true;
+
+    const statBonus = getHeroStat(hero, ability.stat) + getAbilityGearAttackBonus(hero, ability.kind);
+    const tn = roomTarget + ability.difficultyOffset;
+    const d20 = rollDie(20, rng);
+    const isCrit = d20 >= getHeroCritThreshold(hero);
+    const total = d20 + statBonus;
+    const isHit = isCrit || (d20 !== 1 && total >= tn);
+
+    if (!isHit) {
+      return {
+        ok: true,
+        event: {
+          id: uid('evt', rng),
+          timestamp: Date.now(),
+          round,
+          actorId: hero.id,
+          actorName: hero.name,
+          actorSide: 'HERO',
+          targetId: last.targetId,
+          vfxKind: ability.kind,
+          summary: `${hero.name} spends a Hero Coin to reroll ${ability.name} — still misses (${total} vs TN ${tn}).`,
+          d20Roll: d20,
+          statBonus,
+          targetNumber: tn,
+          isHit: false,
+          isCrit: false,
+        },
+      };
+    }
+
+    const effDie: EffortDie = isCrit ? 12 : ability.effortDie;
+    const effortRoll = rollDie(effDie, rng);
+    const zoneDmgMod = ability.kind === 'HEAL_PRAYER' ? 0 : ZONE_META[hero.zone].dmgMod;
+    const val = Math.max(
+      1,
+      effortRoll +
+        (ability.kind === 'HEAL_PRAYER'
+          ? getHeroStat(hero, ability.stat)
+          : ability.bonusDamage ?? 0) +
+        getHeroEffortBonus(hero, ability.kind) +
+        zoneDmgMod
+    );
+
+    if (ability.kind === 'HEAL_PRAYER') {
+      const ally = heroes.find((h) => h.id === last.targetId);
+      if (ally) {
+        ally.hp = Math.min(ally.maxHp, ally.hp + val);
+        if (ally.hp > 0) ally.dyingTimer = null;
+      }
+    } else {
+      const enemy = enemies.find((e) => e.id === last.targetId && e.hp > 0);
+      if (enemy) enemy.hp = Math.max(0, enemy.hp - val);
+    }
+
+    last.isHit = true;
+    last.isCrit = isCrit;
+    last.damageDealt = val;
+
+    return {
+      ok: true,
+      event: {
+        id: uid('evt', rng),
+        timestamp: Date.now(),
+        round,
+        actorId: hero.id,
+        actorName: hero.name,
+        actorSide: 'HERO',
+        targetId: last.targetId,
+        vfxKind: ability.kind,
+        summary: `${hero.name} spends a Hero Coin to reroll ${ability.name} and HITS for ${val}!`,
+        d20Roll: d20,
+        statBonus,
+        targetNumber: tn,
+        isHit: true,
+        isCrit,
+        effortRoll,
+        effortDie: effDie,
+        zoneDmgMod,
+        finalValue: val,
+      },
+    };
+  }
+
+  // ULTIMATE (+1d12 bonus damage on hit)
+  if (!last.isHit || last.ultimateAdded || ability.kind === 'HEAL_PRAYER') {
+    return { ok: false, reason: 'Ultimate Coin can only boost a damaging hit once per action.' };
+  }
+  const target = enemies.find((e) => e.id === last.targetId && e.hp > 0);
+  if (!target) return { ok: false, reason: 'Target is already defeated.' };
+
+  hero.heroCoins -= 1;
+  last.ultimateAdded = true;
+  const ultRoll = rollDie(12, rng);
+  target.hp = Math.max(0, target.hp - ultRoll);
+  last.damageDealt += ultRoll;
+
+  return {
+    ok: true,
+    event: {
+      id: uid('evt', rng),
+      timestamp: Date.now(),
+      round,
+      actorId: hero.id,
+      actorName: hero.name,
+      actorSide: 'HERO',
+      targetId: target.id,
+      vfxKind: ability.kind,
+      summary: `${hero.name} spends a Hero Coin for +1d12 ULTIMATE Effort: +${ultRoll} damage to ${target.name}${target.hp === 0 ? ' (DEFEATED!)' : ''}!`,
+      isHit: true,
+      effortRoll: ultRoll,
+      effortDie: 12,
+      finalValue: ultRoll,
+    },
+  };
+}
+
+export function attemptRecovery(
+  hero: Hero,
+  roomTarget: number,
+  round: number,
+  rng: RngFn = defaultRng
+): { ok: true; event: CombatEvent } | { ok: false; reason: string } {
+  if (hero.hp <= 0) return { ok: false, reason: 'Dying heroes cannot use Recovery.' };
+  if (hero.actionRemaining <= 0) return { ok: false, reason: 'No Action remaining.' };
+
+  hero.actionRemaining -= 1;
+  const con = getHeroStat(hero, 'CON');
+  const d20 = rollDie(20, rng);
+  const total = d20 + con;
+  const isCrit = d20 === 20;
+  const isHit = isCrit || (d20 !== 1 && total >= roomTarget);
+
+  if (!isHit) {
+    return {
+      ok: true,
+      event: {
+        id: uid('evt', rng),
+        timestamp: Date.now(),
+        round,
+        actorId: hero.id,
+        actorName: hero.name,
+        actorSide: 'HERO',
+        targetId: hero.id,
+        vfxKind: 'RECOVERY',
+        summary: `${hero.name} attempts Recovery (CON) and fails (${total} vs TN ${roomTarget}).`,
+        d20Roll: d20,
+        statBonus: con,
+        targetNumber: roomTarget,
+        isHit: false,
+      },
+    };
+  }
+
+  const heal = Math.max(1, rollDie(6, rng) + con);
+  hero.hp = Math.min(hero.maxHp, hero.hp + heal);
+  return {
+    ok: true,
+    event: {
+      id: uid('evt', rng),
+      timestamp: Date.now(),
+      round,
+      actorId: hero.id,
+      actorName: hero.name,
+      actorSide: 'HERO',
+      targetId: hero.id,
+      vfxKind: 'RECOVERY',
+      summary: `${hero.name} recovers ${heal} HP (${total} vs TN ${roomTarget}).`,
+      d20Roll: d20,
+      statBonus: con,
+      targetNumber: roomTarget,
+      isHit: true,
+      finalValue: heal,
+    },
+  };
+}
+
+export function attemptFleeCombat(params: {
+  hero: Hero;
+  enemies: Enemy[];
+  roomTarget: number;
+  round: number;
+  rng?: RngFn;
+}): { ok: true; fled: boolean; event: CombatEvent } | { ok: false; reason: string } {
+  const { hero, enemies, roomTarget, round } = params;
+  const rng = params.rng ?? defaultRng;
+
+  if (hero.hp <= 0) return { ok: false, reason: 'Dying heroes cannot flee.' };
+  if (hero.actionRemaining <= 0) return { ok: false, reason: 'No Action remaining to flee.' };
+  if (enemies.some((e) => e.isBoss && e.hp > 0)) {
+    return { ok: false, reason: 'Cannot flee from a Dungeon Boss fight!' };
+  }
+
+  hero.actionRemaining -= 1;
+  const dex = getHeroStat(hero, 'DEX');
+  const tn = roomTarget + (hero.zone === 'RANGED' ? -3 : 0);
+  const d20 = rollDie(20, rng);
+  const total = d20 + dex;
+  const isCrit = d20 === 20;
+  const fled = isCrit || (d20 !== 1 && total >= tn);
+
+  return {
+    ok: true,
+    fled,
+    event: {
+      id: uid('evt', rng),
+      timestamp: Date.now(),
+      round,
+      actorId: hero.id,
+      actorName: hero.name,
+      actorSide: 'HERO',
+      vfxKind: 'MOVE',
+      d20Roll: d20,
+      statBonus: dex,
+      targetNumber: tn,
+      isHit: fled,
+      isCrit,
+      summary: fled
+        ? `${hero.name} breaks away (${total} vs TN ${tn}) — the party flees safely!`
+        : `${hero.name} tries to flee (${total} vs TN ${tn}) and is cut off!`,
+    },
+  };
+}
+
+export function tickDyingHero(
+  hero: Hero,
+  round: number,
+  rng: RngFn = defaultRng
+): CombatEvent {
+  if (hero.dyingTimer === null) {
+    hero.dyingTimer = rollDie(4, rng);
+  }
+  const d20 = rollDie(20, rng);
+  if (d20 === 20) {
+    hero.hp = 1;
+    hero.dyingTimer = null;
+    if (hero.heroCoins < 3) hero.heroCoins += 1;
+    return {
+      id: uid('evt', rng),
+      timestamp: Date.now(),
+      round,
+      actorId: hero.id,
+      actorName: hero.name,
+      actorSide: 'HERO',
+      targetId: hero.id,
+      vfxKind: 'DYING',
+      summary: `${hero.name} rolls a NATURAL 20 on death's door and springs back with 1 HP (+1 Hero Coin)!`,
+      d20Roll: 20,
+      isCrit: true,
+      isHit: true,
+    };
+  }
+
+  hero.dyingTimer = Math.max(0, hero.dyingTimer - 1);
+  return {
+    id: uid('evt', rng),
+    timestamp: Date.now(),
+    round,
+    actorId: hero.id,
+    actorName: hero.name,
+    actorSide: 'HERO',
+    targetId: hero.id,
+    vfxKind: 'DYING',
+    summary:
+      hero.dyingTimer === 0
+        ? `${hero.name} is unconscious at 0 HP (Dying timer expired — needs Healing Prayer to return!).`
+        : `${hero.name} is Dying (${hero.dyingTimer} rounds remaining on timer).`,
+    d20Roll: d20,
+  };
+}
+
+export function resolveEnemyAttack(params: {
+  enemy: Enemy;
+  targetHero: Hero;
+  heroes: Hero[];
+  round: number;
+  rng?: RngFn;
+}): { ok: true; event: CombatEvent } | { ok: false; reason: string } {
+  const { enemy, targetHero, heroes, round } = params;
+  const rng = params.rng ?? defaultRng;
+
+  const valid = getValidHeroTargetsForEnemy(enemy.attackKind, heroes);
+  if (!valid.some((h) => h.id === targetHero.id)) {
+    return {
+      ok: false,
+      reason: `Cannot target ${targetHero.name} in ${targetHero.zone} with ${enemy.attackKind}.`,
+    };
+  }
+
+  const ac = getEffectiveAC(targetHero, heroes);
+  const d20 = rollDie(20, rng);
+  const isCrit = d20 === 20;
+  const total = d20 + enemy.attackBonus;
+  const isHit = isCrit || (d20 !== 1 && total >= ac);
+
+  if (!isHit) {
+    return {
+      ok: true,
+      event: {
+        id: uid('evt', rng),
+        timestamp: Date.now(),
+        round,
+        actorId: enemy.id,
+        actorName: enemy.name,
+        actorSide: 'ENEMY',
+        targetId: targetHero.id,
+        vfxKind: enemy.attackKind,
+        summary: `${enemy.name} (${enemy.attackKind}) attacks ${targetHero.name} and misses (${total} vs AC ${ac}).`,
+        d20Roll: d20,
+        statBonus: enemy.attackBonus,
+        targetNumber: ac,
+        isHit: false,
+      },
+    };
+  }
+
+  const effDie: EffortDie = isCrit ? 12 : enemy.effortDie;
+  const effortRoll = rollDie(effDie, rng);
+  const enragedBonus =
+    enemy.affix === 'ENRAGED' && enemy.hp <= Math.floor(enemy.maxHp / 2) ? 2 : 0;
+  const dmg = Math.max(1, effortRoll + enemy.damageBonus + enragedBonus);
+  targetHero.hp = Math.max(0, targetHero.hp - dmg);
+  if (targetHero.hp === 0 && targetHero.dyingTimer === null) {
+    targetHero.dyingTimer = rollDie(4, rng);
+  }
+
+  return {
+    ok: true,
+    event: {
+      id: uid('evt', rng),
+      timestamp: Date.now(),
+      round,
+      actorId: enemy.id,
+      actorName: enemy.name,
+      actorSide: 'ENEMY',
+      targetId: targetHero.id,
+      vfxKind: enemy.attackKind,
+      summary: `${enemy.name} hits ${targetHero.name} for ${dmg} damage (${total} vs AC ${ac})${targetHero.hp === 0 ? ' — HERO DOWN (DYING)!' : ''}${isCrit ? ' [CRIT!]' : ''}.`,
+      d20Roll: d20,
+      statBonus: enemy.attackBonus,
+      targetNumber: ac,
+      isHit: true,
+      isCrit,
+      effortRoll,
+      effortDie: effDie,
+      finalValue: dmg,
+    },
+  };
+}
+
+const SLOT_LIMITS: Record<LootCard['slot'], number> = {
+  WEAPON: 1,
+  ARMOR: 1,
+  TRINKET: 2,
+};
+
+function canEquipInSlot(hero: Hero, slot: LootCard['slot']): boolean {
+  const count = hero.loot.filter((item) => item.slot === slot).length;
+  return count < SLOT_LIMITS[slot];
+}
+
+function addItemMaxHp(hero: Hero, item: LootCard): void {
+  if (item.maxHpBonus) {
+    hero.maxHp += item.maxHpBonus;
+    hero.hp += item.maxHpBonus;
+  }
+}
+
+function removeItemMaxHp(hero: Hero, item: LootCard): void {
+  if (item.maxHpBonus) {
+    hero.maxHp = Math.max(1, hero.maxHp - item.maxHpBonus);
+    hero.hp = Math.min(hero.hp, hero.maxHp);
+  }
+}
+
+export function applyLootToHero(hero: Hero, loot: LootCard): 'EQUIPPED' | 'BACKPACK' {
+  if (!hero.backpack) hero.backpack = [];
+  if (canEquipInSlot(hero, loot.slot)) {
+    hero.loot.push(loot);
+    addItemMaxHp(hero, loot);
+    return 'EQUIPPED';
+  }
+  hero.backpack.push(loot);
+  return 'BACKPACK';
+}
+
+export function equipFromBackpack(
+  hero: Hero,
+  backpackIndex: number
+): { ok: true; swappedOut?: LootCard } | { ok: false; reason: string } {
+  if (!hero.backpack) hero.backpack = [];
+  if (backpackIndex < 0 || backpackIndex >= hero.backpack.length) {
+    return { ok: false, reason: 'Item not found in backpack.' };
+  }
+  const [item] = hero.backpack.splice(backpackIndex, 1);
+  let swappedOut: LootCard | undefined;
+
+  if (!canEquipInSlot(hero, item.slot)) {
+    const idx = hero.loot.findIndex((i) => i.slot === item.slot);
+    if (idx !== -1) {
+      [swappedOut] = hero.loot.splice(idx, 1);
+      removeItemMaxHp(hero, swappedOut);
+      hero.backpack.push(swappedOut);
+    }
+  }
+
+  hero.loot.push(item);
+  addItemMaxHp(hero, item);
+  return { ok: true, swappedOut };
+}
+
+export function unequipToBackpack(
+  hero: Hero,
+  equippedIndex: number
+): { ok: true; item: LootCard } | { ok: false; reason: string } {
+  if (!hero.backpack) hero.backpack = [];
+  if (equippedIndex < 0 || equippedIndex >= hero.loot.length) {
+    return { ok: false, reason: 'Equipped item not found.' };
+  }
+  const [item] = hero.loot.splice(equippedIndex, 1);
+  removeItemMaxHp(hero, item);
+  hero.backpack.push(item);
+  return { ok: true, item };
+}
+
+export function giveItemToAlly(params: {
+  fromHero: Hero;
+  toHero: Hero;
+  source: 'BACKPACK' | 'EQUIPPED';
+  index: number;
+  inCombat: boolean;
+}): { ok: true; item: LootCard; placement: 'EQUIPPED' | 'BACKPACK' } | { ok: false; reason: string } {
+  const { fromHero, toHero, source, index, inCombat } = params;
+  if (fromHero.id === toHero.id) {
+    return { ok: false, reason: 'Cannot trade an item to yourself.' };
+  }
+  if (!fromHero.backpack) fromHero.backpack = [];
+  if (!toHero.backpack) toHero.backpack = [];
+
+  if (inCombat) {
+    if (fromHero.hp <= 0) return { ok: false, reason: 'Dying heroes cannot pass items.' };
+    if (fromHero.actionRemaining <= 0) return { ok: false, reason: 'Passing an item in combat costs 1 Action.' };
+    if (getZoneDistance(fromHero.zone, toHero.zone) > 1) {
+      return { ok: false, reason: `${toHero.name} must be in the same or an adjacent zone to receive an item in combat.` };
+    }
+  }
+
+  const list = source === 'EQUIPPED' ? fromHero.loot : fromHero.backpack;
+  if (index < 0 || index >= list.length) {
+    return { ok: false, reason: 'Item not found.' };
+  }
+  const [item] = list.splice(index, 1);
+  if (source === 'EQUIPPED') {
+    removeItemMaxHp(fromHero, item);
+  }
+  if (inCombat) {
+    fromHero.actionRemaining -= 1;
+  }
+
+  const placement = applyLootToHero(toHero, item);
+  return { ok: true, item, placement };
+}
+
+function scoreLootForHero(hero: Hero, item: LootCard): number {
+  let score = 0;
+  score += (item.acBonus ?? 0) * 3;
+  score += (item.maxHpBonus ?? 0) * 0.6;
+  score += (item.effortBonus ?? 0) * 2.5;
+  score += (item.statBonus?.CON ?? 0) * 2;
+
+  if (hero.classId === 'WARRIOR') {
+    score += (item.meleeAttackBonus ?? 0) * 4 + (item.statBonus?.STR ?? 0) * 3 + (item.acBonus ?? 0) * 2;
+  } else if (hero.classId === 'RANGER') {
+    score += (item.ballisticAttackBonus ?? 0) * 4 + (item.statBonus?.DEX ?? 0) * 3;
+  } else if (hero.classId === 'MAGE') {
+    score += (item.magicAttackBonus ?? 0) * 4 + (item.statBonus?.INT ?? 0) * 3;
+  } else if (hero.classId === 'CLERIC') {
+    score += (item.magicAttackBonus ?? 0) * 3 + (item.healBonus ?? 0) * 3 + (item.statBonus?.WIS ?? 0) * 3 + (item.acBonus ?? 0) * 1.5;
+  }
+  return score;
+}
+
+export function autoOptimizeLoadout(hero: Hero): void {
+  if (!hero.backpack) hero.backpack = [];
+  for (const item of hero.loot) {
+    removeItemMaxHp(hero, item);
+  }
+  const pool = [...hero.loot, ...hero.backpack].sort(
+    (a, b) => scoreLootForHero(hero, b) - scoreLootForHero(hero, a)
+  );
+
+  hero.loot = [];
+  hero.backpack = [];
+
+  for (const item of pool) {
+    applyLootToHero(hero, item);
+  }
+}
+
+export function syncPartyGoldTotal(heroes: Hero[]): number {
+  return heroes.reduce((sum, h) => sum + Math.max(0, Math.floor(h.gold ?? 0)), 0);
+}
+
+export function splitGoldAcrossParty(heroes: Hero[], amount: number): void {
+  if (heroes.length === 0 || amount <= 0) return;
+  const base = Math.floor(amount / heroes.length);
+  let rem = amount % heroes.length;
+  for (const h of heroes) {
+    const share = base + (rem > 0 ? 1 : 0);
+    if (rem > 0) rem -= 1;
+    h.gold = Math.max(0, (h.gold ?? 0) + share);
+  }
+}
+
+export function chargePartyServiceGold(
+  heroes: Hero[],
+  payerHero: Hero | null,
+  cost: number
+): { ok: true; totalRemaining: number } | { ok: false; reason: string } {
+  if (cost <= 0) return { ok: true, totalRemaining: syncPartyGoldTotal(heroes) };
+  const total = syncPartyGoldTotal(heroes);
+  if (total < cost) {
+    return { ok: false, reason: `Party needs ${cost}g total (have ${total}g).` };
+  }
+  if (payerHero && (payerHero.gold ?? 0) >= cost && heroes.length === 1) {
+    payerHero.gold -= cost;
+    return { ok: true, totalRemaining: syncPartyGoldTotal(heroes) };
+  }
+  let remaining = cost;
+  const share = Math.floor(cost / heroes.length);
+  for (const h of heroes) {
+    const take = Math.min(h.gold ?? 0, share);
+    h.gold = (h.gold ?? 0) - take;
+    remaining -= take;
+  }
+  if (remaining > 0 && payerHero) {
+    const take = Math.min(payerHero.gold ?? 0, remaining);
+    payerHero.gold = (payerHero.gold ?? 0) - take;
+    remaining -= take;
+  }
+  for (const h of heroes) {
+    if (remaining <= 0) break;
+    const take = Math.min(h.gold ?? 0, remaining);
+    h.gold = (h.gold ?? 0) - take;
+    remaining -= take;
+  }
+  return { ok: true, totalRemaining: syncPartyGoldTotal(heroes) };
+}
+
+export function transferGoldBetweenHeroes(
+  fromHero: Hero,
+  toHero: Hero,
+  amount: number
+): { ok: true; summary: string } | { ok: false; reason: string } {
+  const clean = Math.floor(amount);
+  if (fromHero.id === toHero.id) {
+    return { ok: false, reason: 'Cannot gift gold to yourself.' };
+  }
+  if (!Number.isFinite(clean) || clean <= 0) {
+    return { ok: false, reason: 'Enter a positive gold amount.' };
+  }
+  if ((fromHero.gold ?? 0) < clean) {
+    return { ok: false, reason: `${fromHero.name} only has ${fromHero.gold ?? 0}g.` };
+  }
+  fromHero.gold -= clean;
+  toHero.gold = (toHero.gold ?? 0) + clean;
+  return {
+    ok: true,
+    summary: `${fromHero.name} gifted ${clean}g to ${toHero.name}!`,
+  };
+}
+
+export function executeTwoWayTrade(
+  fromHero: Hero,
+  toHero: Hero,
+  fromSide: TradeOfferSide,
+  toSide: TradeOfferSide
+): { ok: true; summary: string } | { ok: false; reason: string } {
+  if (fromHero.id === toHero.id) {
+    return { ok: false, reason: 'Cannot trade with yourself.' };
+  }
+  if (!fromHero.backpack) fromHero.backpack = [];
+  if (!toHero.backpack) toHero.backpack = [];
+
+  const fromGold = Math.max(0, Math.floor(fromSide.gold));
+  const toGold = Math.max(0, Math.floor(toSide.gold));
+
+  if ((fromHero.gold ?? 0) < fromGold) {
+    return { ok: false, reason: `${fromHero.name} does not have ${fromGold}g.` };
+  }
+  if ((toHero.gold ?? 0) < toGold) {
+    return { ok: false, reason: `${toHero.name} does not have ${toGold}g.` };
+  }
+
+  const uniqueFromIdx = [...new Set(fromSide.backpackIndices)].sort((a, b) => b - a);
+  const uniqueToIdx = [...new Set(toSide.backpackIndices)].sort((a, b) => b - a);
+
+  for (const idx of uniqueFromIdx) {
+    if (idx < 0 || idx >= fromHero.backpack.length) {
+      return { ok: false, reason: `${fromHero.name}'s offered item is no longer available.` };
+    }
+  }
+  for (const idx of uniqueToIdx) {
+    if (idx < 0 || idx >= toHero.backpack.length) {
+      return { ok: false, reason: `${toHero.name}'s offered item is no longer available.` };
+    }
+  }
+
+  const fromItems: LootCard[] = [];
+  for (const idx of uniqueFromIdx) {
+    const [item] = fromHero.backpack.splice(idx, 1);
+    fromItems.push(item);
+  }
+  const toItems: LootCard[] = [];
+  for (const idx of uniqueToIdx) {
+    const [item] = toHero.backpack.splice(idx, 1);
+    toItems.push(item);
+  }
+
+  for (const item of fromItems) toHero.backpack.push(item);
+  for (const item of toItems) fromHero.backpack.push(item);
+
+  fromHero.gold = (fromHero.gold ?? 0) - fromGold + toGold;
+  toHero.gold = (toHero.gold ?? 0) - toGold + fromGold;
+
+  const fromDesc = [
+    ...fromItems.map((i) => i.name),
+    ...(fromGold > 0 ? [`${fromGold}g`] : []),
+  ].join(', ') || 'nothing';
+  const toDesc = [
+    ...toItems.map((i) => i.name),
+    ...(toGold > 0 ? [`${toGold}g`] : []),
+  ].join(', ') || 'nothing';
+
+  return {
+    ok: true,
+    summary: `Trade Complete: ${fromHero.name} gave ${fromDesc} ↔ ${toHero.name} gave ${toDesc}.`,
+  };
+}

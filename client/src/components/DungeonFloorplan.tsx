@@ -1,0 +1,367 @@
+import React, { useState } from 'react';
+import {
+  canMoveToDungeonRoom,
+  getVisibleRoomIds,
+  type DungeonFloorplanState,
+  type Hero,
+} from '@four-zones/shared';
+import { getHeroPortrait, getRoomBackdrop } from '../assets/artMap.ts';
+import {
+  CheckCircle2,
+  Compass,
+  Crown,
+  Dices,
+  KeyRound,
+  Lock,
+  ScrollText,
+  Sparkles,
+  Swords,
+} from 'lucide-react';
+
+interface Props {
+  dungeon: DungeonFloorplanState;
+  heroes: Hero[];
+  playerId: string | null;
+  isHost: boolean;
+  canLeaveToOverland?: boolean;
+  onMoveToRoom: (targetRoomId: string) => void;
+  onChooseOption: (choiceId: string, heroId: string) => void;
+  onLeaveToOverland?: () => void;
+}
+
+export const DungeonFloorplan: React.FC<Props> = ({
+  dungeon,
+  heroes,
+  playerId,
+  isHost,
+  canLeaveToOverland,
+  onMoveToRoom,
+  onChooseOption,
+  onLeaveToOverland,
+}) => {
+  const controllableHeroes = heroes.filter(
+    (h) => h.ownerPlayerId === playerId || (isHost && h.isAiCompanion)
+  );
+  const [selectedHeroId, setSelectedHeroId] = useState<string>(
+    controllableHeroes[0]?.id ?? heroes[0]?.id ?? ''
+  );
+
+  const visibleIds = getVisibleRoomIds(dungeon);
+  const currentRoom = dungeon.rooms[dungeon.currentRoomId];
+  const roomsList = Object.values(dungeon.rooms).filter((r) => visibleIds.has(r.id));
+
+  // Build unique corridor pairs where at least one endpoint is visited
+  const corridors: Array<{ from: string; to: string }> = [];
+  const seenEdges = new Set<string>();
+  for (const r of roomsList) {
+    for (const targetId of r.connections) {
+      if (!visibleIds.has(targetId)) continue;
+      const key = [r.id, targetId].sort().join('--');
+      if (seenEdges.has(key)) continue;
+      seenEdges.add(key);
+      corridors.push({ from: r.id, to: targetId });
+    }
+  }
+
+  return (
+    <div style={{ display: 'grid', gridTemplateColumns: 'minmax(420px, 1.35fr) minmax(320px, 1fr)', gap: 16, alignItems: 'stretch' }}>
+      {/* Left: Architectural Dungeon Floorplan */}
+      <div className="stone-panel" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 10 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <Compass size={18} color="var(--gold-bright)" />
+            <span className="font-display" style={{ fontSize: '1.05rem', color: 'var(--gold-bright)', fontWeight: 700 }}>
+              Watchtower Ashenfell — Floorplan
+            </span>
+          </div>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            <span
+              className="badge"
+              style={{
+                background: dungeon.hasSunKey ? 'rgba(250,204,21,0.22)' : 'rgba(148,163,184,0.16)',
+                color: dungeon.hasSunKey ? '#fde047' : '#94a3b8',
+              }}
+            >
+              <KeyRound size={12} /> {dungeon.hasSunKey ? 'Sun-Key Found' : 'No Sun-Key'}
+            </span>
+            {dungeon.sunBlessing && (
+              <span className="badge" style={{ background: 'rgba(16,185,129,0.2)', color: '#6ee7b7' }}>
+                <Sparkles size={12} /> Sun-Blessing
+              </span>
+            )}
+            {dungeon.bossWeakened && (
+              <span className="badge" style={{ background: 'rgba(139,92,246,0.22)', color: '#ddd6fe' }}>
+                Oath-Secret (-6 Boss HP)
+              </span>
+            )}
+          </div>
+        </div>
+
+        <div
+          style={{
+            position: 'relative',
+            minHeight: 500,
+            borderRadius: 12,
+            border: '2px solid #e2e8f0',
+            background:
+              'radial-gradient(circle at 50% 45%, rgba(44, 38, 30, 0.92) 0%, rgba(18, 19, 25, 0.98) 100%)',
+            backgroundImage:
+              'linear-gradient(rgba(212,168,75,0.05) 1px, transparent 1px), linear-gradient(90deg, rgba(212,168,75,0.05) 1px, transparent 1px)',
+            backgroundSize: '32px 32px',
+            overflow: 'hidden',
+          }}
+        >
+          {/* SVG Corridors */}
+          <svg
+            viewBox="0 0 100 100"
+            preserveAspectRatio="none"
+            style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', pointerEvents: 'none' }}
+          >
+            {corridors.map(({ from, to }) => {
+              const a = dungeon.rooms[from];
+              const b = dungeon.rooms[to];
+              const bothVisited = a.visited && b.visited;
+              return (
+                <line
+                  key={`${from}-${to}`}
+                  x1={a.x}
+                  y1={a.y}
+                  x2={b.x}
+                  y2={b.y}
+                  stroke={bothVisited ? '#d4a84b' : '#64748b'}
+                  strokeWidth="1.2"
+                  strokeDasharray={bothVisited ? undefined : '2 1.5'}
+                  opacity={bothVisited ? 0.85 : 0.55}
+                />
+              );
+            })}
+          </svg>
+
+          {/* Chamber Nodes */}
+          {roomsList.map((r) => {
+            const isCurrent = r.id === dungeon.currentRoomId;
+            const moveCheck = canMoveToDungeonRoom(dungeon, r.id);
+            const isAdjacent = currentRoom.connections.includes(r.id);
+
+            return (
+              <button
+                key={r.id}
+                onClick={() => {
+                  if (moveCheck.ok) onMoveToRoom(r.id);
+                }}
+                disabled={!moveCheck.ok && !isCurrent}
+                className={isCurrent ? 'parchment-card active-turn' : 'stone-panel'}
+                style={{
+                  position: 'absolute',
+                  left: `${r.x}%`,
+                  top: `${r.y}%`,
+                  transform: 'translate(-50%, -50%)',
+                  width: 176,
+                  padding: '8px 10px',
+                  textAlign: 'left',
+                  cursor: moveCheck.ok ? 'pointer' : 'default',
+                  border: isCurrent
+                    ? '2px solid #facc15'
+                    : moveCheck.ok
+                      ? '2px solid var(--gold)'
+                      : '1px solid var(--stone-border)',
+                  boxShadow: moveCheck.ok ? '0 0 18px rgba(212,168,75,0.35)' : undefined,
+                  opacity: !isCurrent && !isAdjacent && !r.visited ? 0.72 : 1,
+                }}
+                title={moveCheck.ok ? `Move party to ${r.name}` : r.subtitle}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 4 }}>
+                  <span style={{ fontSize: '0.78rem', fontWeight: 800, color: isCurrent ? '#f8fafc' : '#f8fafc' }}>
+                    {r.name}
+                  </span>
+                  {r.lockedBySeal ? (
+                    <Lock size={13} color="#f87171" />
+                  ) : r.kind === 'BOSS' ? (
+                    <Crown size={14} color="#fbbf24" />
+                  ) : r.kind === 'COMBAT' && !r.cleared ? (
+                    <Swords size={13} color="#f87171" />
+                  ) : r.cleared ? (
+                    <CheckCircle2 size={13} color={isCurrent ? '#15803d' : '#34d399'} />
+                  ) : null}
+                </div>
+
+                <div style={{ fontSize: '0.67rem', color: isCurrent ? '#cbd5e1' : '#94a3b8', marginTop: 2 }}>
+                  {r.lockedBySeal
+                    ? 'Sealed — Needs Sun-Key'
+                    : r.kind === 'COMBAT' && !r.cleared
+                      ? `Hostile Encounter (TN ${r.targetNumber})`
+                      : r.kind === 'BOSS'
+                        ? `Boss Encounter (TN ${r.targetNumber})`
+                        : r.visited
+                          ? r.subtitle
+                          : 'Unexplored Chamber'}
+                </div>
+
+                {isCurrent && (
+                  <div style={{ display: 'flex', gap: 4, marginTop: 6, alignItems: 'center' }}>
+                    {heroes.map((h) => (
+                      <img
+                        key={h.id}
+                        src={getHeroPortrait(h.classId, h.portraitId)}
+                        alt={h.name}
+                        style={{
+                          width: 22,
+                          height: 22,
+                          borderRadius: '50%',
+                          objectFit: 'cover',
+                          border: '1.5px solid #fde68a',
+                        }}
+                      />
+                    ))}
+                    <span style={{ fontSize: '0.66rem', fontWeight: 800, color: '#fde68a', marginLeft: 2 }}>
+                      PARTY HERE
+                    </span>
+                  </div>
+                )}
+
+                {moveCheck.ok && (
+                  <div style={{ fontSize: '0.66rem', fontWeight: 700, color: 'var(--gold-bright)', marginTop: 4 }}>
+                    Click to Enter →
+                  </div>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Right: Current Room Story, Choices & Journal */}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+        <div className="parchment-card" style={{ padding: 16 }}>
+          <div
+            style={{
+              height: 118,
+              borderRadius: 8,
+              marginBottom: 12,
+              backgroundImage: `linear-gradient(180deg, rgba(20,16,12,0.15) 0%, rgba(20,16,12,0.68) 100%), url("${getRoomBackdrop(currentRoom.backdropIndex)}")`,
+              backgroundSize: 'cover',
+              backgroundPosition: 'center',
+              display: 'flex',
+              alignItems: 'flex-end',
+              padding: 10,
+              border: '1px solid rgba(250, 204, 21, 0.35)',
+            }}
+          >
+            <div>
+              <div style={{ fontSize: '0.7rem', color: '#fde68a', fontWeight: 700, textTransform: 'uppercase' }}>
+                {currentRoom.kind} • Room Target {currentRoom.targetNumber}
+              </div>
+              <h2 style={{ margin: 0, fontSize: '1.2rem', color: '#fff' }}>{currentRoom.name}</h2>
+            </div>
+          </div>
+
+          <p style={{ margin: '0 0 14px', fontFamily: 'var(--font-serif)', fontSize: '1.05rem', lineHeight: 1.45, color: '#f8fafc' }}>
+            {currentRoom.description}
+          </p>
+
+          {canLeaveToOverland && currentRoom.id === 'gate' && onLeaveToOverland && (
+            <button
+              className="btn"
+              style={{ width: '100%', marginBottom: 12 }}
+              onClick={onLeaveToOverland}
+            >
+              ← Return to Overland Realm Map
+            </button>
+          )}
+
+          {currentRoom.choices.length > 0 && (
+            <div style={{ borderTop: '1px solid #c4af89', paddingTop: 12 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                <strong style={{ fontSize: '0.82rem', textTransform: 'uppercase', color: '#cbd5e1' }}>
+                  Chamber Actions
+                </strong>
+                {controllableHeroes.length > 0 && (
+                  <select
+                    value={selectedHeroId}
+                    onChange={(e) => setSelectedHeroId(e.target.value)}
+                    style={{
+                      padding: '4px 8px',
+                      borderRadius: 6,
+                      border: '1px solid rgba(250, 204, 21, 0.35)',
+                      background: 'rgba(15, 20, 32, 0.78)',
+                      color: '#f8fafc',
+                      fontSize: '0.78rem',
+                      fontWeight: 600,
+                    }}
+                  >
+                    {controllableHeroes.map((h) => (
+                      <option key={h.id} value={h.id}>
+                        Roller: {h.name}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                {currentRoom.choices.map((c) => {
+                  const missingKey = Boolean(c.requiresSunKey && !dungeon.hasSunKey);
+                  return (
+                    <button
+                      key={c.id}
+                      disabled={c.resolved || missingKey || controllableHeroes.length === 0}
+                      onClick={() => onChooseOption(c.id, selectedHeroId)}
+                      style={{
+                        textAlign: 'left',
+                        padding: '9px 11px',
+                        borderRadius: 8,
+                        border: c.resolved ? '1px solid rgba(167, 139, 250, 0.28)' : '1.5px solid #fde68a',
+                        background: c.resolved ? 'rgba(0,0,0,0.06)' : 'rgba(22, 27, 42, 0.72)',
+                        color: '#f8fafc',
+                        cursor: c.resolved || missingKey ? 'default' : 'pointer',
+                        opacity: c.resolved || missingKey ? 0.6 : 1,
+                      }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontWeight: 700, fontSize: '0.86rem' }}>
+                        <span>{c.label}</span>
+                        {c.resolved ? (
+                          <span style={{ fontSize: '0.72rem', color: '#15803d' }}>Done ✓</span>
+                        ) : c.stat ? (
+                          <span style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: '0.72rem', color: '#fde68a' }}>
+                            <Dices size={13} /> {c.stat}
+                          </span>
+                        ) : null}
+                      </div>
+                      <div style={{ fontSize: '0.76rem', color: '#cbd5e1', marginTop: 2 }}>
+                        {c.description}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Story Journal */}
+        <div className="stone-panel" style={{ padding: 14, flex: 1 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8, color: 'var(--gold-bright)' }}>
+            <ScrollText size={16} />
+            <strong className="font-display" style={{ fontSize: '0.92rem' }}>Watchtower Story Journal</strong>
+          </div>
+          <div style={{ maxHeight: 220, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 8, fontSize: '0.84rem', fontFamily: 'var(--font-serif)' }}>
+            {[...dungeon.storyJournal].reverse().map((entry, idx) => (
+              <div
+                key={idx}
+                style={{
+                  padding: '6px 10px',
+                  borderRadius: 6,
+                  background: 'rgba(255,255,255,0.04)',
+                  borderLeft: '3px solid var(--gold)',
+                  color: '#e2e8f0',
+                }}
+              >
+                {entry}
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};

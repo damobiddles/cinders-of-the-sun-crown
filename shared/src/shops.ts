@@ -1,0 +1,334 @@
+import type { Hero, ShopItem } from './types.js';
+import { applyLootToHero } from './rules.js';
+
+export const PUB_RUMORS: string[] = [
+  '“Watchtower Ashenfell lies northeast of Alderhold—Valkor’s dead still guard the Shattered Gate.”',
+  '“Smugglers say the Sunken Vault of Mirehold hides an ancient Tide-Crown beneath the southern swamp.”',
+  '“Miners fled Frostpeak Caverns in the north after waking the Crystal Wyrm.”',
+  '“Only seasoned heroes (Lv 8+) survive the Caldera of the Ember Lord in the eastern volcano!”',
+];
+
+export const SHOP_ITEMS: ShopItem[] = [
+  // POTIONS
+  {
+    id: 'shop_potion',
+    name: 'Crimson Healing Draught',
+    category: 'POTION',
+    cost: 15,
+    minLevel: 1,
+    description: 'Drink immediately to restore +8 HP (and revive from Dying).',
+    healAmount: 8,
+  },
+  // MERCHANT WEAPONS & ARMOR
+  {
+    id: 'shop_steel_blade',
+    name: 'Tempered Steel Blade',
+    category: 'WEAPON',
+    cost: 40,
+    minLevel: 1,
+    description: '+2 Melee Attack & +2 Effort.',
+    loot: {
+      id: 'shop_steel_blade',
+      name: 'Tempered Steel Blade',
+      slot: 'WEAPON',
+      rarity: 'GREEN',
+      description: '+2 Melee Attack & +2 Effort',
+      lore: 'Standard Dawnwatch officer steel, freshly honed.',
+      meleeAttackBonus: 2,
+      effortBonus: 2,
+    },
+  },
+  {
+    id: 'shop_oak_longbow',
+    name: 'Heartwood Recurve Bow',
+    category: 'WEAPON',
+    cost: 45,
+    minLevel: 1,
+    description: '+2 Ballistic Attack & +2 Effort.',
+    loot: {
+      id: 'shop_oak_longbow',
+      name: 'Heartwood Recurve Bow',
+      slot: 'WEAPON',
+      rarity: 'GREEN',
+      description: '+2 Ballistic Attack & +2 Effort',
+      ballisticAttackBonus: 2,
+      effortBonus: 2,
+    },
+  },
+  {
+    id: 'shop_tower_shield',
+    name: 'Dawnwatch Tower Shield',
+    category: 'ARMOR',
+    cost: 55,
+    minLevel: 2,
+    description: '+2 Armour Class & +1 CON.',
+    loot: {
+      id: 'shop_tower_shield',
+      name: 'Dawnwatch Tower Shield',
+      slot: 'ARMOR',
+      rarity: 'BLUE',
+      description: '+2 AC & +1 CON',
+      acBonus: 2,
+      statBonus: { CON: 1 },
+    },
+  },
+  {
+    id: 'shop_mithril_mail',
+    name: 'Silver-Weave Hauberk',
+    category: 'ARMOR',
+    cost: 120,
+    minLevel: 5,
+    description: '+3 Armour Class & +10 Max HP.',
+    loot: {
+      id: 'shop_mithril_mail',
+      name: 'Silver-Weave Hauberk',
+      slot: 'ARMOR',
+      rarity: 'PURPLE',
+      description: '+3 AC & +10 Max HP',
+      acBonus: 3,
+      maxHpBonus: 10,
+    },
+  },
+  {
+    id: 'shop_dragonslayer',
+    name: 'Ashbane Greatsword',
+    category: 'WEAPON',
+    cost: 180,
+    minLevel: 7,
+    description: '+3 Melee/Ballistic Attack & +4 Effort.',
+    loot: {
+      id: 'shop_dragonslayer',
+      name: 'Ashbane Greatsword',
+      slot: 'WEAPON',
+      rarity: 'PURPLE',
+      description: '+3 Attack & +4 Effort',
+      lore: 'Quenched in Caldera ash during the First Siege.',
+      meleeAttackBonus: 3,
+      ballisticAttackBonus: 3,
+      effortBonus: 4,
+    },
+  },
+  // HEDGE WIZARD SPELLS (MAGE)
+  {
+    id: 'spell_chain_lightning',
+    name: 'Spell: Chain Lightning',
+    category: 'SPELL',
+    cost: 55,
+    minLevel: 1,
+    classRestriction: 'MAGE',
+    description: 'Teaches Mage: Ranged spell hitting up to 2 foes in a lane (d10+3 Effort, 1t CD).',
+    ability: {
+      id: 'chain_lightning',
+      name: 'Chain Lightning',
+      kind: 'RANGED_SPELL',
+      stat: 'INT',
+      effortDie: 10,
+      targetScope: 'ENEMY_LANE',
+      difficultyOffset: 0,
+      bonusDamage: 3,
+      cooldownMax: 1,
+      cooldownRemaining: 0,
+      description: 'Arcing lightning hitting up to 2 foes in chosen lane (d10+3 Effort).',
+    },
+  },
+  {
+    id: 'spell_arcane_ward',
+    name: 'Spell: Arcane Ward',
+    category: 'SPELL',
+    cost: 45,
+    minLevel: 1,
+    classRestriction: 'MAGE',
+    description: 'Teaches Mage: Conjure a shimmering barrier (+4 AC until next turn).',
+    ability: {
+      id: 'arcane_ward',
+      name: 'Arcane Ward',
+      kind: 'SUPPORT',
+      stat: 'INT',
+      effortDie: 4,
+      targetScope: 'SELF',
+      difficultyOffset: 0,
+      tempAcSelf: 4,
+      cooldownMax: 1,
+      cooldownRemaining: 0,
+      description: 'Gain +4 AC until your next turn.',
+    },
+  },
+  {
+    id: 'spell_meteor_shard',
+    name: 'Spell: Meteor Shard',
+    category: 'SPELL',
+    cost: 130,
+    minLevel: 4,
+    classRestriction: 'MAGE',
+    description: 'Teaches Mage: Ultimate d12 single-target ranged spell (+4 bonus damage, 2t CD).',
+    ability: {
+      id: 'meteor_shard',
+      name: 'Meteor Shard',
+      kind: 'RANGED_SPELL',
+      stat: 'INT',
+      effortDie: 12,
+      targetScope: 'ENEMY',
+      difficultyOffset: 0,
+      bonusDamage: 4,
+      cooldownMax: 2,
+      cooldownRemaining: 0,
+      description: 'Call down a blazing shard (d12+4 Ultimate Magic Effort).',
+      lore: 'Echoes the sky-fire that cracked the Sun-Crown.',
+    },
+  },
+  {
+    id: 'trinket_archmage_ring',
+    name: 'Signet of the Hedge Sage',
+    category: 'TRINKET',
+    cost: 85,
+    minLevel: 2,
+    description: '+2 Spell/Prayer Attack & +2 INT.',
+    loot: {
+      id: 'trinket_archmage_ring',
+      name: 'Signet of the Hedge Sage',
+      slot: 'TRINKET',
+      rarity: 'BLUE',
+      description: '+2 Spell/Prayer Attack & +2 INT',
+      magicAttackBonus: 2,
+      statBonus: { INT: 2 },
+    },
+  },
+  // TEMPLE PRAYERS (CLERIC)
+  {
+    id: 'prayer_judgment_bolt',
+    name: 'Prayer: Judgment Bolt',
+    category: 'PRAYER',
+    cost: 55,
+    minLevel: 1,
+    classRestriction: 'CLERIC',
+    description: 'Teaches Cleric: Seering divine prayer (d10+3 Effort, usable from Ranged).',
+    ability: {
+      id: 'judgment_bolt',
+      name: 'Judgment Bolt',
+      kind: 'PRAYER',
+      stat: 'WIS',
+      effortDie: 10,
+      targetScope: 'ENEMY',
+      difficultyOffset: 0,
+      bonusDamage: 3,
+      cooldownMax: 1,
+      cooldownRemaining: 0,
+      description: 'Divine bolt (d10+3 Magic Effort). Usable from Ranged.',
+    },
+  },
+  {
+    id: 'prayer_aegis_blessing',
+    name: 'Prayer: Aegis Blessing',
+    category: 'PRAYER',
+    cost: 45,
+    minLevel: 1,
+    classRestriction: 'CLERIC',
+    description: 'Teaches Cleric: Gain +4 AC until your next turn.',
+    ability: {
+      id: 'aegis_blessing',
+      name: 'Aegis Blessing',
+      kind: 'SUPPORT',
+      stat: 'WIS',
+      effortDie: 4,
+      targetScope: 'SELF',
+      difficultyOffset: 0,
+      tempAcSelf: 4,
+      cooldownMax: 1,
+      cooldownRemaining: 0,
+      description: 'Holy ward granting +4 AC until next turn.',
+    },
+  },
+  {
+    id: 'prayer_solar_flare',
+    name: 'Prayer: Solar Flare',
+    category: 'PRAYER',
+    cost: 120,
+    minLevel: 4,
+    classRestriction: 'CLERIC',
+    description: 'Teaches Cleric: Radiant lane-wide prayer hitting up to 2 foes (d10+3 Effort).',
+    ability: {
+      id: 'solar_flare',
+      name: 'Solar Flare',
+      kind: 'PRAYER',
+      stat: 'WIS',
+      effortDie: 10,
+      targetScope: 'ENEMY_LANE',
+      difficultyOffset: 0,
+      bonusDamage: 3,
+      cooldownMax: 2,
+      cooldownRemaining: 0,
+      description: 'Holy sunburst hitting up to 2 foes in chosen lane (d10+3 Effort).',
+    },
+  },
+];
+
+export function buyShopItemForHero(
+  hero: Hero,
+  itemId: string,
+  partyGold: number
+): { ok: true; newGold: number; summary: string } | { ok: false; reason: string } {
+  const item = SHOP_ITEMS.find((i) => i.id === itemId);
+  if (!item) return { ok: false, reason: 'Item not found.' };
+  if (partyGold < item.cost) return { ok: false, reason: `Need ${item.cost}g (have ${partyGold}g).` };
+  if (hero.level < item.minLevel) {
+    return { ok: false, reason: `Requires Level ${item.minLevel}.` };
+  }
+  if (item.classRestriction && hero.classId !== item.classRestriction) {
+    return { ok: false, reason: `Only ${item.classRestriction} can learn ${item.name}.` };
+  }
+
+  if (item.ability) {
+    if (hero.abilities.some((a) => a.id === item.ability!.id)) {
+      return { ok: false, reason: `${hero.name} already knows ${item.ability.name}.` };
+    }
+    hero.abilities.push({ ...item.ability });
+    return {
+      ok: true,
+      newGold: partyGold - item.cost,
+      summary: `${hero.name} learned ${item.ability.name}!`,
+    };
+  }
+
+  if (item.loot) {
+    const placement = applyLootToHero(hero, { ...item.loot });
+    return {
+      ok: true,
+      newGold: partyGold - item.cost,
+      summary: `${hero.name} bought ${item.loot.name} (${placement === 'EQUIPPED' ? 'Equipped' : 'Placed in Backpack'})!`,
+    };
+  }
+
+  if (item.healAmount) {
+    hero.hp = Math.min(hero.maxHp, hero.hp + item.healAmount);
+    hero.dyingTimer = null;
+    return {
+      ok: true,
+      newGold: partyGold - item.cost,
+      summary: `${hero.name} drank ${item.name} (+${item.healAmount} HP).`,
+    };
+  }
+
+  return { ok: false, reason: 'Invalid shop item.' };
+}
+
+export function getSellValue(itemId: string): number {
+  const match = SHOP_ITEMS.find((i) => i.id === itemId);
+  return Math.max(10, Math.floor((match?.cost ?? 40) * 0.5));
+}
+
+export function sellBackpackItem(
+  hero: Hero,
+  backpackIndex: number,
+  partyGold: number
+): { ok: true; newGold: number; summary: string } | { ok: false; reason: string } {
+  if (!hero.backpack || backpackIndex < 0 || backpackIndex >= hero.backpack.length) {
+    return { ok: false, reason: 'Item not found in backpack.' };
+  }
+  const [item] = hero.backpack.splice(backpackIndex, 1);
+  const value = getSellValue(item.id);
+  return {
+    ok: true,
+    newGold: partyGold + value,
+    summary: `Sold ${item.name} from ${hero.name}'s backpack for +${value}g.`,
+  };
+}

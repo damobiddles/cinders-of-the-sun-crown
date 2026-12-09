@@ -1,0 +1,14 @@
+{
+  "name": "@four-zones/shared",
+  "version": "1.0.0",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "scripts": {
+    "build": "tsc",
+    "test": "tsc && node --test dist/rules.test.js"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.3"
+  }
+}

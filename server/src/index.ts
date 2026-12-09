@@ -1,0 +1,709 @@
+import express from 'express';
+import http from 'node:http';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import cors from 'cors';
+import { Server } from 'socket.io';
+import type { GameMode, HeroClassId, HeroDraftInput, PlayerZone } from '@four-zones/shared';
+import { RoomManager } from './roomManager.js';
+import { listSavedCampaigns } from './campaignStore.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const allowedOrigins = process.env.CORS_ORIGIN
+  ? process.env.CORS_ORIGIN.split(',').map((s) => s.trim()).filter(Boolean)
+  : '*';
+
+const app = express();
+app.use(cors({ origin: allowedOrigins }));
+app.use(express.json());
+
+const server = http.createServer(app);
+const io = new Server(server, {
+  cors: { origin: allowedOrigins },
+  perMessageDeflate: { threshold: 1024 },
+  pingInterval: 15000,
+  pingTimeout: 10000,
+});
+
+const rooms = new RoomManager();
+const activeTimers = new Map<string, NodeJS.Timeout>();
+
+app.get('/api/health', (_req, res) => {
+  res.json({ ok: true, service: 'four-zones-icrpg' });
+});
+
+app.get('/api/campaigns', (_req, res) => {
+  res.json({ campaigns: listSavedCampaigns() });
+});
+
+// Serve built client in production if present
+const clientDist = path.resolve(__dirname, '../../client/dist');
+app.use(express.static(clientDist));
+
+function broadcastAndScheduleAi(roomCode: string): void {
+  const room = rooms.getRoom(roomCode);
+  if (!room) return;
+  io.to(room.roomCode).emit('room:state', room);
+
+  if (room.phase !== 'COMBAT') return;
+  if (room.awaitingClashAck) return;
+  const actor = room.turnOrder[room.activeTurnIndex];
+  if (!actor) return;
+
+  const isAutomated =
+    actor.side === 'ENEMY' ||
+    Boolean(room.heroes.find((h) => h.id === actor.id)?.isAiCompanion);
+
+  if (!isAutomated) return;
+  if (activeTimers.has(room.roomCode)) return;
+
+  const delayMs = actor.side === 'ENEMY' ? 2600 : 1850;
+  const timer = setTimeout(() => {
+    activeTimers.delete(room.roomCode);
+    const { acted } = rooms.stepAutomatedTurn(room.roomCode);
+    if (acted) {
+      broadcastAndScheduleAi(room.roomCode);
+    }
+  }, delayMs);
+  activeTimers.set(room.roomCode, timer);
+}
+
+io.on('connection', (socket) => {
+  let boundRoom: string | null = null;
+  let boundPlayerId: string | null = null;
+
+  // Lightweight server clock-sync ping so every client animates dice at the exact same instant
+  socket.on(
+    'sync:ping',
+    (
+      payload: { clientSentAt: number },
+      cb?: (res: { clientSentAt: number; serverNow: number }) => void
+    ) => {
+      cb?.({ clientSentAt: payload?.clientSentAt ?? Date.now(), serverNow: Date.now() });
+    }
+  );
+
+  socket.on(
+    'room:create',
+    (
+      payload: { playerName: string; mode: GameMode },
+      cb: (res: { ok: boolean; roomCode?: string; playerId?: string; error?: string }) => void
+    ) => {
+      const { room, playerId } = rooms.createRoom(payload.playerName, payload.mode);
+      boundRoom = room.roomCode;
+      boundPlayerId = playerId;
+      socket.join(room.roomCode);
+      cb({ ok: true, roomCode: room.roomCode, playerId });
+      io.to(room.roomCode).emit('room:state', room);
+    }
+  );
+
+  socket.on(
+    'room:quickStart',
+    (
+      payload: { playerName: string; classId: HeroClassId },
+      cb: (res: { ok: boolean; roomCode?: string; playerId?: string; error?: string }) => void
+    ) => {
+      const res = rooms.quickStartRoom(payload.playerName, payload.classId);
+      if (!res.ok) return cb({ ok: false, error: res.reason });
+      boundRoom = res.room.roomCode;
+      boundPlayerId = res.playerId;
+      socket.join(res.room.roomCode);
+      cb({ ok: true, roomCode: res.room.roomCode, playerId: res.playerId });
+      io.to(res.room.roomCode).emit('room:state', res.room);
+    }
+  );
+
+  socket.on(
+    'room:join',
+    (
+      payload: { roomCode: string; playerName: string },
+      cb: (res: { ok: boolean; roomCode?: string; playerId?: string; error?: string }) => void
+    ) => {
+      const res = rooms.joinRoom(payload.roomCode, payload.playerName);
+      if (!res.ok) return cb({ ok: false, error: res.reason });
+      boundRoom = res.room.roomCode;
+      boundPlayerId = res.playerId;
+      socket.join(res.room.roomCode);
+      cb({ ok: true, roomCode: res.room.roomCode, playerId: res.playerId });
+      io.to(res.room.roomCode).emit('room:state', res.room);
+    }
+  );
+
+  socket.on(
+    'room:reconnect',
+    (
+      payload: { roomCode: string; playerId: string },
+      cb: (res: { ok: boolean; error?: string }) => void
+    ) => {
+      const room = rooms.reconnectPlayer(payload.roomCode, payload.playerId);
+      if (!room) return cb({ ok: false, error: 'Session expired.' });
+      boundRoom = room.roomCode;
+      boundPlayerId = payload.playerId;
+      socket.join(room.roomCode);
+      cb({ ok: true });
+      io.to(room.roomCode).emit('room:state', room);
+    }
+  );
+
+  socket.on('lobby:setMode', (payload: { mode: GameMode }, cb?: (r: { ok: boolean; error?: string }) => void) => {
+    if (!boundRoom || !boundPlayerId) return;
+    const res = rooms.setGameMode(boundRoom, boundPlayerId, payload.mode);
+    if (!res.ok) return cb?.({ ok: false, error: res.reason });
+    cb?.({ ok: true });
+    io.to(res.room.roomCode).emit('room:state', res.room);
+  });
+
+  socket.on('lobby:addHero', (payload: HeroDraftInput, cb?: (r: { ok: boolean; error?: string }) => void) => {
+    if (!boundRoom || !boundPlayerId) return;
+    const res = rooms.addHero(boundRoom, boundPlayerId, payload);
+    if (!res.ok) return cb?.({ ok: false, error: res.reason });
+    cb?.({ ok: true });
+    io.to(res.room.roomCode).emit('room:state', res.room);
+  });
+
+  socket.on('lobby:removeHero', (payload: { heroId: string }, cb?: (r: { ok: boolean; error?: string }) => void) => {
+    if (!boundRoom || !boundPlayerId) return;
+    const res = rooms.removeHero(boundRoom, boundPlayerId, payload.heroId);
+    if (!res.ok) return cb?.({ ok: false, error: res.reason });
+    cb?.({ ok: true });
+    io.to(res.room.roomCode).emit('room:state', res.room);
+  });
+
+  socket.on('lobby:start', (cb?: (r: { ok: boolean; error?: string }) => void) => {
+    if (!boundRoom || !boundPlayerId) return;
+    const res = rooms.startGame(boundRoom, boundPlayerId);
+    if (!res.ok) return cb?.({ ok: false, error: res.reason });
+    cb?.({ ok: true });
+    broadcastAndScheduleAi(res.room.roomCode);
+  });
+
+  socket.on('combat:move', (payload: { zone: PlayerZone }, cb?: (r: { ok: boolean; error?: string }) => void) => {
+    if (!boundRoom || !boundPlayerId) return;
+    const res = rooms.heroMove(boundRoom, boundPlayerId, payload.zone);
+    if (!res.ok) return cb?.({ ok: false, error: res.reason });
+    cb?.({ ok: true });
+    broadcastAndScheduleAi(res.room.roomCode);
+  });
+
+  socket.on(
+    'combat:useAbility',
+    (payload: { abilityId: string; targetId?: string }, cb?: (r: { ok: boolean; error?: string }) => void) => {
+      if (!boundRoom || !boundPlayerId) return;
+      const res = rooms.heroUseAbility(boundRoom, boundPlayerId, payload.abilityId, payload.targetId);
+      if (!res.ok) return cb?.({ ok: false, error: res.reason });
+      cb?.({ ok: true });
+      broadcastAndScheduleAi(res.room.roomCode);
+    }
+  );
+
+  socket.on('combat:recovery', (cb?: (r: { ok: boolean; error?: string }) => void) => {
+    if (!boundRoom || !boundPlayerId) return;
+    const res = rooms.heroRecovery(boundRoom, boundPlayerId);
+    if (!res.ok) return cb?.({ ok: false, error: res.reason });
+    cb?.({ ok: true });
+    broadcastAndScheduleAi(res.room.roomCode);
+  });
+
+  socket.on('combat:flee', (cb?: (r: { ok: boolean; error?: string }) => void) => {
+    if (!boundRoom || !boundPlayerId) return;
+    const res = rooms.heroFlee(boundRoom, boundPlayerId);
+    if (!res.ok) return cb?.({ ok: false, error: res.reason });
+    cb?.({ ok: true });
+    broadcastAndScheduleAi(res.room.roomCode);
+  });
+
+  socket.on('combat:heroCoin', (payload: { mode: 'REROLL' | 'ULTIMATE' }, cb?: (r: { ok: boolean; error?: string }) => void) => {
+    if (!boundRoom || !boundPlayerId) return;
+    const res = rooms.heroSpendCoin(boundRoom, boundPlayerId, payload.mode);
+    if (!res.ok) return cb?.({ ok: false, error: res.reason });
+    cb?.({ ok: true });
+    broadcastAndScheduleAi(res.room.roomCode);
+  });
+
+  socket.on('combat:endTurn', (cb?: (r: { ok: boolean; error?: string }) => void) => {
+    if (!boundRoom || !boundPlayerId) return;
+    const res = rooms.endHeroTurn(boundRoom, boundPlayerId);
+    if (!res.ok) return cb?.({ ok: false, error: res.reason });
+    cb?.({ ok: true });
+    broadcastAndScheduleAi(res.room.roomCode);
+  });
+
+  socket.on('combat:continueClash', (cb?: (r: { ok: boolean; error?: string }) => void) => {
+    if (!boundRoom || !boundPlayerId) return;
+    const res = rooms.continueClash(boundRoom, boundPlayerId);
+    if (!res.ok) return cb?.({ ok: false, error: res.reason });
+    cb?.({ ok: true });
+    // Fast-path ack so all co-op screens dismiss the clash overlay simultaneously
+    io.to(res.room.roomCode).emit('room:clashAck', { awaitingClashAck: false });
+    broadcastAndScheduleAi(res.room.roomCode);
+  });
+
+  socket.on(
+    'loot:pick',
+    (payload: { heroId: string; lootId: string }, cb?: (r: { ok: boolean; error?: string }) => void) => {
+      if (!boundRoom || !boundPlayerId) return;
+      const res = rooms.pickLoot(boundRoom, boundPlayerId, payload.heroId, payload.lootId);
+      if (!res.ok) return cb?.({ ok: false, error: res.reason });
+      cb?.({ ok: true });
+      broadcastAndScheduleAi(res.room.roomCode);
+    }
+  );
+
+  socket.on(
+    'dungeon:moveToRoom',
+    (payload: { targetRoomId: string }, cb?: (r: { ok: boolean; error?: string }) => void) => {
+      if (!boundRoom || !boundPlayerId) return;
+      const res = rooms.moveToDungeonRoom(boundRoom, boundPlayerId, payload.targetRoomId);
+      if (!res.ok) return cb?.({ ok: false, error: res.reason });
+      cb?.({ ok: true });
+      broadcastAndScheduleAi(res.room.roomCode);
+    }
+  );
+
+  socket.on(
+    'dungeon:chooseOption',
+    (
+      payload: { choiceId: string; heroId: string },
+      cb?: (r: { ok: boolean; error?: string }) => void
+    ) => {
+      if (!boundRoom || !boundPlayerId) return;
+      const res = rooms.chooseDungeonOption(
+        boundRoom,
+        boundPlayerId,
+        payload.choiceId,
+        payload.heroId
+      );
+      if (!res.ok) return cb?.({ ok: false, error: res.reason });
+      cb?.({ ok: true });
+      broadcastAndScheduleAi(res.room.roomCode);
+    }
+  );
+
+  socket.on(
+    'campaign:load',
+    (
+      payload: { roomCode: string; playerName: string },
+      cb: (res: { ok: boolean; roomCode?: string; playerId?: string; error?: string }) => void
+    ) => {
+      const res = rooms.loadSavedCampaign(payload.roomCode, payload.playerName);
+      if (!res.ok) return cb({ ok: false, error: res.reason });
+      boundRoom = res.room.roomCode;
+      boundPlayerId = res.playerId;
+      socket.join(res.room.roomCode);
+      cb({ ok: true, roomCode: res.room.roomCode, playerId: res.playerId });
+      io.to(res.room.roomCode).emit('room:state', res.room);
+    }
+  );
+
+  socket.on(
+    'overland:moveHex',
+    (payload: { targetHexId: string }, cb?: (r: { ok: boolean; error?: string }) => void) => {
+      if (!boundRoom || !boundPlayerId) return;
+      const res = rooms.overlandMoveHex(boundRoom, boundPlayerId, payload.targetHexId);
+      if (!res.ok) return cb?.({ ok: false, error: res.reason });
+      cb?.({ ok: true });
+      if (res.room.activeVote) {
+        io.to(res.room.roomCode).emit('room:vote', { activeVote: res.room.activeVote });
+      } else {
+        broadcastAndScheduleAi(res.room.roomCode);
+      }
+    }
+  );
+
+  socket.on('overland:enterTown', (cb?: (r: { ok: boolean; error?: string }) => void) => {
+    if (!boundRoom || !boundPlayerId) return;
+    const res = rooms.overlandEnterTown(boundRoom, boundPlayerId);
+    if (!res.ok) return cb?.({ ok: false, error: res.reason });
+    cb?.({ ok: true });
+    io.to(res.room.roomCode).emit('room:state', res.room);
+  });
+
+  socket.on('overland:leaveTown', (cb?: (r: { ok: boolean; error?: string }) => void) => {
+    if (!boundRoom || !boundPlayerId) return;
+    const res = rooms.overlandLeaveTown(boundRoom, boundPlayerId);
+    if (!res.ok) return cb?.({ ok: false, error: res.reason });
+    cb?.({ ok: true });
+    io.to(res.room.roomCode).emit('room:state', res.room);
+  });
+
+  socket.on('overland:enterDungeon', (cb?: (r: { ok: boolean; error?: string }) => void) => {
+    if (!boundRoom || !boundPlayerId) return;
+    const res = rooms.overlandEnterDungeon(boundRoom, boundPlayerId);
+    if (!res.ok) return cb?.({ ok: false, error: res.reason });
+    cb?.({ ok: true });
+    io.to(res.room.roomCode).emit('room:state', res.room);
+  });
+
+  socket.on(
+    'overland:resolveEvent',
+    (payload: { choiceId: string }, cb?: (r: { ok: boolean; error?: string }) => void) => {
+      if (!boundRoom || !boundPlayerId) return;
+      const res = rooms.overlandResolveEvent(boundRoom, boundPlayerId, payload.choiceId);
+      if (!res.ok) return cb?.({ ok: false, error: res.reason });
+      cb?.({ ok: true });
+      io.to(res.room.roomCode).emit('room:state', res.room);
+    }
+  );
+
+  socket.on(
+    'overland:buyMerchantItem',
+    (
+      payload: { offerId: string; heroId: string },
+      cb?: (r: { ok: boolean; error?: string }) => void
+    ) => {
+      if (!boundRoom || !boundPlayerId) return;
+      const res = rooms.overlandBuyMerchantItem(
+        boundRoom,
+        boundPlayerId,
+        payload.offerId,
+        payload.heroId
+      );
+      if (!res.ok) return cb?.({ ok: false, error: res.reason });
+      cb?.({ ok: true });
+      io.to(res.room.roomCode).emit('room:state', res.room);
+    }
+  );
+
+  socket.on('overland:dismissEvent', (cb?: (r: { ok: boolean; error?: string }) => void) => {
+    if (!boundRoom || !boundPlayerId) return;
+    const res = rooms.overlandDismissEvent(boundRoom, boundPlayerId);
+    if (!res.ok) return cb?.({ ok: false, error: res.reason });
+    cb?.({ ok: true });
+    io.to(res.room.roomCode).emit('room:state', res.room);
+  });
+
+  socket.on('overland:scout', (cb?: (r: { ok: boolean; error?: string }) => void) => {
+    if (!boundRoom || !boundPlayerId) return;
+    const res = rooms.overlandScout(boundRoom, boundPlayerId);
+    if (!res.ok) return cb?.({ ok: false, error: res.reason });
+    cb?.({ ok: true });
+    io.to(res.room.roomCode).emit('room:state', res.room);
+  });
+
+  socket.on('overland:camp', (cb?: (r: { ok: boolean; error?: string }) => void) => {
+    if (!boundRoom || !boundPlayerId) return;
+    const res = rooms.overlandCamp(boundRoom, boundPlayerId);
+    if (!res.ok) return cb?.({ ok: false, error: res.reason });
+    cb?.({ ok: true });
+    broadcastAndScheduleAi(res.room.roomCode);
+  });
+
+  socket.on(
+    'town:action',
+    (
+      payload: {
+        action: 'PUB_REST' | 'TEMPLE_HEAL' | 'SHRINE_CLEANSE' | 'BUY_ITEM';
+        heroId?: string;
+        itemId?: string;
+      },
+      cb?: (r: { ok: boolean; error?: string }) => void
+    ) => {
+      if (!boundRoom || !boundPlayerId) return;
+      const res = rooms.townAction(
+        boundRoom,
+        boundPlayerId,
+        payload.action,
+        payload.heroId,
+        payload.itemId
+      );
+      if (!res.ok) return cb?.({ ok: false, error: res.reason });
+      cb?.({ ok: true });
+      io.to(res.room.roomCode).emit('room:state', res.room);
+    }
+  );
+
+  socket.on(
+    'inn:playDice',
+    (
+      payload: { ghostId: string; heroId: string; wager: number },
+      cb?: (r: { ok: boolean; error?: string }) => void
+    ) => {
+      if (!boundRoom || !boundPlayerId) return;
+      const res = rooms.innPlayDice(
+        boundRoom,
+        boundPlayerId,
+        payload.ghostId,
+        payload.heroId,
+        payload.wager
+      );
+      if (!res.ok) return cb?.({ ok: false, error: res.reason });
+      cb?.({ ok: true });
+      io.to(res.room.roomCode).emit('room:state', res.room);
+    }
+  );
+
+  socket.on(
+    'inn:acceptQuest',
+    (payload: { questId: string }, cb?: (r: { ok: boolean; error?: string }) => void) => {
+      if (!boundRoom || !boundPlayerId) return;
+      const res = rooms.innAcceptQuest(boundRoom, boundPlayerId, payload.questId);
+      if (!res.ok) return cb?.({ ok: false, error: res.reason });
+      cb?.({ ok: true });
+      io.to(res.room.roomCode).emit('room:state', res.room);
+    }
+  );
+
+  socket.on(
+    'inn:turnInQuest',
+    (
+      payload: { questId: string; heroId: string },
+      cb?: (r: { ok: boolean; error?: string }) => void
+    ) => {
+      if (!boundRoom || !boundPlayerId) return;
+      const res = rooms.innTurnInQuest(boundRoom, boundPlayerId, payload.questId, payload.heroId);
+      if (!res.ok) return cb?.({ ok: false, error: res.reason });
+      cb?.({ ok: true });
+      io.to(res.room.roomCode).emit('room:state', res.room);
+    }
+  );
+
+  socket.on('inn:buyGhostRound', (cb?: (r: { ok: boolean; error?: string }) => void) => {
+    if (!boundRoom || !boundPlayerId) return;
+    const res = rooms.innBuyGhostRound(boundRoom, boundPlayerId);
+    if (!res.ok) return cb?.({ ok: false, error: res.reason });
+    cb?.({ ok: true });
+    io.to(res.room.roomCode).emit('room:state', res.room);
+  });
+
+  socket.on(
+    'bounty:accept',
+    (payload: { bountyId: string }, cb?: (r: { ok: boolean; error?: string }) => void) => {
+      if (!boundRoom || !boundPlayerId) return;
+      const res = rooms.bountyAccept(boundRoom, boundPlayerId, payload.bountyId);
+      if (!res.ok) return cb?.({ ok: false, error: res.reason });
+      cb?.({ ok: true });
+      io.to(res.room.roomCode).emit('room:state', res.room);
+    }
+  );
+
+  socket.on(
+    'bounty:turnIn',
+    (payload: { bountyId: string }, cb?: (r: { ok: boolean; error?: string }) => void) => {
+      if (!boundRoom || !boundPlayerId) return;
+      const res = rooms.bountyTurnIn(boundRoom, boundPlayerId, payload.bountyId);
+      if (!res.ok) return cb?.({ ok: false, error: res.reason });
+      cb?.({ ok: true });
+      io.to(res.room.roomCode).emit('room:state', res.room);
+    }
+  );
+
+  socket.on('dungeon:leaveToOverland', (cb?: (r: { ok: boolean; error?: string }) => void) => {
+    if (!boundRoom || !boundPlayerId) return;
+    const res = rooms.leaveDungeonToOverland(boundRoom, boundPlayerId);
+    if (!res.ok) return cb?.({ ok: false, error: res.reason });
+    cb?.({ ok: true });
+    io.to(res.room.roomCode).emit('room:state', res.room);
+  });
+
+  socket.on(
+    'hero:equipItem',
+    (payload: { heroId: string; backpackIndex: number }, cb?: (r: { ok: boolean; error?: string }) => void) => {
+      if (!boundRoom || !boundPlayerId) return;
+      const res = rooms.heroEquipItem(boundRoom, boundPlayerId, payload.heroId, payload.backpackIndex);
+      if (!res.ok) return cb?.({ ok: false, error: res.reason });
+      cb?.({ ok: true });
+      io.to(res.room.roomCode).emit('room:state', res.room);
+    }
+  );
+
+  socket.on(
+    'hero:unequipItem',
+    (payload: { heroId: string; equippedIndex: number }, cb?: (r: { ok: boolean; error?: string }) => void) => {
+      if (!boundRoom || !boundPlayerId) return;
+      const res = rooms.heroUnequipItem(boundRoom, boundPlayerId, payload.heroId, payload.equippedIndex);
+      if (!res.ok) return cb?.({ ok: false, error: res.reason });
+      cb?.({ ok: true });
+      io.to(res.room.roomCode).emit('room:state', res.room);
+    }
+  );
+
+  socket.on(
+    'hero:giveItem',
+    (
+      payload: {
+        fromHeroId: string;
+        toHeroId: string;
+        source: 'BACKPACK' | 'EQUIPPED';
+        index: number;
+      },
+      cb?: (r: { ok: boolean; error?: string }) => void
+    ) => {
+      if (!boundRoom || !boundPlayerId) return;
+      const res = rooms.heroGiveItem(
+        boundRoom,
+        boundPlayerId,
+        payload.fromHeroId,
+        payload.toHeroId,
+        payload.source,
+        payload.index
+      );
+      if (!res.ok) return cb?.({ ok: false, error: res.reason });
+      cb?.({ ok: true });
+      io.to(res.room.roomCode).emit('room:state', res.room);
+    }
+  );
+
+  socket.on(
+    'hero:optimizeLoadout',
+    (payload: { heroId: string }, cb?: (r: { ok: boolean; error?: string }) => void) => {
+      if (!boundRoom || !boundPlayerId) return;
+      const res = rooms.heroOptimizeLoadout(boundRoom, boundPlayerId, payload.heroId);
+      if (!res.ok) return cb?.({ ok: false, error: res.reason });
+      cb?.({ ok: true });
+      io.to(res.room.roomCode).emit('room:state', res.room);
+    }
+  );
+
+  socket.on(
+    'hero:updateProfile',
+    (
+      payload: { heroId: string; name?: string; portraitId?: string },
+      cb?: (r: { ok: boolean; error?: string }) => void
+    ) => {
+      if (!boundRoom || !boundPlayerId) return;
+      const res = rooms.heroUpdateProfile(boundRoom, boundPlayerId, payload.heroId, {
+        name: payload.name,
+        portraitId: payload.portraitId,
+      });
+      if (!res.ok) return cb?.({ ok: false, error: res.reason });
+      cb?.({ ok: true });
+      io.to(res.room.roomCode).emit('room:state', res.room);
+    }
+  );
+
+  socket.on(
+    'town:sellItem',
+    (payload: { heroId: string; backpackIndex: number }, cb?: (r: { ok: boolean; error?: string }) => void) => {
+      if (!boundRoom || !boundPlayerId) return;
+      const res = rooms.townSellItem(boundRoom, boundPlayerId, payload.heroId, payload.backpackIndex);
+      if (!res.ok) return cb?.({ ok: false, error: res.reason });
+      cb?.({ ok: true });
+      io.to(res.room.roomCode).emit('room:state', res.room);
+    }
+  );
+
+  socket.on(
+    'coop:claimHero',
+    (payload: { heroId: string }, cb?: (r: { ok: boolean; error?: string }) => void) => {
+      if (!boundRoom || !boundPlayerId) return;
+      const res = rooms.claimAiHero(boundRoom, boundPlayerId, payload.heroId);
+      if (!res.ok) return cb?.({ ok: false, error: res.reason });
+      cb?.({ ok: true });
+      io.to(res.room.roomCode).emit('room:state', res.room);
+    }
+  );
+
+  socket.on(
+    'coop:passLeadership',
+    (payload: { targetPlayerId: string }, cb?: (r: { ok: boolean; error?: string }) => void) => {
+      if (!boundRoom || !boundPlayerId) return;
+      const res = rooms.passLeadership(boundRoom, boundPlayerId, payload.targetPlayerId);
+      if (!res.ok) return cb?.({ ok: false, error: res.reason });
+      cb?.({ ok: true });
+      io.to(res.room.roomCode).emit('room:state', res.room);
+    }
+  );
+
+  socket.on(
+    'coop:leaderForceVote',
+    (payload: { optionId?: string }, cb?: (r: { ok: boolean; error?: string }) => void) => {
+      if (!boundRoom || !boundPlayerId) return;
+      const res = rooms.leaderForceVote(boundRoom, boundPlayerId, payload?.optionId);
+      if (!res.ok) return cb?.({ ok: false, error: res.reason });
+      cb?.({ ok: true });
+      broadcastAndScheduleAi(res.room.roomCode);
+    }
+  );
+
+  socket.on(
+    'coop:giftGold',
+    (
+      payload: { fromHeroId: string; toHeroId: string; amount: number },
+      cb?: (r: { ok: boolean; error?: string }) => void
+    ) => {
+      if (!boundRoom || !boundPlayerId) return;
+      const res = rooms.giftGoldToAlly(
+        boundRoom,
+        boundPlayerId,
+        payload.fromHeroId,
+        payload.toHeroId,
+        payload.amount
+      );
+      if (!res.ok) return cb?.({ ok: false, error: res.reason });
+      cb?.({ ok: true });
+      io.to(res.room.roomCode).emit('room:state', res.room);
+    }
+  );
+
+  socket.on(
+    'trade:propose',
+    (
+      payload: { fromHeroId: string; toHeroId: string },
+      cb?: (r: { ok: boolean; error?: string }) => void
+    ) => {
+      if (!boundRoom || !boundPlayerId) return;
+      const res = rooms.tradePropose(boundRoom, boundPlayerId, payload.fromHeroId, payload.toHeroId);
+      if (!res.ok) return cb?.({ ok: false, error: res.reason });
+      cb?.({ ok: true });
+      io.to(res.room.roomCode).emit('room:state', res.room);
+    }
+  );
+
+  socket.on(
+    'trade:update',
+    (
+      payload: { gold: number; backpackIndices: number[] },
+      cb?: (r: { ok: boolean; error?: string }) => void
+    ) => {
+      if (!boundRoom || !boundPlayerId) return;
+      const res = rooms.tradeUpdateOffer(boundRoom, boundPlayerId, payload.gold, payload.backpackIndices);
+      if (!res.ok) return cb?.({ ok: false, error: res.reason });
+      cb?.({ ok: true });
+      io.to(res.room.roomCode).emit('room:state', res.room);
+    }
+  );
+
+  socket.on('trade:toggleAccept', (cb?: (r: { ok: boolean; error?: string }) => void) => {
+    if (!boundRoom || !boundPlayerId) return;
+    const res = rooms.tradeToggleAccept(boundRoom, boundPlayerId);
+    if (!res.ok) return cb?.({ ok: false, error: res.reason });
+    cb?.({ ok: true });
+    io.to(res.room.roomCode).emit('room:state', res.room);
+  });
+
+  socket.on('trade:cancel', (cb?: (r: { ok: boolean; error?: string }) => void) => {
+    if (!boundRoom || !boundPlayerId) return;
+    const res = rooms.tradeCancel(boundRoom, boundPlayerId);
+    if (!res.ok) return cb?.({ ok: false, error: res.reason });
+    cb?.({ ok: true });
+    io.to(res.room.roomCode).emit('room:state', res.room);
+  });
+
+  socket.on(
+    'chat:send',
+    (payload: { text: string; isCallout?: boolean }, cb?: (r: { ok: boolean; error?: string }) => void) => {
+      if (!boundRoom || !boundPlayerId) return;
+      const res = rooms.sendChatMessage(boundRoom, boundPlayerId, payload.text, Boolean(payload.isCallout));
+      if (!res.ok) return cb?.({ ok: false, error: res.reason });
+      cb?.({ ok: true });
+      // Fast-path delta: send only the new chat message (~180 bytes) instead of full 384-hex state
+      const latest = res.room.chatMessages?.[res.room.chatMessages.length - 1];
+      if (latest) {
+        io.to(res.room.roomCode).emit('room:chat', { message: latest });
+      }
+    }
+  );
+
+  socket.on('disconnect', () => {
+    if (boundRoom && boundPlayerId) {
+      const room = rooms.setPlayerDisconnected(boundRoom, boundPlayerId);
+      if (room) broadcastAndScheduleAi(room.roomCode);
+    }
+  });
+});
+
+const PORT = Number(process.env.PORT ?? 3001);
+server.listen(PORT, () => {
+  console.log(`Four Zones ICRPG server listening on http://localhost:${PORT}`);
+});

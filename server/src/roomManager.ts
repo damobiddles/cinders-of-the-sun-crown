@@ -1,0 +1,2551 @@
+import {
+  DUNGEON_LOOT_DECK,
+  advanceBountiesOnDungeonClear,
+  advanceBountiesOnKills,
+  advanceQuestsOnDungeonClear,
+  applyLootToHero,
+  buildInitialLandmarks,
+  buildInitialRoamingBosses,
+  buildOverlandAmbush,
+  buyMerchantOffer,
+  cleanseHeroAilments,
+  generateProceduralLoot,
+  makeWildCamp,
+  resolveOverlandChoice,
+  revealAroundHex,
+  rollExplodingRarity,
+  scoutWildHex,
+  attemptFleeCombat,
+  attemptRecovery,
+  autoOptimizeLoadout,
+  awardHeroXp,
+  buildDungeonFloorplan,
+  buildEncounterForDungeonRoom,
+  buildOverlandState,
+  buildRoomEncounter,
+  buyShopItemForHero,
+  canMoveToDungeonRoom,
+  chargePartyServiceGold,
+  createHeroFromDraft,
+  equipFromBackpack,
+  executeTwoWayTrade,
+  getAverageGearScore,
+  getAveragePartyLevel,
+  giveItemToAlly,
+  moveHeroToZone,
+  movePartyToHex,
+  playGhostDiceGame,
+  resolveHeroAbility,
+  resolveRoomChoice,
+  rollLootDraftChoices,
+  runCompanionAiTurn,
+  runEnemyAiTurn,
+  sellBackpackItem,
+  spendHeroCoin,
+  splitGoldAcrossParty,
+  syncPartyGoldTotal,
+  tickDyingHero,
+  transferGoldBetweenHeroes,
+  turnInGhostQuest,
+  uid,
+  unequipToBackpack,
+  unlockCodex,
+  type CombatEvent,
+  type GameMode,
+  type GameRoomState,
+  type HeroClassId,
+  type HeroDraftInput,
+  type VictoryHeroSummary,
+  type LootCard,
+  type PlayerZone,
+  type TurnActorRef,
+  type VoteKind,
+} from '@four-zones/shared';
+import { loadCampaignFromDisk, saveCampaignToDisk } from './campaignStore.js';
+
+function generateRoomCode(): string {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let code = '';
+  for (let i = 0; i < 5; i += 1) {
+    code += chars[Math.floor(Math.random() * chars.length)];
+  }
+  return code;
+}
+
+function buildTurnOrder(room: GameRoomState): TurnActorRef[] {
+  const heroActors: TurnActorRef[] = room.heroes.map((h) => ({ side: 'HERO', id: h.id }));
+  const enemyActors: TurnActorRef[] = room.enemies
+    .filter((e) => e.hp > 0)
+    .map((e) => ({ side: 'ENEMY', id: e.id }));
+  return [...heroActors, ...enemyActors];
+}
+
+function appendLog(room: GameRoomState, ...events: CombatEvent[]): void {
+  const syncStart = Date.now() + 140;
+  for (const evt of events) {
+    if (
+      evt.syncStartAt === undefined &&
+      (evt.d20Roll !== undefined || evt.effortRoll !== undefined || Boolean(evt.targetId))
+    ) {
+      evt.syncStartAt = syncStart;
+    }
+  }
+  room.combatLog.push(...events);
+  if (room.combatLog.length > 120) {
+    room.combatLog = room.combatLog.slice(-120);
+  }
+}
+
+export class RoomManager {
+  private rooms = new Map<string, GameRoomState>();
+
+  getRoom(roomCode: string): GameRoomState | undefined {
+    return this.rooms.get(roomCode.toUpperCase());
+  }
+
+  createRoom(playerName: string, mode: GameMode): { room: GameRoomState; playerId: string } {
+    let code = generateRoomCode();
+    while (this.rooms.has(code)) {
+      code = generateRoomCode();
+    }
+    const playerId = uid('plr');
+    const encounter = buildRoomEncounter(0, mode === 'DUNGEON' ? 3 : 1, 1);
+
+    const room: GameRoomState = {
+      roomCode: code,
+      mode,
+      phase: 'LOBBY',
+      players: [
+        {
+          playerId,
+          name: playerName.trim() || 'Adventurer',
+          connected: true,
+          isHost: true,
+        },
+      ],
+      leaderPlayerId: playerId,
+      heroes: [],
+      enemies: encounter.enemies,
+      room: encounter.room,
+      dungeon: null,
+      overland: null,
+      partyGold: 0,
+      momentum: 0,
+      turnOrder: [],
+      activeTurnIndex: 0,
+      activeVote: null,
+      pendingTrade: null,
+      chatMessages: [],
+      combatLog: [],
+      lootDraft: null,
+    };
+    this.rooms.set(code, room);
+    return { room, playerId };
+  }
+
+  quickStartRoom(
+    playerName: string,
+    classId: HeroClassId
+  ): { ok: true; room: GameRoomState; playerId: string } | { ok: false; reason: string } {
+    const { room, playerId } = this.createRoom(playerName, 'CAMPAIGN');
+    const presets: Record<HeroClassId, Omit<HeroDraftInput, 'isAiCompanion'>> = {
+      WARRIOR: {
+        name: playerName.trim() || 'Kaelen',
+        classId: 'WARRIOR',
+        portraitId: 'warrior-1',
+        bonusStat1: 'STR',
+        bonusStat2: 'CON',
+        startingLootId: 'bulwark_buckler',
+      },
+      RANGER: {
+        name: playerName.trim() || 'Vex',
+        classId: 'RANGER',
+        portraitId: 'ranger-1',
+        bonusStat1: 'DEX',
+        bonusStat2: 'WIS',
+        startingLootId: 'fletcher_sight',
+      },
+      MAGE: {
+        name: playerName.trim() || 'Lyra',
+        classId: 'MAGE',
+        portraitId: 'mage-default',
+        bonusStat1: 'INT',
+        bonusStat2: 'DEX',
+        startingLootId: 'aether_focus',
+      },
+      CLERIC: {
+        name: playerName.trim() || 'Sera',
+        classId: 'CLERIC',
+        portraitId: 'cleric-1',
+        bonusStat1: 'WIS',
+        bonusStat2: 'CON',
+        startingLootId: 'bulwark_buckler',
+      },
+    };
+
+    const chosenDraft = presets[classId] ?? presets.WARRIOR;
+    this.addHero(room.roomCode, playerId, {
+      ...chosenDraft,
+      isAiCompanion: false,
+    });
+
+    const aiFallbacks: Record<HeroClassId, { name: string; portraitId: string }> = {
+      WARRIOR: { name: 'Toren', portraitId: 'warrior-2' },
+      RANGER: { name: 'Nadia', portraitId: 'ranger-2' },
+      MAGE: { name: 'Orin', portraitId: 'mage-default' },
+      CLERIC: { name: 'Amina', portraitId: 'cleric-2' },
+    };
+
+    const otherClasses: HeroClassId[] = (['WARRIOR', 'RANGER', 'MAGE', 'CLERIC'] as HeroClassId[]).filter(
+      (c) => c !== classId
+    );
+    for (const c of otherClasses) {
+      this.addHero(room.roomCode, playerId, {
+        ...presets[c],
+        name: aiFallbacks[c].name,
+        portraitId: aiFallbacks[c].portraitId,
+        isAiCompanion: true,
+      });
+    }
+
+    const startRes = this.startGame(room.roomCode, playerId);
+    if (!startRes.ok) return startRes;
+    return { ok: true, room: startRes.room, playerId };
+  }
+
+  joinRoom(
+    roomCode: string,
+    playerName: string
+  ): { ok: true; room: GameRoomState; playerId: string } | { ok: false; reason: string } {
+    const room = this.getRoom(roomCode);
+    if (!room) return { ok: false, reason: 'Room not found.' };
+    if (room.players.length >= 4) return { ok: false, reason: 'Room is full (max 4 players).' };
+
+    const playerId = uid('plr');
+    room.players.push({
+      playerId,
+      name: playerName.trim() || `Player ${room.players.length + 1}`,
+      connected: true,
+      isHost: false,
+    });
+    return { ok: true, room, playerId };
+  }
+
+  reconnectPlayer(roomCode: string, playerId: string): GameRoomState | null {
+    const room = this.getRoom(roomCode);
+    if (!room) return null;
+    const player = room.players.find((p) => p.playerId === playerId);
+    if (!player) return null;
+    player.connected = true;
+    room.awaitingClashAck = false;
+    // Restore any hero that was auto-handed to AI on disconnect
+    for (const h of room.heroes) {
+      if (h.originalOwnerPlayerId === playerId && h.isAiCompanion) {
+        h.ownerPlayerId = playerId;
+        h.isAiCompanion = false;
+      }
+    }
+    if (!room.leaderPlayerId) {
+      room.leaderPlayerId = playerId;
+    }
+    return room;
+  }
+
+  setPlayerDisconnected(roomCode: string, playerId: string): GameRoomState | null {
+    const room = this.getRoom(roomCode);
+    if (!room) return null;
+    const player = room.players.find((p) => p.playerId === playerId);
+    if (player) player.connected = false;
+
+    // Auto-AI Takeover so combat never stalls when a friend disconnects
+    for (const h of room.heroes) {
+      if (h.ownerPlayerId === playerId && !h.isAiCompanion) {
+        h.originalOwnerPlayerId = playerId;
+        h.isAiCompanion = true;
+      }
+    }
+
+    // Auto-transfer Party Leadership if Leader disconnected
+    if (room.leaderPlayerId === playerId) {
+      const nextLeader = room.players.find((p) => p.connected && p.playerId !== playerId);
+      if (nextLeader) {
+        room.leaderPlayerId = nextLeader.playerId;
+      }
+    }
+
+    // Clear disconnected player's vote so active votes don't deadlock
+    if (room.activeVote && room.activeVote.votesByPlayerId[playerId]) {
+      delete room.activeVote.votesByPlayerId[playerId];
+      if (Object.keys(room.activeVote.votesByPlayerId).length === 0) {
+        room.activeVote = null;
+      }
+    }
+
+    // Cancel pending trade if either participant disconnected
+    if (
+      room.pendingTrade &&
+      (room.pendingTrade.from.playerId === playerId || room.pendingTrade.to.playerId === playerId)
+    ) {
+      room.pendingTrade = null;
+    }
+
+    return room;
+  }
+
+  loadSavedCampaign(
+    roomCode: string,
+    playerName: string
+  ): { ok: true; room: GameRoomState; playerId: string } | { ok: false; reason: string } {
+    let room = this.getRoom(roomCode);
+    if (!room) {
+      const loaded = loadCampaignFromDisk(roomCode);
+      if (!loaded) return { ok: false, reason: 'Saved campaign not found.' };
+      room = loaded;
+      this.rooms.set(room.roomCode, room);
+    }
+    room.awaitingClashAck = false;
+    room.activeVote = null;
+    room.pendingTrade = null;
+    if (!room.chatMessages) room.chatMessages = [];
+    const needsGoldMigration = room.heroes.some((h) => h.gold === undefined);
+    for (const h of room.heroes) {
+      if (!h.ailments) h.ailments = [];
+      if (!h.backpack) h.backpack = [];
+      if (h.gold === undefined) h.gold = 0;
+    }
+    if (needsGoldMigration && (room.partyGold ?? 0) > 0) {
+      splitGoldAcrossParty(room.heroes, room.partyGold);
+    }
+    room.partyGold = syncPartyGoldTotal(room.heroes);
+    if (!room.leaderPlayerId) {
+      room.leaderPlayerId = room.players.find((p) => p.isHost)?.playerId ?? room.players[0]?.playerId ?? null;
+    }
+    if (room.overland) {
+      if (!room.overland.crookedRavenHexId) room.overland.crookedRavenHexId = '8,7';
+      if (room.overland.crookedRavenDiscovered === undefined) room.overland.crookedRavenDiscovered = false;
+      if (room.overland.inCrookedRaven === undefined) room.overland.inCrookedRaven = false;
+      if (!room.overland.landmarks) {
+        room.overland.landmarks = buildInitialLandmarks();
+        for (const lm of Object.values(room.overland.landmarks)) {
+          if (room.overland.hexes[lm.hexId]) {
+            room.overland.hexes[lm.hexId].landmarkId = lm.id;
+            room.overland.hexes[lm.hexId].passable = true;
+          }
+        }
+      }
+      if (!room.overland.roamingBosses) {
+        room.overland.roamingBosses = buildInitialRoamingBosses();
+      }
+      if (!room.overland.treasureHexIds) {
+        room.overland.treasureHexIds = [];
+      }
+      if (!room.overland.seenEventIds) {
+        room.overland.seenEventIds = [];
+      }
+    }
+    const existingHost = room.players.find((p) => p.isHost);
+    if (existingHost) {
+      existingHost.connected = true;
+      if (playerName.trim()) existingHost.name = playerName.trim();
+      return { ok: true, room, playerId: existingHost.playerId };
+    }
+    const playerId = uid('plr');
+    room.players.push({
+      playerId,
+      name: playerName.trim() || 'Adventurer',
+      connected: true,
+      isHost: true,
+    });
+    return { ok: true, room, playerId };
+  }
+
+  setGameMode(
+    roomCode: string,
+    playerId: string,
+    mode: GameMode
+  ): { ok: true; room: GameRoomState } | { ok: false; reason: string } {
+    const room = this.getRoom(roomCode);
+    if (!room) return { ok: false, reason: 'Room not found.' };
+    const player = room.players.find((p) => p.playerId === playerId);
+    if (!player?.isHost) return { ok: false, reason: 'Only the host can change mode.' };
+    if (room.phase !== 'LOBBY') return { ok: false, reason: 'Game already started.' };
+    room.mode = mode;
+    room.room.totalRooms = mode === 'DUNGEON' ? 3 : 1;
+    return { ok: true, room };
+  }
+
+  addHero(
+    roomCode: string,
+    playerId: string,
+    draft: HeroDraftInput
+  ): { ok: true; room: GameRoomState } | { ok: false; reason: string } {
+    const room = this.getRoom(roomCode);
+    if (!room) return { ok: false, reason: 'Room not found.' };
+    if (room.phase !== 'LOBBY') return { ok: false, reason: 'Cannot add heroes after start.' };
+    if (room.heroes.length >= 4) return { ok: false, reason: 'Party is full (max 4 heroes).' };
+
+    const hero = createHeroFromDraft(draft, playerId);
+    room.heroes.push(hero);
+    return { ok: true, room };
+  }
+
+  removeHero(
+    roomCode: string,
+    playerId: string,
+    heroId: string
+  ): { ok: true; room: GameRoomState } | { ok: false; reason: string } {
+    const room = this.getRoom(roomCode);
+    if (!room) return { ok: false, reason: 'Room not found.' };
+    if (room.phase !== 'LOBBY') return { ok: false, reason: 'Cannot remove heroes after start.' };
+    const player = room.players.find((p) => p.playerId === playerId);
+    const hero = room.heroes.find((h) => h.id === heroId);
+    if (!hero) return { ok: false, reason: 'Hero not found.' };
+    if (!player?.isHost && hero.ownerPlayerId !== playerId) {
+      return { ok: false, reason: 'Not authorized to remove this hero.' };
+    }
+    room.heroes = room.heroes.filter((h) => h.id !== heroId);
+    return { ok: true, room };
+  }
+
+  startGame(
+    roomCode: string,
+    playerId: string
+  ): { ok: true; room: GameRoomState } | { ok: false; reason: string } {
+    const room = this.getRoom(roomCode);
+    if (!room) return { ok: false, reason: 'Room not found.' };
+    const player = room.players.find((p) => p.playerId === playerId);
+    if (!player?.isHost) return { ok: false, reason: 'Only the host can start the run.' };
+    if (room.heroes.length === 0) return { ok: false, reason: 'Add at least 1 hero first.' };
+
+    if (room.mode === 'CAMPAIGN') {
+      const overland = buildOverlandState();
+      room.overland = overland;
+      room.dungeon = null;
+      room.enemies = [];
+      room.partyGold = syncPartyGoldTotal(room.heroes);
+      room.phase = 'OVERLAND';
+      room.turnOrder = [];
+      room.activeTurnIndex = 0;
+      room.combatLog = [
+        {
+          id: uid('evt'),
+          timestamp: Date.now(),
+          round: 1,
+          actorName: 'AI Game Master',
+          actorSide: 'GM',
+          summary: 'Realm Campaign begun in Alderhold! Explore the hex map, visit towns, and conquer all 4 Dungeons.',
+        },
+      ];
+      saveCampaignToDisk(room);
+      return { ok: true, room };
+    }
+
+    if (room.mode === 'DUNGEON') {
+      const dungeon = buildDungeonFloorplan('ashenfell');
+      const gate = dungeon.rooms[dungeon.currentRoomId];
+      room.dungeon = dungeon;
+      room.enemies = [];
+      room.room = {
+        roomIndex: gate.backdropIndex,
+        totalRooms: 7,
+        name: gate.name,
+        subtitle: gate.subtitle,
+        targetNumber: gate.targetNumber,
+        round: 1,
+        hazard: null,
+      };
+      room.phase = 'EXPLORE';
+      room.turnOrder = [];
+      room.activeTurnIndex = 0;
+      room.combatLog = [
+        {
+          id: uid('evt'),
+          timestamp: Date.now(),
+          round: 1,
+          actorName: 'AI Game Master',
+          actorSide: 'GM',
+          summary: `You arrive at ${gate.name}. Explore the Watchtower Ashenfell floorplan!`,
+        },
+      ];
+      return { ok: true, room };
+    }
+
+    const totalRooms = 1;
+    const enc = buildRoomEncounter(0, totalRooms, room.heroes.length);
+    room.dungeon = null;
+    room.room = enc.room;
+    room.enemies = enc.enemies;
+    room.phase = 'COMBAT';
+    room.turnOrder = buildTurnOrder(room);
+    room.activeTurnIndex = 0;
+    room.combatLog = [
+      {
+        id: uid('evt'),
+        timestamp: Date.now(),
+        round: 1,
+        actorName: 'AI Game Master',
+        actorSide: 'GM',
+        summary: `Entered ${room.room.name} (Room Target ${room.room.targetNumber}). ${room.room.subtitle}`,
+      },
+    ];
+    this.prepareActiveHeroTurn(room);
+    return { ok: true, room };
+  }
+
+  private prepareActiveHeroTurn(room: GameRoomState): void {
+    const actor = room.turnOrder[room.activeTurnIndex];
+    if (!actor || actor.side !== 'HERO') return;
+    const hero = room.heroes.find((h) => h.id === actor.id);
+    if (!hero) return;
+    hero.moveRemaining = 1;
+    hero.actionRemaining = 1;
+    hero.tempAcBonus = 0;
+    hero.lastAttempt = null;
+    for (const ab of hero.abilities) {
+      if (ab.cooldownRemaining > 0) ab.cooldownRemaining -= 1;
+    }
+  }
+
+  private canControlHero(room: GameRoomState, playerId: string, heroId: string): boolean {
+    const hero = room.heroes.find((h) => h.id === heroId);
+    if (!hero) return false;
+    if (hero.ownerPlayerId === playerId && !hero.isAiCompanion) return true;
+    const player = room.players.find((p) => p.playerId === playerId);
+    const isLeaderOrHost = Boolean(player && (player.playerId === room.leaderPlayerId || player.isHost));
+    return isLeaderOrHost && hero.isAiCompanion;
+  }
+
+  private getConnectedHumanIds(room: GameRoomState): string[] {
+    return room.players.filter((p) => p.connected).map((p) => p.playerId);
+  }
+
+  private submitPartyVote(
+    room: GameRoomState,
+    playerId: string,
+    kind: VoteKind,
+    optionId: string,
+    optionLabel: string
+  ): 'EXECUTE' | 'VOTED' {
+    const connected = this.getConnectedHumanIds(room);
+    if (connected.length <= 1) {
+      room.activeVote = null;
+      return 'EXECUTE';
+    }
+    if (!room.activeVote || room.activeVote.kind !== kind) {
+      room.activeVote = {
+        id: uid('vote'),
+        kind,
+        votesByPlayerId: {},
+        optionLabels: {},
+        startedAt: Date.now(),
+      };
+    }
+    room.activeVote.votesByPlayerId[playerId] = optionId;
+    room.activeVote.optionLabels[optionId] = optionLabel;
+
+    let tally = 0;
+    for (const pid of connected) {
+      if (room.activeVote.votesByPlayerId[pid] === optionId) tally += 1;
+    }
+    if (tally > connected.length / 2) {
+      room.activeVote = null;
+      return 'EXECUTE';
+    }
+    return 'VOTED';
+  }
+
+  private grantVictoryRewards(
+    room: GameRoomState,
+    xpAmount: number,
+    goldAmount: number
+  ): VictoryHeroSummary[] {
+    splitGoldAcrossParty(room.heroes, goldAmount);
+    room.partyGold = syncPartyGoldTotal(room.heroes);
+    const levelUps: string[] = [];
+    const heroSummaries: VictoryHeroSummary[] = [];
+
+    for (const h of room.heroes) {
+      const oldLevel = h.level ?? 1;
+      const oldMaxHp = h.maxHp;
+      const oldEffort = h.effortBonusLevel ?? 0;
+      const oldStats = { ...h.stats };
+
+      const { leveledUpTo } = awardHeroXp(h, xpAmount);
+      const perks: string[] = [];
+      if (leveledUpTo) {
+        levelUps.push(`${h.name} reached Level ${leveledUpTo}!`);
+        if (h.maxHp > oldMaxHp) perks.push(`+${h.maxHp - oldMaxHp} Max HP (Full Heal)`);
+        for (const k of ['STR', 'DEX', 'CON', 'INT', 'WIS', 'CHA'] as const) {
+          if (h.stats[k] > oldStats[k]) perks.push(`+${h.stats[k] - oldStats[k]} ${k}`);
+        }
+        if ((h.effortBonusLevel ?? 0) > oldEffort) {
+          perks.push(`+${(h.effortBonusLevel ?? 0) - oldEffort} Effort Damage`);
+        }
+      }
+
+      heroSummaries.push({
+        heroId: h.id,
+        name: h.name,
+        classId: h.classId,
+        portraitId: h.portraitId,
+        oldLevel,
+        newLevel: h.level ?? 1,
+        xpGained: xpAmount,
+        xp: h.xp ?? 0,
+        xpToNext: h.xpToNext ?? 100,
+        levelUpPerks: perks,
+      });
+    }
+
+    appendLog(room, {
+      id: uid('evt'),
+      timestamp: Date.now(),
+      round: room.room.round,
+      actorName: 'AI Game Master',
+      actorSide: 'GM',
+      summary: `Rewards: +${xpAmount} XP & +${goldAmount}g.${levelUps.length > 0 ? ' ' + levelUps.join(' ') : ''}`,
+    });
+
+    return heroSummaries;
+  }
+
+  private tagFinalBlow(room: GameRoomState): { heroName: string; enemyName: string } {
+    for (let i = room.combatLog.length - 1; i >= 0; i -= 1) {
+      const evt = room.combatLog[i];
+      if (
+        evt.actorSide === 'HERO' &&
+        evt.targetId &&
+        evt.vfxKind !== 'HEAL_PRAYER' &&
+        evt.vfxKind !== 'MOVE' &&
+        evt.vfxKind !== 'RECOVERY'
+      ) {
+        const enemy = room.enemies.find((e) => e.id === evt.targetId);
+        evt.isFinalBlow = true;
+        if (enemy) {
+          evt.targetSnapshot = {
+            id: enemy.id,
+            name: enemy.name,
+            hp: enemy.hp,
+            maxHp: enemy.maxHp,
+            isBoss: enemy.isBoss,
+            attackKind: enemy.attackKind,
+          };
+        }
+        return {
+          heroName: evt.actorName,
+          enemyName: enemy?.name ?? 'the final foe',
+        };
+      }
+    }
+    return {
+      heroName: room.heroes[0]?.name ?? 'The Party',
+      enemyName: room.enemies[0]?.name ?? 'the final foe',
+    };
+  }
+
+  private checkEncounterOutcome(room: GameRoomState): boolean {
+    const allEnemiesDown = room.enemies.every((e) => e.hp <= 0);
+    if (allEnemiesDown) {
+      const finalBlow = this.tagFinalBlow(room);
+
+      if (room.mode === 'CAMPAIGN' && room.overland && room.overland.pendingCombatReturnPhase === 'OVERLAND') {
+        const lvl = getAveragePartyLevel(room.heroes);
+        let xpGain = 65 + lvl * 15;
+        let goldGain = 25 + lvl * 8;
+        const bMsgs = advanceBountiesOnKills(room.overland, room.enemies);
+
+        // Roaming Mini-Boss Trophy Bonus!
+        if (room.overland.activeRoamingBossId && room.overland.roamingBosses) {
+          const boss = room.overland.roamingBosses[room.overland.activeRoamingBossId];
+          room.overland.activeRoamingBossId = null;
+          if (boss && !boss.defeated) {
+            boss.defeated = true;
+            xpGain += 60;
+            goldGain += 50;
+            const recipient = room.heroes[Math.floor(Math.random() * Math.max(1, room.heroes.length))];
+            const { rarity, exploded } = rollExplodingRarity(lvl + 2, true);
+            const relic = generateProceduralLoot(rarity, exploded);
+            if (recipient) applyLootToHero(recipient, relic);
+            const note = `ROAMING TERROR SLAIN: ${boss.name}! +50g Trophy Bounty & ${relic.name} (${relic.rarity ?? 'BLUE'}${exploded ? ' • EXPLODED!' : ''}) awarded to ${recipient?.name ?? 'the party'}!`;
+            bMsgs.push(note);
+          }
+        }
+
+        if (bMsgs.length > 0) room.overland.overlandLog.push(...bMsgs);
+        const heroSummaries = this.grantVictoryRewards(room, xpGain, goldGain);
+        for (const h of room.heroes) {
+          h.hp = Math.min(h.maxHp, Math.max(2, h.hp + 2));
+          h.dyingTimer = null;
+        }
+        room.lastVictorySummary = {
+          id: uid('vic'),
+          encounterTitle: room.room.name || 'Wilderness Ambush',
+          finalBlowHeroName: finalBlow.heroName,
+          finalBlowEnemyName: finalBlow.enemyName,
+          goldGained: goldGain,
+          xpGained: xpGain,
+          bountyNotes: bMsgs,
+          heroes: heroSummaries,
+          hasLootDraft: false,
+        };
+        room.phase = 'OVERLAND';
+        room.enemies = [];
+        saveCampaignToDisk(room);
+        return true;
+      }
+
+      if ((room.mode === 'DUNGEON' || room.mode === 'CAMPAIGN') && room.dungeon) {
+        const current = room.dungeon.rooms[room.dungeon.currentRoomId];
+        if (current) current.cleared = true;
+        if (current?.id === 'crypt' && !room.dungeon.hasSunKey) {
+          room.dungeon.hasSunKey = true;
+          room.dungeon.storyJournal.push(
+            "From the guardian's pedestal you claim the gleaming Vault Key!"
+          );
+        }
+        if (current?.id === 'armory') {
+          room.dungeon.storyJournal.push(
+            'Among the shattered weapon racks you find Valkor’s old orders: "Hold the bridge at all costs."'
+          );
+        }
+        const lvl = getAveragePartyLevel(room.heroes);
+        const bountyNotes: string[] = [];
+        if (room.mode === 'CAMPAIGN' && room.overland) {
+          const bMsgs = advanceBountiesOnKills(room.overland, room.enemies);
+          if (bMsgs.length > 0) {
+            room.overland.overlandLog.push(...bMsgs);
+            bountyNotes.push(...bMsgs);
+          }
+        }
+        if (current?.kind === 'BOSS') {
+          const xpGain = 180 + lvl * 25;
+          const goldGain = 90 + lvl * 15;
+          const heroSummaries = this.grantVictoryRewards(room, xpGain, goldGain);
+          if (room.mode === 'CAMPAIGN' && room.overland) {
+            const loc = room.overland.dungeons[room.dungeon.dungeonId];
+            if (loc) loc.cleared = true;
+            const qMsgs = advanceQuestsOnDungeonClear(room.overland, room.dungeon.dungeonId);
+            const bDungeonMsgs = advanceBountiesOnDungeonClear(room.overland, room.dungeon.dungeonId);
+            if (qMsgs.length > 0) {
+              room.overland.overlandLog.push(...qMsgs);
+              bountyNotes.push(...qMsgs);
+            }
+            if (bDungeonMsgs.length > 0) {
+              room.overland.overlandLog.push(...bDungeonMsgs);
+              bountyNotes.push(...bDungeonMsgs);
+            }
+            room.lastVictorySummary = {
+              id: uid('vic'),
+              encounterTitle: `${loc?.name ?? 'Dungeon'} Boss Conquered!`,
+              finalBlowHeroName: finalBlow.heroName,
+              finalBlowEnemyName: finalBlow.enemyName,
+              goldGained: goldGain,
+              xpGained: xpGain,
+              bountyNotes,
+              heroes: heroSummaries,
+              hasLootDraft: false,
+            };
+            const allCleared = Object.values(room.overland.dungeons).every((d) => d.cleared);
+            if (allCleared) {
+              room.phase = 'VICTORY';
+              appendLog(room, {
+                id: uid('evt'),
+                timestamp: Date.now(),
+                round: room.room.round,
+                actorName: 'AI Game Master',
+                actorSide: 'GM',
+                summary: 'REALM CONQUERED! All four dungeons have fallen and peace returns to the realm!',
+              });
+            } else {
+              room.phase = 'OVERLAND';
+              room.dungeon = null;
+              room.enemies = [];
+              room.overland.pendingCombatReturnPhase = 'OVERLAND';
+              room.overland.overlandLog.push(`Conquered ${loc?.name ?? 'Dungeon'}!`);
+            }
+            saveCampaignToDisk(room);
+            return true;
+          }
+
+          room.lastVictorySummary = {
+            id: uid('vic'),
+            encounterTitle: 'Dungeon Boss Conquered!',
+            finalBlowHeroName: finalBlow.heroName,
+            finalBlowEnemyName: finalBlow.enemyName,
+            goldGained: goldGain,
+            xpGained: xpGain,
+            bountyNotes,
+            heroes: heroSummaries,
+            hasLootDraft: false,
+          };
+          room.phase = 'VICTORY';
+          room.dungeon.storyJournal.push(
+            'The Boss falls as the dark curse lifts!'
+          );
+          appendLog(room, {
+            id: uid('evt'),
+            timestamp: Date.now(),
+            round: room.room.round,
+            actorName: 'AI Game Master',
+            actorSide: 'GM',
+            summary: 'VICTORY! The Dungeon Boss is defeated!',
+          });
+          return true;
+        }
+
+        const xpGain = 75 + lvl * 15;
+        const goldGain = 30 + lvl * 6;
+        const heroSummaries = this.grantVictoryRewards(room, xpGain, goldGain);
+        room.lastVictorySummary = {
+          id: uid('vic'),
+          encounterTitle: current?.name ?? room.room.name,
+          finalBlowHeroName: finalBlow.heroName,
+          finalBlowEnemyName: finalBlow.enemyName,
+          goldGained: goldGain,
+          xpGained: xpGain,
+          bountyNotes,
+          heroes: heroSummaries,
+          hasLootDraft: true,
+        };
+
+        room.phase = 'LOOT_DRAFT';
+        for (const h of room.heroes) {
+          h.hp = Math.min(h.maxHp, Math.max(3, h.hp + 3));
+          h.dyingTimer = null;
+        }
+        const choicesByHeroId: Record<string, LootCard[]> = {};
+        const pickedByHeroId: Record<string, string | null> = {};
+        for (const h of room.heroes) {
+          choicesByHeroId[h.id] = rollLootDraftChoices(lvl, false, 3);
+          if (h.isAiCompanion) {
+            const pick = choicesByHeroId[h.id][0];
+            applyLootToHero(h, { ...pick });
+            pickedByHeroId[h.id] = pick.id;
+          } else {
+            pickedByHeroId[h.id] = null;
+          }
+        }
+        room.lootDraft = { choicesByHeroId, pickedByHeroId };
+        appendLog(room, {
+          id: uid('evt'),
+          timestamp: Date.now(),
+          round: room.room.round,
+          actorName: 'AI Game Master',
+          actorSide: 'GM',
+          summary: `${room.room.name} cleared! Heroes catch their breath (+3 HP) and open the Loot Chest.`,
+        });
+        return true;
+      }
+
+      if (room.mode === 'SKIRMISH' || room.room.roomIndex + 1 >= room.room.totalRooms) {
+        room.phase = 'VICTORY';
+        appendLog(room, {
+          id: uid('evt'),
+          timestamp: Date.now(),
+          round: room.room.round,
+          actorName: 'AI Game Master',
+          actorSide: 'GM',
+          summary: 'VICTORY! All foes are vanquished and the dungeon is conquered!',
+        });
+      }
+      return true;
+    }
+
+    const allHeroesLost = room.heroes.every(
+      (h) => h.hp <= 0 && (h.dyingTimer === null || h.dyingTimer <= 0)
+    );
+    if (allHeroesLost) {
+      room.phase = 'DEFEAT';
+      appendLog(room, {
+        id: uid('evt'),
+        timestamp: Date.now(),
+        round: room.room.round,
+        actorName: 'AI Game Master',
+        actorSide: 'GM',
+        summary: 'DEFEAT! The party has fallen in the dark.',
+      });
+      return true;
+    }
+    return false;
+  }
+
+  heroMove(
+    roomCode: string,
+    playerId: string,
+    targetZone: PlayerZone
+  ): { ok: true; room: GameRoomState } | { ok: false; reason: string } {
+    const room = this.getRoom(roomCode);
+    if (!room || room.phase !== 'COMBAT') return { ok: false, reason: 'Not in combat.' };
+    const actor = room.turnOrder[room.activeTurnIndex];
+    if (!actor || actor.side !== 'HERO') return { ok: false, reason: 'Not a hero turn.' };
+    if (!this.canControlHero(room, playerId, actor.id)) {
+      return { ok: false, reason: 'Not your hero.' };
+    }
+    const hero = room.heroes.find((h) => h.id === actor.id)!;
+    const res = moveHeroToZone(hero, targetZone, room.room.round);
+    if (!res.ok) return res;
+    appendLog(room, res.event);
+    return { ok: true, room };
+  }
+
+  heroUseAbility(
+    roomCode: string,
+    playerId: string,
+    abilityId: string,
+    targetId?: string
+  ): { ok: true; room: GameRoomState } | { ok: false; reason: string } {
+    const room = this.getRoom(roomCode);
+    if (!room || room.phase !== 'COMBAT') return { ok: false, reason: 'Not in combat.' };
+    const actor = room.turnOrder[room.activeTurnIndex];
+    if (!actor || actor.side !== 'HERO') return { ok: false, reason: 'Not a hero turn.' };
+    if (!this.canControlHero(room, playerId, actor.id)) {
+      return { ok: false, reason: 'Not your hero.' };
+    }
+    const hero = room.heroes.find((h) => h.id === actor.id)!;
+    const isSurge = (room.momentum ?? 0) >= 3;
+    const res = resolveHeroAbility({
+      hero,
+      abilityId,
+      targetId,
+      heroes: room.heroes,
+      enemies: room.enemies,
+      roomTarget: room.room.targetNumber,
+      round: room.room.round,
+      bonusEffort: isSurge ? 2 : 0,
+    });
+    if (!res.ok) return res;
+    if (isSurge) {
+      room.momentum = 0;
+      res.events.push({
+        id: uid('evt'),
+        timestamp: Date.now(),
+        round: room.room.round,
+        actorName: 'Dawn Surge',
+        actorSide: 'GM',
+        summary: 'DAWN SURGE! Party Momentum unleashes +2 Effort!',
+      });
+    } else if (res.events.some((e) => e.isHit)) {
+      room.momentum = Math.min(3, (room.momentum ?? 0) + 1);
+    }
+    appendLog(room, ...res.events);
+    const hasClash = res.events.some(
+      (e) =>
+        (e.actorSide === 'HERO' || e.actorSide === 'ENEMY') &&
+        Boolean(e.targetId) &&
+        e.vfxKind !== 'HEAL_PRAYER' &&
+        e.vfxKind !== 'MOVE' &&
+        e.vfxKind !== 'RECOVERY'
+    );
+    if (!this.checkEncounterOutcome(room) && hasClash) {
+      room.awaitingClashAck = true;
+    } else if (room.phase !== 'COMBAT') {
+      room.awaitingClashAck = false;
+    }
+    return { ok: true, room };
+  }
+
+  heroRecovery(
+    roomCode: string,
+    playerId: string
+  ): { ok: true; room: GameRoomState } | { ok: false; reason: string } {
+    const room = this.getRoom(roomCode);
+    if (!room || room.phase !== 'COMBAT') return { ok: false, reason: 'Not in combat.' };
+    const actor = room.turnOrder[room.activeTurnIndex];
+    if (!actor || actor.side !== 'HERO') return { ok: false, reason: 'Not a hero turn.' };
+    if (!this.canControlHero(room, playerId, actor.id)) {
+      return { ok: false, reason: 'Not your hero.' };
+    }
+    const hero = room.heroes.find((h) => h.id === actor.id)!;
+    const res = attemptRecovery(hero, room.room.targetNumber, room.room.round);
+    if (!res.ok) return res;
+    appendLog(room, res.event);
+    return { ok: true, room };
+  }
+
+  heroFlee(
+    roomCode: string,
+    playerId: string
+  ): { ok: true; room: GameRoomState } | { ok: false; reason: string } {
+    const room = this.getRoom(roomCode);
+    if (!room || room.phase !== 'COMBAT') return { ok: false, reason: 'Not in combat.' };
+    const actor = room.turnOrder[room.activeTurnIndex];
+    if (!actor || actor.side !== 'HERO') return { ok: false, reason: 'Not a hero turn.' };
+    if (!this.canControlHero(room, playerId, actor.id)) {
+      return { ok: false, reason: 'Not your hero.' };
+    }
+    const hero = room.heroes.find((h) => h.id === actor.id)!;
+    const res = attemptFleeCombat({
+      hero,
+      enemies: room.enemies,
+      roomTarget: room.room.targetNumber,
+      round: room.room.round,
+    });
+    if (!res.ok) return res;
+    appendLog(room, res.event);
+
+    if (res.fled) {
+      room.enemies = [];
+      room.momentum = 0;
+      if (room.mode === 'CAMPAIGN' && room.overland) {
+        if (room.overland.pendingCombatReturnPhase === 'EXPLORE' && room.dungeon) {
+          room.dungeon.currentRoomId = 'gate';
+          room.phase = 'EXPLORE';
+        } else {
+          room.phase = 'OVERLAND';
+        }
+        saveCampaignToDisk(room);
+      } else if (room.mode === 'DUNGEON' && room.dungeon) {
+        room.dungeon.currentRoomId = 'gate';
+        room.phase = 'EXPLORE';
+      } else {
+        room.phase = 'LOBBY';
+      }
+    } else {
+      this.advanceTurn(room);
+    }
+
+    return { ok: true, room };
+  }
+
+  heroSpendCoin(
+    roomCode: string,
+    playerId: string,
+    mode: 'REROLL' | 'ULTIMATE'
+  ): { ok: true; room: GameRoomState } | { ok: false; reason: string } {
+    const room = this.getRoom(roomCode);
+    if (!room || room.phase !== 'COMBAT') return { ok: false, reason: 'Not in combat.' };
+    const actor = room.turnOrder[room.activeTurnIndex];
+    if (!actor || actor.side !== 'HERO') return { ok: false, reason: 'Not a hero turn.' };
+    if (!this.canControlHero(room, playerId, actor.id)) {
+      return { ok: false, reason: 'Not your hero.' };
+    }
+    const hero = room.heroes.find((h) => h.id === actor.id)!;
+    const res = spendHeroCoin({
+      hero,
+      mode,
+      enemies: room.enemies,
+      heroes: room.heroes,
+      roomTarget: room.room.targetNumber,
+      round: room.room.round,
+    });
+    if (!res.ok) return res;
+    appendLog(room, res.event);
+    this.checkEncounterOutcome(room);
+    return { ok: true, room };
+  }
+
+  endHeroTurn(
+    roomCode: string,
+    playerId: string
+  ): { ok: true; room: GameRoomState } | { ok: false; reason: string } {
+    const room = this.getRoom(roomCode);
+    if (!room || room.phase !== 'COMBAT') return { ok: false, reason: 'Not in combat.' };
+    const actor = room.turnOrder[room.activeTurnIndex];
+    if (!actor || actor.side !== 'HERO') return { ok: false, reason: 'Not a hero turn.' };
+    if (!this.canControlHero(room, playerId, actor.id)) {
+      return { ok: false, reason: 'Not your hero.' };
+    }
+    room.awaitingClashAck = false;
+    this.advanceTurn(room);
+    return { ok: true, room };
+  }
+
+  advanceTurn(room: GameRoomState): void {
+    if (room.phase !== 'COMBAT') return;
+
+    let safety = 0;
+    while (safety < 20) {
+      safety += 1;
+      room.activeTurnIndex += 1;
+      if (room.activeTurnIndex >= room.turnOrder.length) {
+        // End of round: trigger Room Hazard if due, then increment round
+        room.room.round += 1;
+        this.applyRoomHazard(room);
+        if (this.checkEncounterOutcome(room)) return;
+        room.turnOrder = buildTurnOrder(room);
+        room.activeTurnIndex = 0;
+      }
+
+      const actor = room.turnOrder[room.activeTurnIndex];
+      if (!actor) return;
+
+      if (actor.side === 'ENEMY') {
+        const enemy = room.enemies.find((e) => e.id === actor.id);
+        if (!enemy || enemy.hp <= 0) continue; // skip defeated enemy
+        return; // stop here so server can pace the enemy AI turn
+      }
+
+      const hero = room.heroes.find((h) => h.id === actor.id);
+      if (!hero) continue;
+      if (hero.hp <= 0) {
+        if ((hero.dyingTimer ?? 0) > 0) {
+          const evt = tickDyingHero(hero, room.room.round);
+          appendLog(room, evt);
+          if (this.checkEncounterOutcome(room)) return;
+          if (hero.hp > 0) {
+            this.prepareActiveHeroTurn(room);
+            return;
+          }
+        }
+        continue;
+      }
+
+      this.prepareActiveHeroTurn(room);
+      return;
+    }
+  }
+
+  private applyRoomHazard(room: GameRoomState): void {
+    const hz = room.room.hazard;
+    if (!hz) return;
+    if (room.room.round < hz.nextTriggerRound) return;
+    hz.nextTriggerRound += hz.everyNRounds;
+
+    const victims = room.heroes.filter(
+      (h) => h.hp > 0 && (hz.targetZone === 'ALL_PLAYERS' || h.zone === hz.targetZone)
+    );
+    for (const h of victims) {
+      h.hp = Math.max(0, h.hp - hz.damage);
+      if (h.hp === 0 && h.dyingTimer === null) h.dyingTimer = 3;
+    }
+    appendLog(room, {
+      id: uid('evt'),
+      timestamp: Date.now(),
+      round: room.room.round,
+      actorName: 'Room Hazard',
+      actorSide: 'GM',
+      targetIds: victims.map((v) => v.id),
+      vfxKind: 'HAZARD',
+      summary:
+        victims.length > 0
+          ? `${hz.name} strikes ${hz.targetZone}! Hits ${victims.map((v) => v.name).join(', ')} for ${hz.damage} damage.`
+          : `${hz.name} strikes ${hz.targetZone}, but no heroes were caught there!`,
+    });
+  }
+
+  stepAutomatedTurn(roomCode: string): { acted: boolean; room: GameRoomState | null } {
+    const room = this.getRoom(roomCode);
+    if (!room || room.phase !== 'COMBAT') return { acted: false, room: null };
+    const actor = room.turnOrder[room.activeTurnIndex];
+    if (!actor) return { acted: false, room };
+
+    if (actor.side === 'ENEMY') {
+      const enemy = room.enemies.find((e) => e.id === actor.id);
+      let hasClash = false;
+      if (enemy && enemy.hp > 0) {
+        const events = runEnemyAiTurn({
+          enemy,
+          heroes: room.heroes,
+          round: room.room.round,
+        });
+        appendLog(room, ...events);
+        hasClash = events.some(
+          (e) =>
+            (e.actorSide === 'HERO' || e.actorSide === 'ENEMY') &&
+            Boolean(e.targetId) &&
+            e.vfxKind !== 'HEAL_PRAYER' &&
+            e.vfxKind !== 'MOVE' &&
+            e.vfxKind !== 'RECOVERY'
+        );
+      }
+      if (!this.checkEncounterOutcome(room)) {
+        this.advanceTurn(room);
+        if (hasClash) room.awaitingClashAck = true;
+      } else {
+        room.awaitingClashAck = false;
+      }
+      return { acted: true, room };
+    }
+
+    const hero = room.heroes.find((h) => h.id === actor.id);
+    if (hero && hero.isAiCompanion && hero.hp > 0) {
+      const events = runCompanionAiTurn({
+        hero,
+        heroes: room.heroes,
+        enemies: room.enemies,
+        roomTarget: room.room.targetNumber,
+        round: room.room.round,
+      });
+      appendLog(room, ...events);
+      const hasClash = events.some(
+        (e) =>
+          (e.actorSide === 'HERO' || e.actorSide === 'ENEMY') &&
+          Boolean(e.targetId) &&
+          e.vfxKind !== 'HEAL_PRAYER' &&
+          e.vfxKind !== 'MOVE' &&
+          e.vfxKind !== 'RECOVERY'
+      );
+      if (!this.checkEncounterOutcome(room)) {
+        this.advanceTurn(room);
+        if (hasClash) room.awaitingClashAck = true;
+      } else {
+        room.awaitingClashAck = false;
+      }
+      return { acted: true, room };
+    }
+
+    return { acted: false, room };
+  }
+
+  continueClash(
+    roomCode: string,
+    playerId: string
+  ): { ok: true; room: GameRoomState } | { ok: false; reason: string } {
+    const room = this.getRoom(roomCode);
+    if (!room) return { ok: false, reason: 'Room not found.' };
+    if (!room.players.some((p) => p.playerId === playerId)) {
+      return { ok: false, reason: 'Player not in room.' };
+    }
+    const connected = this.getConnectedHumanIds(room);
+    if (connected.length > 1) {
+      const isLeader = room.leaderPlayerId === playerId;
+      // Check if player owns the last-clash hero or the current active hero
+      const lastClash = [...room.combatLog]
+        .reverse()
+        .find((e) => (e.actorSide === 'HERO' || e.actorSide === 'ENEMY') && Boolean(e.targetId));
+      const clashHero =
+        lastClash?.actorSide === 'HERO' && lastClash.actorId
+          ? room.heroes.find((h) => h.id === lastClash.actorId)
+          : null;
+      const ownsClashHero = Boolean(clashHero && clashHero.ownerPlayerId === playerId && !clashHero.isAiCompanion);
+      if (!isLeader && !ownsClashHero) {
+        return { ok: false, reason: 'Waiting for the active player or Party Leader to continue.' };
+      }
+    }
+    room.awaitingClashAck = false;
+    return { ok: true, room };
+  }
+
+  pickLoot(
+    roomCode: string,
+    playerId: string,
+    heroId: string,
+    lootId: string
+  ): { ok: true; room: GameRoomState } | { ok: false; reason: string } {
+    const room = this.getRoom(roomCode);
+    if (!room || room.phase !== 'LOOT_DRAFT' || !room.lootDraft) {
+      return { ok: false, reason: 'Not in loot draft.' };
+    }
+    if (!this.canControlHero(room, playerId, heroId)) {
+      return { ok: false, reason: 'Not your hero.' };
+    }
+    if (room.lootDraft.pickedByHeroId[heroId]) {
+      return { ok: false, reason: 'Already picked loot for this hero.' };
+    }
+    const choices = room.lootDraft.choicesByHeroId[heroId] ?? [];
+    const card = choices.find((c) => c.id === lootId);
+    if (!card) return { ok: false, reason: 'Invalid loot choice.' };
+
+    const hero = room.heroes.find((h) => h.id === heroId)!;
+    applyLootToHero(hero, { ...card });
+    room.lootDraft.pickedByHeroId[heroId] = card.id;
+
+    // If all heroes have picked, return to EXPLORE floorplan (or next room)
+    const allPicked = room.heroes.every((h) => room.lootDraft!.pickedByHeroId[h.id] !== null);
+    if (allPicked) {
+      room.lootDraft = null;
+      if ((room.mode === 'DUNGEON' || room.mode === 'CAMPAIGN') && room.dungeon) {
+        room.phase = 'EXPLORE';
+        room.enemies = [];
+        appendLog(room, {
+          id: uid('evt'),
+          timestamp: Date.now(),
+          round: 1,
+          actorName: 'AI Game Master',
+          actorSide: 'GM',
+          summary: 'Loot claimed! Choose your next chamber on the floorplan.',
+        });
+        saveCampaignToDisk(room);
+      } else {
+        const nextIdx = room.room.roomIndex + 1;
+        const enc = buildRoomEncounter(nextIdx, room.room.totalRooms, room.heroes.length);
+        room.room = enc.room;
+        room.enemies = enc.enemies;
+        room.phase = 'COMBAT';
+        room.turnOrder = buildTurnOrder(room);
+        room.activeTurnIndex = 0;
+        this.prepareActiveHeroTurn(room);
+      }
+    }
+
+    return { ok: true, room };
+  }
+
+  moveToDungeonRoom(
+    roomCode: string,
+    playerId: string,
+    targetRoomId: string,
+    bypassVote = false
+  ): { ok: true; room: GameRoomState } | { ok: false; reason: string } {
+    const room = this.getRoom(roomCode);
+    if (!room || room.phase !== 'EXPLORE' || !room.dungeon) {
+      return { ok: false, reason: 'Not exploring the dungeon.' };
+    }
+    if (!room.players.some((p) => p.playerId === playerId)) {
+      return { ok: false, reason: 'Player not in room.' };
+    }
+    const check = canMoveToDungeonRoom(room.dungeon, targetRoomId);
+    if (!check.ok) return check;
+
+    const target = room.dungeon.rooms[targetRoomId];
+    if (!bypassVote) {
+      const voteRes = this.submitPartyVote(room, playerId, 'DUNGEON_ROOM', targetRoomId, target.name);
+      if (voteRes === 'VOTED') return { ok: true, room };
+    } else {
+      room.activeVote = null;
+    }
+
+    const firstVisit = !target.visited;
+    room.dungeon.currentRoomId = targetRoomId;
+    target.visited = true;
+
+    if (firstVisit) {
+      room.dungeon.storyJournal.push(`Entered ${target.name}: ${target.description}`);
+    }
+
+    if ((target.kind === 'COMBAT' || target.kind === 'BOSS') && !target.cleared) {
+      const partyLevel = getAveragePartyLevel(room.heroes);
+      const gearScore = getAverageGearScore(room.heroes);
+      const enc = buildEncounterForDungeonRoom(
+        targetRoomId,
+        room.heroes.length,
+        room.dungeon,
+        partyLevel,
+        gearScore
+      );
+      room.room = enc.room;
+      room.enemies = enc.enemies;
+      if (room.overland) room.overland.pendingCombatReturnPhase = 'EXPLORE';
+      room.phase = 'COMBAT';
+      room.turnOrder = buildTurnOrder(room);
+      room.activeTurnIndex = 0;
+      this.prepareActiveHeroTurn(room);
+      appendLog(room, {
+        id: uid('evt'),
+        timestamp: Date.now(),
+        round: 1,
+        actorName: 'AI Game Master',
+        actorSide: 'GM',
+        summary: `Ambush in ${target.name} (Room Target ${enc.room.targetNumber})! ${target.subtitle}`,
+      });
+    } else {
+      room.room = {
+        roomIndex: target.backdropIndex,
+        totalRooms: 7,
+        name: target.name,
+        subtitle: target.subtitle,
+        targetNumber: target.targetNumber,
+        round: 1,
+        hazard: null,
+      };
+      appendLog(room, {
+        id: uid('evt'),
+        timestamp: Date.now(),
+        round: 1,
+        actorName: 'AI Game Master',
+        actorSide: 'GM',
+        summary: `Moved to ${target.name}.`,
+      });
+    }
+
+    return { ok: true, room };
+  }
+
+  chooseDungeonOption(
+    roomCode: string,
+    playerId: string,
+    choiceId: string,
+    actorHeroId: string
+  ): { ok: true; room: GameRoomState } | { ok: false; reason: string } {
+    const room = this.getRoom(roomCode);
+    if (!room || room.phase !== 'EXPLORE' || !room.dungeon) {
+      return { ok: false, reason: 'Not exploring the dungeon.' };
+    }
+    if (!this.canControlHero(room, playerId, actorHeroId)) {
+      return { ok: false, reason: 'You do not control that hero.' };
+    }
+    const res = resolveRoomChoice({
+      dungeon: room.dungeon,
+      heroes: room.heroes,
+      choiceId,
+      actorHeroId,
+    });
+    if (!res.ok) return res;
+    appendLog(room, res.event);
+    saveCampaignToDisk(room);
+    return { ok: true, room };
+  }
+
+  overlandMoveHex(
+    roomCode: string,
+    playerId: string,
+    targetHexId: string,
+    bypassVote = false
+  ): { ok: true; room: GameRoomState } | { ok: false; reason: string } {
+    const room = this.getRoom(roomCode);
+    if (!room || room.phase !== 'OVERLAND' || !room.overland) {
+      return { ok: false, reason: 'Not on the overland map.' };
+    }
+    if (!room.players.some((p) => p.playerId === playerId)) {
+      return { ok: false, reason: 'Player not in room.' };
+    }
+    const targetHex = room.overland.hexes[targetHexId];
+    if (!targetHex) return { ok: false, reason: 'Invalid hex.' };
+    if (!bypassVote) {
+      const sName = targetHex.settlementId ? room.overland.settlements[targetHex.settlementId]?.name : null;
+      const dName = targetHex.dungeonId ? room.overland.dungeons[targetHex.dungeonId]?.name : null;
+      const label = sName ?? dName ?? `${targetHex.terrain} (${targetHex.col},${targetHex.row})`;
+      const voteRes = this.submitPartyVote(room, playerId, 'OVERLAND_HEX', targetHexId, label);
+      if (voteRes === 'VOTED') return { ok: true, room };
+    } else {
+      room.activeVote = null;
+    }
+    const res = movePartyToHex({
+      overland: room.overland,
+      targetHexId,
+      heroes: room.heroes,
+    });
+    if (!res.ok) return res;
+
+    appendLog(room, res.event);
+    if (res.xpGain > 0 || res.goldGain > 0) {
+      this.grantVictoryRewards(room, res.xpGain, res.goldGain);
+    }
+
+    if (res.ambush) {
+      room.overland.pendingCombatReturnPhase = 'OVERLAND';
+      room.room = {
+        roomIndex: 0,
+        totalRooms: 1,
+        name: res.ambush.title,
+        subtitle: 'Overland Hex Encounter',
+        targetNumber: res.ambush.targetNumber,
+        round: 1,
+        hazard: null,
+      };
+      room.enemies = res.ambush.enemies;
+      room.phase = 'COMBAT';
+      room.turnOrder = buildTurnOrder(room);
+      room.activeTurnIndex = 0;
+      this.prepareActiveHeroTurn(room);
+    }
+
+    saveCampaignToDisk(room);
+    return { ok: true, room };
+  }
+
+  overlandEnterTown(
+    roomCode: string,
+    playerId: string,
+    bypassVote = false
+  ): { ok: true; room: GameRoomState } | { ok: false; reason: string } {
+    const room = this.getRoom(roomCode);
+    if (!room || room.phase !== 'OVERLAND' || !room.overland) {
+      return { ok: false, reason: 'Not on the overland map.' };
+    }
+    if (!room.players.some((p) => p.playerId === playerId)) {
+      return { ok: false, reason: 'Player not in room.' };
+    }
+    const hex = room.overland.hexes[room.overland.currentHexId];
+    const isRaven = room.overland.currentHexId === room.overland.crookedRavenHexId;
+    if (!isRaven && !hex?.settlementId) return { ok: false, reason: 'No settlement on this hex.' };
+    if (!bypassVote) {
+      const name = isRaven
+        ? 'The Crooked Raven'
+        : room.overland.settlements[hex.settlementId!]?.name ?? 'Town';
+      const voteRes = this.submitPartyVote(room, playerId, 'ENTER_TOWN', 'CONFIRM', `Enter ${name}`);
+      if (voteRes === 'VOTED') return { ok: true, room };
+    } else {
+      room.activeVote = null;
+    }
+    if (isRaven) {
+      room.overland.crookedRavenDiscovered = true;
+      room.overland.inCrookedRaven = true;
+      room.overland.activeSettlementId = null;
+      unlockCodex(room.overland, 'history_dawnwatch');
+      unlockCodex(room.overland, 'ghost_stefan');
+      unlockCodex(room.overland, 'ghost_banjo_liblo');
+      room.phase = 'TOWN';
+      return { ok: true, room };
+    }
+    room.overland.inCrookedRaven = false;
+    room.overland.activeSettlementId = hex.settlementId!;
+    room.phase = 'TOWN';
+    return { ok: true, room };
+  }
+
+  overlandLeaveTown(
+    roomCode: string,
+    playerId: string,
+    bypassVote = false
+  ): { ok: true; room: GameRoomState } | { ok: false; reason: string } {
+    const room = this.getRoom(roomCode);
+    if (!room || room.phase !== 'TOWN' || !room.overland) {
+      return { ok: false, reason: 'Not in town.' };
+    }
+    if (!room.players.some((p) => p.playerId === playerId)) {
+      return { ok: false, reason: 'Player not in room.' };
+    }
+    if (!bypassVote) {
+      const voteRes = this.submitPartyVote(room, playerId, 'LEAVE_TOWN', 'CONFIRM', 'Leave Town');
+      if (voteRes === 'VOTED') return { ok: true, room };
+    } else {
+      room.activeVote = null;
+    }
+    room.overland.activeSettlementId = null;
+    room.overland.inCrookedRaven = false;
+    room.phase = 'OVERLAND';
+    saveCampaignToDisk(room);
+    return { ok: true, room };
+  }
+
+  overlandResolveEvent(
+    roomCode: string,
+    playerId: string,
+    choiceId: string,
+    bypassVote = false
+  ): { ok: true; room: GameRoomState } | { ok: false; reason: string } {
+    const room = this.getRoom(roomCode);
+    if (!room || room.phase !== 'OVERLAND' || !room.overland) {
+      return { ok: false, reason: 'Not on the overland map.' };
+    }
+    if (!room.players.some((p) => p.playerId === playerId)) {
+      return { ok: false, reason: 'Player not in room.' };
+    }
+    if (!bypassVote && room.overland.pendingEvent && !room.overland.pendingEvent.resolved) {
+      const choiceObj = room.overland.pendingEvent.choices?.find((c) => c.id === choiceId);
+      const voteRes = this.submitPartyVote(
+        room,
+        playerId,
+        'OVERLAND_EVENT_CHOICE',
+        choiceId,
+        choiceObj?.label ?? choiceId
+      );
+      if (voteRes === 'VOTED') return { ok: true, room };
+    } else {
+      room.activeVote = null;
+    }
+    const prevTotal = syncPartyGoldTotal(room.heroes);
+    const res = resolveOverlandChoice({
+      overland: room.overland,
+      choiceId,
+      heroes: room.heroes,
+      partyGold: prevTotal,
+      partyLevel: getAveragePartyLevel(room.heroes),
+    });
+    if (!res.ok) return res;
+    const goldDelta = res.newGold - prevTotal;
+    if (goldDelta > 0) {
+      splitGoldAcrossParty(room.heroes, goldDelta);
+    } else if (goldDelta < 0) {
+      const payer = room.heroes.find((h) => h.ownerPlayerId === playerId) ?? room.heroes[0] ?? null;
+      chargePartyServiceGold(room.heroes, payer, Math.abs(goldDelta));
+    }
+    room.partyGold = syncPartyGoldTotal(room.heroes);
+    if (res.xpGain > 0) {
+      this.grantVictoryRewards(room, res.xpGain, 0);
+    }
+    saveCampaignToDisk(room);
+    return { ok: true, room };
+  }
+
+  overlandBuyMerchantItem(
+    roomCode: string,
+    playerId: string,
+    offerId: string,
+    heroId: string
+  ): { ok: true; room: GameRoomState } | { ok: false; reason: string } {
+    const room = this.getRoom(roomCode);
+    if (!room || room.phase !== 'OVERLAND' || !room.overland) {
+      return { ok: false, reason: 'Not on the overland map.' };
+    }
+    if (!room.players.some((p) => p.playerId === playerId)) {
+      return { ok: false, reason: 'Player not in room.' };
+    }
+    const hero = room.heroes.find((h) => h.id === heroId) ?? room.heroes[0];
+    if (!hero) return { ok: false, reason: 'No hero selected.' };
+    if (!this.canControlHero(room, playerId, hero.id)) {
+      return { ok: false, reason: 'You can only spend gold for your own hero (or AI companions as Leader).' };
+    }
+    const res = buyMerchantOffer({
+      overland: room.overland,
+      offerId,
+      hero,
+      partyGold: hero.gold ?? 0,
+    });
+    if (!res.ok) return res;
+    hero.gold = res.newGold;
+    room.partyGold = syncPartyGoldTotal(room.heroes);
+    appendLog(room, {
+      id: uid('evt'),
+      timestamp: Date.now(),
+      round: 1,
+      actorName: hero.name,
+      actorSide: 'HERO',
+      summary: res.summary,
+    });
+    saveCampaignToDisk(room);
+    return { ok: true, room };
+  }
+
+  overlandDismissEvent(
+    roomCode: string,
+    playerId: string
+  ): { ok: true; room: GameRoomState } | { ok: false; reason: string } {
+    const room = this.getRoom(roomCode);
+    if (!room || !room.overland) return { ok: false, reason: 'Room not found.' };
+    if (!room.players.some((p) => p.playerId === playerId)) {
+      return { ok: false, reason: 'Player not in room.' };
+    }
+    room.overland.pendingEvent = null;
+    saveCampaignToDisk(room);
+    return { ok: true, room };
+  }
+
+  overlandScout(
+    roomCode: string,
+    playerId: string
+  ): { ok: true; room: GameRoomState } | { ok: false; reason: string } {
+    const room = this.getRoom(roomCode);
+    if (!room || room.phase !== 'OVERLAND' || !room.overland) {
+      return { ok: false, reason: 'Not on the overland map.' };
+    }
+    if (!room.players.some((p) => p.playerId === playerId)) {
+      return { ok: false, reason: 'Player not in room.' };
+    }
+    const hex = room.overland.hexes[room.overland.currentHexId];
+    if (!hex || hex.settlementId || hex.dungeonId) {
+      return { ok: false, reason: 'You can only scout out in the wilds.' };
+    }
+    const res = scoutWildHex({
+      overland: room.overland,
+      heroes: room.heroes,
+      revealFn: (id, radius) => revealAroundHex(room.overland!, id, radius),
+    });
+    if (!res.ok) return res;
+    if (res.xpGain > 0) {
+      this.grantVictoryRewards(room, res.xpGain, 0);
+    }
+    appendLog(room, {
+      id: uid('evt'),
+      timestamp: Date.now(),
+      round: 1,
+      actorName: 'Scout Ahead',
+      actorSide: 'GM',
+      summary: res.summary,
+    });
+    saveCampaignToDisk(room);
+    return { ok: true, room };
+  }
+
+  overlandCamp(
+    roomCode: string,
+    playerId: string
+  ): { ok: true; room: GameRoomState } | { ok: false; reason: string } {
+    const room = this.getRoom(roomCode);
+    if (!room || room.phase !== 'OVERLAND' || !room.overland) {
+      return { ok: false, reason: 'Not on the overland map.' };
+    }
+    if (!room.players.some((p) => p.playerId === playerId)) {
+      return { ok: false, reason: 'Player not in room.' };
+    }
+    const hex = room.overland.hexes[room.overland.currentHexId];
+    if (!hex || hex.settlementId || hex.dungeonId) {
+      return { ok: false, reason: 'You can only make camp out in the wilds.' };
+    }
+    const res = makeWildCamp({
+      overland: room.overland,
+      heroes: room.heroes,
+    });
+    appendLog(room, {
+      id: uid('evt'),
+      timestamp: Date.now(),
+      round: 1,
+      actorName: 'Wilderness Camp',
+      actorSide: 'GM',
+      vfxKind: res.ambushed ? undefined : 'HEAL_PRAYER',
+      summary: res.summary,
+    });
+
+    if (res.ambushed) {
+      const partyLevel = getAveragePartyLevel(room.heroes);
+      const ambush = buildOverlandAmbush(
+        hex.terrain,
+        partyLevel,
+        room.heroes.length,
+        getAverageGearScore(room.heroes)
+      );
+      room.overland.pendingCombatReturnPhase = 'OVERLAND';
+      room.room = {
+        roomIndex: 0,
+        totalRooms: 1,
+        name: `Night-Watch ${ambush.title}`,
+        subtitle: 'Campfire Ambush!',
+        targetNumber: ambush.targetNumber,
+        round: 1,
+        hazard: null,
+      };
+      room.enemies = ambush.enemies;
+      room.phase = 'COMBAT';
+      room.turnOrder = buildTurnOrder(room);
+      room.activeTurnIndex = 0;
+      this.prepareActiveHeroTurn(room);
+    }
+
+    saveCampaignToDisk(room);
+    return { ok: true, room };
+  }
+
+  overlandEnterDungeon(
+    roomCode: string,
+    playerId: string,
+    bypassVote = false
+  ): { ok: true; room: GameRoomState } | { ok: false; reason: string } {
+    const room = this.getRoom(roomCode);
+    if (!room || room.phase !== 'OVERLAND' || !room.overland) {
+      return { ok: false, reason: 'Not on the overland map.' };
+    }
+    if (!room.players.some((p) => p.playerId === playerId)) {
+      return { ok: false, reason: 'Player not in room.' };
+    }
+    const hex = room.overland.hexes[room.overland.currentHexId];
+    if (!hex?.dungeonId) return { ok: false, reason: 'No dungeon on this hex.' };
+    if (!bypassVote) {
+      const dName = room.overland.dungeons[hex.dungeonId]?.name ?? 'Dungeon';
+      const voteRes = this.submitPartyVote(room, playerId, 'ENTER_DUNGEON', 'CONFIRM', `Enter ${dName}`);
+      if (voteRes === 'VOTED') return { ok: true, room };
+    } else {
+      room.activeVote = null;
+    }
+    const codexMap: Record<string, string> = {
+      ashenfell: 'warden_valkor',
+      mirehold: 'warden_skarr',
+      frostpeak: 'warden_kragos',
+      caldera: 'warden_ignis',
+    };
+    const unlocked = unlockCodex(room.overland, codexMap[hex.dungeonId]);
+    const dungeon = buildDungeonFloorplan(hex.dungeonId);
+    const gate = dungeon.rooms[dungeon.currentRoomId];
+    room.dungeon = dungeon;
+    room.overland.pendingCombatReturnPhase = 'EXPLORE';
+    room.room = {
+      roomIndex: gate.backdropIndex,
+      totalRooms: Object.keys(dungeon.rooms).length,
+      name: gate.name,
+      subtitle: gate.subtitle,
+      targetNumber: gate.targetNumber,
+      round: 1,
+      hazard: null,
+    };
+    room.enemies = [];
+    room.phase = 'EXPLORE';
+    appendLog(room, {
+      id: uid('evt'),
+      timestamp: Date.now(),
+      round: 1,
+      actorName: 'AI Game Master',
+      actorSide: 'GM',
+      summary: `Entered ${dungeon.title}!${unlocked ? ` (Codex: ${unlocked.title})` : ''}`,
+    });
+    saveCampaignToDisk(room);
+    return { ok: true, room };
+  }
+
+  townAction(
+    roomCode: string,
+    playerId: string,
+    action: 'PUB_REST' | 'TEMPLE_HEAL' | 'SHRINE_CLEANSE' | 'BUY_ITEM',
+    heroId?: string,
+    itemId?: string
+  ): { ok: true; room: GameRoomState } | { ok: false; reason: string } {
+    const room = this.getRoom(roomCode);
+    if (!room || room.phase !== 'TOWN' || !room.overland) {
+      return { ok: false, reason: 'Not in a town.' };
+    }
+    if (!room.players.some((p) => p.playerId === playerId)) {
+      return { ok: false, reason: 'Player not in room.' };
+    }
+
+    const payerHero = room.heroes.find((h) => h.ownerPlayerId === playerId) ?? room.heroes[0] ?? null;
+
+    if (action === 'PUB_REST') {
+      const charge = chargePartyServiceGold(room.heroes, payerHero, 15);
+      if (!charge.ok) return { ok: false, reason: 'Inn Sleep & Rest costs 15g total.' };
+      room.partyGold = charge.totalRemaining;
+      for (const h of room.heroes) {
+        h.hp = h.maxHp;
+        h.dyingTimer = null;
+        h.tempAcBonus = 0;
+        for (const ab of h.abilities) ab.cooldownRemaining = 0;
+      }
+      const sName =
+        room.overland.settlements[room.overland.activeSettlementId ?? '']?.name ?? 'Local Tavern';
+      appendLog(room, {
+        id: uid('evt'),
+        timestamp: Date.now(),
+        round: 1,
+        actorName: sName,
+        actorSide: 'GM',
+        vfxKind: 'HEAL_PRAYER',
+        summary: `Party sleeps, rests & drinks at ${sName} (-15g split — Full HP & all cooldowns/effects cleared!).`,
+      });
+      saveCampaignToDisk(room);
+      return { ok: true, room };
+    }
+
+    if (action === 'TEMPLE_HEAL') {
+      const charge = chargePartyServiceGold(room.heroes, payerHero, 20);
+      if (!charge.ok) return { ok: false, reason: 'Temple Blessing costs 20g total.' };
+      room.partyGold = charge.totalRemaining;
+      for (const h of room.heroes) {
+        h.hp = h.maxHp;
+        h.dyingTimer = null;
+      }
+      const cleansed = cleanseHeroAilments(room.heroes);
+      appendLog(room, {
+        id: uid('evt'),
+        timestamp: Date.now(),
+        round: 1,
+        actorName: 'Temple of the Dawn',
+        actorSide: 'GM',
+        vfxKind: 'HEAL_PRAYER',
+        summary: `Dawn-Priests restore the entire party to Full HP (-20g split)${cleansed > 0 ? ` and cleanse ${cleansed} Wild Ailment(s)` : ''}!`,
+      });
+      saveCampaignToDisk(room);
+      return { ok: true, room };
+    }
+
+    if (action === 'SHRINE_CLEANSE') {
+      const settlement = room.overland.settlements[room.overland.activeSettlementId ?? ''];
+      if (!settlement?.hasShrine) {
+        return { ok: false, reason: 'This settlement has no Regional Shrine.' };
+      }
+      const cleansed = cleanseHeroAilments(room.heroes);
+      if (cleansed === 0) {
+        return { ok: false, reason: 'No party members are suffering from Wild Ailments.' };
+      }
+      const charge = chargePartyServiceGold(room.heroes, payerHero, 10);
+      if (!charge.ok) return { ok: false, reason: 'Shrine Cleansing costs 10g total.' };
+      room.partyGold = charge.totalRemaining;
+      appendLog(room, {
+        id: uid('evt'),
+        timestamp: Date.now(),
+        round: 1,
+        actorName: `${settlement.name} Shrine`,
+        actorSide: 'GM',
+        vfxKind: 'HEAL_PRAYER',
+        summary: `The Regional Shrine at ${settlement.name} purifies ${cleansed} Wild Ailment(s) (-10g split)!`,
+      });
+      saveCampaignToDisk(room);
+      return { ok: true, room };
+    }
+
+    const hero = room.heroes.find((h) => h.id === heroId);
+    if (!hero || !itemId) return { ok: false, reason: 'Select a hero and item.' };
+    if (!this.canControlHero(room, playerId, hero.id)) {
+      return { ok: false, reason: 'You can only shop for your own hero (or AI companions as Leader).' };
+    }
+    const res = buyShopItemForHero(hero, itemId, hero.gold ?? 0);
+    if (!res.ok) return res;
+    hero.gold = res.newGold;
+    room.partyGold = syncPartyGoldTotal(room.heroes);
+    appendLog(room, {
+      id: uid('evt'),
+      timestamp: Date.now(),
+      round: 1,
+      actorName: hero.name,
+      actorSide: 'HERO',
+      summary: res.summary,
+    });
+    saveCampaignToDisk(room);
+    return { ok: true, room };
+  }
+
+  innPlayDice(
+    roomCode: string,
+    playerId: string,
+    ghostId: string,
+    heroId: string,
+    wager: number
+  ): { ok: true; room: GameRoomState } | { ok: false; reason: string } {
+    const room = this.getRoom(roomCode);
+    if (!room || room.phase !== 'TOWN' || !room.overland) {
+      return { ok: false, reason: 'Not in The Crooked Raven.' };
+    }
+    if (!room.players.some((p) => p.playerId === playerId)) {
+      return { ok: false, reason: 'Player not in room.' };
+    }
+    const hero = room.heroes.find((h) => h.id === heroId) ?? room.heroes[0];
+    if (!hero) return { ok: false, reason: 'No hero selected.' };
+    if (!this.canControlHero(room, playerId, hero.id)) {
+      return { ok: false, reason: 'Only that hero’s owner can wager their gold.' };
+    }
+
+    const res = playGhostDiceGame({
+      ghostId,
+      hero,
+      wager,
+      partyGold: hero.gold ?? 0,
+    });
+    if (!res.ok) return res;
+    hero.gold = res.newGold;
+    room.partyGold = syncPartyGoldTotal(room.heroes);
+    appendLog(room, res.event);
+    saveCampaignToDisk(room);
+    return { ok: true, room };
+  }
+
+  innAcceptQuest(
+    roomCode: string,
+    playerId: string,
+    questId: string
+  ): { ok: true; room: GameRoomState } | { ok: false; reason: string } {
+    const room = this.getRoom(roomCode);
+    if (!room || room.phase !== 'TOWN' || !room.overland) {
+      return { ok: false, reason: 'Not in The Crooked Raven.' };
+    }
+    if (!room.players.some((p) => p.playerId === playerId)) {
+      return { ok: false, reason: 'Player not in room.' };
+    }
+    const q = (room.overland.quests ?? []).find((x) => x.id === questId);
+    if (!q || q.status !== 'AVAILABLE') return { ok: false, reason: 'Quest unavailable.' };
+    q.status = 'ACTIVE';
+    appendLog(room, {
+      id: uid('evt'),
+      timestamp: Date.now(),
+      round: 1,
+      actorName: 'The Crooked Raven',
+      actorSide: 'GM',
+      summary: `Accepted Quest: "${q.title}" — ${q.description}`,
+    });
+    saveCampaignToDisk(room);
+    return { ok: true, room };
+  }
+
+  innTurnInQuest(
+    roomCode: string,
+    playerId: string,
+    questId: string,
+    heroId: string
+  ): { ok: true; room: GameRoomState } | { ok: false; reason: string } {
+    const room = this.getRoom(roomCode);
+    if (!room || room.phase !== 'TOWN' || !room.overland) {
+      return { ok: false, reason: 'Not in The Crooked Raven.' };
+    }
+    if (!room.players.some((p) => p.playerId === playerId)) {
+      return { ok: false, reason: 'Player not in room.' };
+    }
+    const q = (room.overland.quests ?? []).find((x) => x.id === questId);
+    if (!q || q.status !== 'READY') return { ok: false, reason: 'Quest is not ready to turn in.' };
+    const hero = room.heroes.find((h) => h.id === heroId) ?? room.heroes[0];
+    if (!hero) return { ok: false, reason: 'No hero selected.' };
+
+    const reward = turnInGhostQuest(q, hero);
+    this.grantVictoryRewards(room, reward.xp, reward.gold);
+    appendLog(room, {
+      id: uid('evt'),
+      timestamp: Date.now(),
+      round: 1,
+      actorName: hero.name,
+      actorSide: 'HERO',
+      summary: reward.summary,
+    });
+    saveCampaignToDisk(room);
+    return { ok: true, room };
+  }
+
+  leaveDungeonToOverland(
+    roomCode: string,
+    playerId: string
+  ): { ok: true; room: GameRoomState } | { ok: false; reason: string } {
+    const room = this.getRoom(roomCode);
+    if (!room || room.mode !== 'CAMPAIGN' || room.phase !== 'EXPLORE' || !room.dungeon || !room.overland) {
+      return { ok: false, reason: 'Can only retreat from a dungeon entrance in Campaign mode.' };
+    }
+    if (!room.players.some((p) => p.playerId === playerId)) {
+      return { ok: false, reason: 'Player not in room.' };
+    }
+    if (room.dungeon.currentRoomId !== 'gate') {
+      return { ok: false, reason: 'Move back to the Dungeon Entrance first to retreat.' };
+    }
+    room.phase = 'OVERLAND';
+    room.dungeon = null;
+    room.enemies = [];
+    room.overland.pendingCombatReturnPhase = 'OVERLAND';
+    appendLog(room, {
+      id: uid('evt'),
+      timestamp: Date.now(),
+      round: 1,
+      actorName: 'AI Game Master',
+      actorSide: 'GM',
+      summary: 'The party retreats back to the Overland Realm Map.',
+    });
+    saveCampaignToDisk(room);
+    return { ok: true, room };
+  }
+
+  private assertCanManageHeroInventory(
+    room: GameRoomState,
+    playerId: string,
+    heroId: string
+  ): { ok: true } | { ok: false; reason: string } {
+    if (!this.canControlHero(room, playerId, heroId)) {
+      return { ok: false, reason: 'Not authorized to manage this hero.' };
+    }
+    if (room.phase === 'COMBAT') {
+      const actor = room.turnOrder[room.activeTurnIndex];
+      if (!actor || actor.side !== 'HERO' || actor.id !== heroId) {
+        return { ok: false, reason: 'During combat, only the currently acting hero can manage gear.' };
+      }
+    }
+    return { ok: true };
+  }
+
+  heroEquipItem(
+    roomCode: string,
+    playerId: string,
+    heroId: string,
+    backpackIndex: number
+  ): { ok: true; room: GameRoomState } | { ok: false; reason: string } {
+    const room = this.getRoom(roomCode);
+    if (!room) return { ok: false, reason: 'Room not found.' };
+    const auth = this.assertCanManageHeroInventory(room, playerId, heroId);
+    if (!auth.ok) return auth;
+    const hero = room.heroes.find((h) => h.id === heroId);
+    if (!hero) return { ok: false, reason: 'Hero not found.' };
+
+    const inCombat = room.phase === 'COMBAT';
+    if (inCombat && hero.actionRemaining <= 0) {
+      return { ok: false, reason: 'Swapping equipped gear in combat costs 1 Action.' };
+    }
+
+    const res = equipFromBackpack(hero, backpackIndex);
+    if (!res.ok) return res;
+    if (inCombat) hero.actionRemaining -= 1;
+
+    appendLog(room, {
+      id: uid('evt'),
+      timestamp: Date.now(),
+      round: room.room.round,
+      actorId: hero.id,
+      actorName: hero.name,
+      actorSide: 'HERO',
+      summary: `${hero.name} equips item from backpack${res.swappedOut ? ` (stowed ${res.swappedOut.name})` : ''}.`,
+    });
+    saveCampaignToDisk(room);
+    return { ok: true, room };
+  }
+
+  heroUnequipItem(
+    roomCode: string,
+    playerId: string,
+    heroId: string,
+    equippedIndex: number
+  ): { ok: true; room: GameRoomState } | { ok: false; reason: string } {
+    const room = this.getRoom(roomCode);
+    if (!room) return { ok: false, reason: 'Room not found.' };
+    const auth = this.assertCanManageHeroInventory(room, playerId, heroId);
+    if (!auth.ok) return auth;
+    const hero = room.heroes.find((h) => h.id === heroId);
+    if (!hero) return { ok: false, reason: 'Hero not found.' };
+
+    const inCombat = room.phase === 'COMBAT';
+    if (inCombat && hero.actionRemaining <= 0) {
+      return { ok: false, reason: 'Unequipping gear in combat costs 1 Action.' };
+    }
+
+    const res = unequipToBackpack(hero, equippedIndex);
+    if (!res.ok) return res;
+    if (inCombat) hero.actionRemaining -= 1;
+
+    appendLog(room, {
+      id: uid('evt'),
+      timestamp: Date.now(),
+      round: room.room.round,
+      actorId: hero.id,
+      actorName: hero.name,
+      actorSide: 'HERO',
+      summary: `${hero.name} moves ${res.item.name} to backpack.`,
+    });
+    saveCampaignToDisk(room);
+    return { ok: true, room };
+  }
+
+  heroGiveItem(
+    roomCode: string,
+    playerId: string,
+    fromHeroId: string,
+    toHeroId: string,
+    source: 'BACKPACK' | 'EQUIPPED',
+    index: number
+  ): { ok: true; room: GameRoomState } | { ok: false; reason: string } {
+    const room = this.getRoom(roomCode);
+    if (!room) return { ok: false, reason: 'Room not found.' };
+    const auth = this.assertCanManageHeroInventory(room, playerId, fromHeroId);
+    if (!auth.ok) return auth;
+
+    const fromHero = room.heroes.find((h) => h.id === fromHeroId);
+    const toHero = room.heroes.find((h) => h.id === toHeroId);
+    if (!fromHero || !toHero) return { ok: false, reason: 'Hero not found.' };
+
+    const res = giveItemToAlly({
+      fromHero,
+      toHero,
+      source,
+      index,
+      inCombat: room.phase === 'COMBAT',
+    });
+    if (!res.ok) return res;
+
+    appendLog(room, {
+      id: uid('evt'),
+      timestamp: Date.now(),
+      round: room.room.round,
+      actorId: fromHero.id,
+      actorName: fromHero.name,
+      actorSide: 'HERO',
+      summary: `${fromHero.name} passes ${res.item.name} to ${toHero.name} (${res.placement === 'EQUIPPED' ? 'Equipped' : 'Backpack'}).`,
+    });
+    saveCampaignToDisk(room);
+    return { ok: true, room };
+  }
+
+  heroUpdateProfile(
+    roomCode: string,
+    playerId: string,
+    heroId: string,
+    updates: { name?: string; portraitId?: string }
+  ): { ok: true; room: GameRoomState } | { ok: false; reason: string } {
+    const room = this.getRoom(roomCode);
+    if (!room) return { ok: false, reason: 'Room not found.' };
+    if (!this.canControlHero(room, playerId, heroId)) {
+      return { ok: false, reason: 'Not authorized to customize this hero.' };
+    }
+    const hero = room.heroes.find((h) => h.id === heroId);
+    if (!hero) return { ok: false, reason: 'Hero not found.' };
+
+    const trimmedName = updates.name?.trim();
+    if (trimmedName) {
+      hero.name = trimmedName.slice(0, 28);
+    }
+    if (updates.portraitId !== undefined) {
+      hero.portraitId = updates.portraitId || undefined;
+    }
+    saveCampaignToDisk(room);
+    return { ok: true, room };
+  }
+
+  heroOptimizeLoadout(
+    roomCode: string,
+    playerId: string,
+    heroId: string
+  ): { ok: true; room: GameRoomState } | { ok: false; reason: string } {
+    const room = this.getRoom(roomCode);
+    if (!room) return { ok: false, reason: 'Room not found.' };
+    if (room.phase === 'COMBAT') {
+      return { ok: false, reason: 'Auto-Optimize Loadout is only available outside combat.' };
+    }
+    if (!this.canControlHero(room, playerId, heroId)) {
+      return { ok: false, reason: 'Not authorized to manage this hero.' };
+    }
+    const hero = room.heroes.find((h) => h.id === heroId);
+    if (!hero) return { ok: false, reason: 'Hero not found.' };
+
+    autoOptimizeLoadout(hero);
+    appendLog(room, {
+      id: uid('evt'),
+      timestamp: Date.now(),
+      round: room.room.round,
+      actorId: hero.id,
+      actorName: hero.name,
+      actorSide: 'HERO',
+      summary: `${hero.name} optimized their equipped loadout!`,
+    });
+    saveCampaignToDisk(room);
+    return { ok: true, room };
+  }
+
+  townSellItem(
+    roomCode: string,
+    playerId: string,
+    heroId: string,
+    backpackIndex: number
+  ): { ok: true; room: GameRoomState } | { ok: false; reason: string } {
+    const room = this.getRoom(roomCode);
+    if (!room || room.phase !== 'TOWN' || !room.overland) {
+      return { ok: false, reason: 'Must be in a town shop to sell items.' };
+    }
+    if (!this.canControlHero(room, playerId, heroId)) {
+      return { ok: false, reason: 'Not authorized to sell for this hero.' };
+    }
+    const hero = room.heroes.find((h) => h.id === heroId);
+    if (!hero) return { ok: false, reason: 'Hero not found.' };
+
+    const res = sellBackpackItem(hero, backpackIndex, hero.gold ?? 0);
+    if (!res.ok) return res;
+    hero.gold = res.newGold;
+    room.partyGold = syncPartyGoldTotal(room.heroes);
+    appendLog(room, {
+      id: uid('evt'),
+      timestamp: Date.now(),
+      round: 1,
+      actorName: hero.name,
+      actorSide: 'HERO',
+      summary: res.summary,
+    });
+    saveCampaignToDisk(room);
+    return { ok: true, room };
+  }
+
+  innBuyGhostRound(
+    roomCode: string,
+    playerId: string
+  ): { ok: true; room: GameRoomState } | { ok: false; reason: string } {
+    const room = this.getRoom(roomCode);
+    if (!room || room.phase !== 'TOWN' || !room.overland) {
+      return { ok: false, reason: 'Must be in The Crooked Raven.' };
+    }
+    if (!room.players.some((p) => p.playerId === playerId)) {
+      return { ok: false, reason: 'Player not in room.' };
+    }
+    const payerHero = room.heroes.find((h) => h.ownerPlayerId === playerId) ?? room.heroes[0] ?? null;
+    const charge = chargePartyServiceGold(room.heroes, payerHero, 15);
+    if (!charge.ok) {
+      return { ok: false, reason: 'Buying a spectral round costs 15g total.' };
+    }
+    room.partyGold = charge.totalRemaining;
+    for (const h of room.heroes) {
+      h.heroCoins = Math.min(3, h.heroCoins + 1);
+    }
+    appendLog(room, {
+      id: uid('evt'),
+      timestamp: Date.now(),
+      round: 1,
+      actorName: 'The Crooked Raven',
+      actorSide: 'GM',
+      summary:
+        'Stefan, Banjo, Mellion, Liblo, Stink & Kagool raise a spectral toast! Every hero gains +1 Hero Coin (-15g)!',
+    });
+    saveCampaignToDisk(room);
+    return { ok: true, room };
+  }
+
+  bountyAccept(
+    roomCode: string,
+    playerId: string,
+    bountyId: string
+  ): { ok: true; room: GameRoomState } | { ok: false; reason: string } {
+    const room = this.getRoom(roomCode);
+    if (!room || room.phase !== 'TOWN' || !room.overland) {
+      return { ok: false, reason: 'Must be in a town tavern.' };
+    }
+    if (!room.players.some((p) => p.playerId === playerId)) {
+      return { ok: false, reason: 'Player not in room.' };
+    }
+    const b = (room.overland.bounties ?? []).find((x) => x.id === bountyId);
+    if (!b || b.status !== 'AVAILABLE') return { ok: false, reason: 'Bounty unavailable.' };
+    b.status = 'ACTIVE';
+    appendLog(room, {
+      id: uid('evt'),
+      timestamp: Date.now(),
+      round: 1,
+      actorName: b.settlementName,
+      actorSide: 'GM',
+      summary: `Accepted Bounty: "${b.title}" — ${b.description}`,
+    });
+    saveCampaignToDisk(room);
+    return { ok: true, room };
+  }
+
+  bountyTurnIn(
+    roomCode: string,
+    playerId: string,
+    bountyId: string
+  ): { ok: true; room: GameRoomState } | { ok: false; reason: string } {
+    const room = this.getRoom(roomCode);
+    if (!room || room.phase !== 'TOWN' || !room.overland) {
+      return { ok: false, reason: 'Must be in a town tavern.' };
+    }
+    if (!room.players.some((p) => p.playerId === playerId)) {
+      return { ok: false, reason: 'Player not in room.' };
+    }
+    const b = (room.overland.bounties ?? []).find((x) => x.id === bountyId);
+    if (!b || b.status !== 'READY') return { ok: false, reason: 'Bounty not ready to turn in.' };
+    b.status = 'COMPLETED';
+    this.grantVictoryRewards(room, b.rewardXp, b.rewardGold);
+    saveCampaignToDisk(room);
+    return { ok: true, room };
+  }
+
+  // ===== 2–4 Player Co-Op Methods =====
+
+  leaderForceVote(
+    roomCode: string,
+    playerId: string,
+    optionId?: string
+  ): { ok: true; room: GameRoomState } | { ok: false; reason: string } {
+    const room = this.getRoom(roomCode);
+    if (!room || !room.activeVote) return { ok: false, reason: 'No active party vote.' };
+    if (room.leaderPlayerId !== playerId) {
+      return { ok: false, reason: 'Only the Party Leader can force-march a vote.' };
+    }
+    const vote = room.activeVote;
+    const chosenOption = optionId ?? Object.values(vote.votesByPlayerId)[0];
+    if (!chosenOption) return { ok: false, reason: 'No destination selected.' };
+
+    if (vote.kind === 'OVERLAND_HEX') {
+      return this.overlandMoveHex(roomCode, playerId, chosenOption, true);
+    }
+    if (vote.kind === 'ENTER_TOWN') {
+      return this.overlandEnterTown(roomCode, playerId, true);
+    }
+    if (vote.kind === 'LEAVE_TOWN') {
+      return this.overlandLeaveTown(roomCode, playerId, true);
+    }
+    if (vote.kind === 'ENTER_DUNGEON') {
+      return this.overlandEnterDungeon(roomCode, playerId, true);
+    }
+    if (vote.kind === 'DUNGEON_ROOM') {
+      return this.moveToDungeonRoom(roomCode, playerId, chosenOption, true);
+    }
+    if (vote.kind === 'OVERLAND_EVENT_CHOICE') {
+      return this.overlandResolveEvent(roomCode, playerId, chosenOption, true);
+    }
+    room.activeVote = null;
+    return { ok: true, room };
+  }
+
+  claimAiHero(
+    roomCode: string,
+    playerId: string,
+    heroId: string
+  ): { ok: true; room: GameRoomState } | { ok: false; reason: string } {
+    const room = this.getRoom(roomCode);
+    if (!room) return { ok: false, reason: 'Room not found.' };
+    const player = room.players.find((p) => p.playerId === playerId);
+    if (!player) return { ok: false, reason: 'Player not in room.' };
+    const hero = room.heroes.find((h) => h.id === heroId);
+    if (!hero) return { ok: false, reason: 'Hero not found.' };
+    if (!hero.isAiCompanion) {
+      return { ok: false, reason: `${hero.name} is already controlled by another player.` };
+    }
+    hero.ownerPlayerId = playerId;
+    hero.originalOwnerPlayerId = playerId;
+    hero.isAiCompanion = false;
+    appendLog(room, {
+      id: uid('evt'),
+      timestamp: Date.now(),
+      round: room.room.round,
+      actorName: player.name,
+      actorSide: 'GM',
+      summary: `${player.name} joined the table and took command of ${hero.name}!`,
+    });
+    saveCampaignToDisk(room);
+    return { ok: true, room };
+  }
+
+  passLeadership(
+    roomCode: string,
+    playerId: string,
+    targetPlayerId: string
+  ): { ok: true; room: GameRoomState } | { ok: false; reason: string } {
+    const room = this.getRoom(roomCode);
+    if (!room) return { ok: false, reason: 'Room not found.' };
+    if (room.leaderPlayerId !== playerId) {
+      return { ok: false, reason: 'Only the current Party Leader can pass the crown.' };
+    }
+    const target = room.players.find((p) => p.playerId === targetPlayerId && p.connected);
+    if (!target) return { ok: false, reason: 'Target player is not connected.' };
+    room.leaderPlayerId = target.playerId;
+    appendLog(room, {
+      id: uid('evt'),
+      timestamp: Date.now(),
+      round: room.room.round,
+      actorName: 'Party Crown',
+      actorSide: 'GM',
+      summary: `${target.name} is now the Party Leader!`,
+    });
+    return { ok: true, room };
+  }
+
+  giftGoldToAlly(
+    roomCode: string,
+    playerId: string,
+    fromHeroId: string,
+    toHeroId: string,
+    amount: number
+  ): { ok: true; room: GameRoomState } | { ok: false; reason: string } {
+    const room = this.getRoom(roomCode);
+    if (!room) return { ok: false, reason: 'Room not found.' };
+    if (!this.canControlHero(room, playerId, fromHeroId)) {
+      return { ok: false, reason: 'You do not control that hero.' };
+    }
+    const fromHero = room.heroes.find((h) => h.id === fromHeroId);
+    const toHero = room.heroes.find((h) => h.id === toHeroId);
+    if (!fromHero || !toHero) return { ok: false, reason: 'Hero not found.' };
+    const res = transferGoldBetweenHeroes(fromHero, toHero, amount);
+    if (!res.ok) return res;
+    room.partyGold = syncPartyGoldTotal(room.heroes);
+    appendLog(room, {
+      id: uid('evt'),
+      timestamp: Date.now(),
+      round: room.room.round,
+      actorName: fromHero.name,
+      actorSide: 'HERO',
+      summary: res.summary,
+    });
+    saveCampaignToDisk(room);
+    return { ok: true, room };
+  }
+
+  tradePropose(
+    roomCode: string,
+    playerId: string,
+    fromHeroId: string,
+    toHeroId: string
+  ): { ok: true; room: GameRoomState } | { ok: false; reason: string } {
+    const room = this.getRoom(roomCode);
+    if (!room) return { ok: false, reason: 'Room not found.' };
+    if (room.phase === 'COMBAT') return { ok: false, reason: 'Cannot open a 2-way trade during combat.' };
+    if (room.pendingTrade) return { ok: false, reason: 'Another trade is already in progress.' };
+    if (!this.canControlHero(room, playerId, fromHeroId)) {
+      return { ok: false, reason: 'You do not control that hero.' };
+    }
+    const fromHero = room.heroes.find((h) => h.id === fromHeroId);
+    const toHero = room.heroes.find((h) => h.id === toHeroId);
+    if (!fromHero || !toHero || fromHero.id === toHero.id) {
+      return { ok: false, reason: 'Select a valid teammate to trade with.' };
+    }
+    const toPlayerId = toHero.isAiCompanion
+      ? room.leaderPlayerId ?? playerId
+      : toHero.ownerPlayerId ?? playerId;
+
+    room.pendingTrade = {
+      id: uid('trd'),
+      from: { heroId: fromHero.id, playerId, gold: 0, backpackIndices: [], accepted: false },
+      to: { heroId: toHero.id, playerId: toPlayerId, gold: 0, backpackIndices: [], accepted: false },
+      createdAt: Date.now(),
+    };
+    return { ok: true, room };
+  }
+
+  tradeUpdateOffer(
+    roomCode: string,
+    playerId: string,
+    gold: number,
+    backpackIndices: number[]
+  ): { ok: true; room: GameRoomState } | { ok: false; reason: string } {
+    const room = this.getRoom(roomCode);
+    if (!room || !room.pendingTrade) return { ok: false, reason: 'No active trade.' };
+    const side =
+      room.pendingTrade.from.playerId === playerId
+        ? room.pendingTrade.from
+        : room.pendingTrade.to.playerId === playerId
+          ? room.pendingTrade.to
+          : null;
+    if (!side) return { ok: false, reason: 'You are not a participant in this trade.' };
+    const hero = room.heroes.find((h) => h.id === side.heroId);
+    if (!hero) return { ok: false, reason: 'Hero not found.' };
+
+    const cleanGold = Math.max(0, Math.min(hero.gold ?? 0, Math.floor(gold || 0)));
+    const cleanIdx = [...new Set(backpackIndices)].filter(
+      (i) => Number.isInteger(i) && i >= 0 && i < (hero.backpack?.length ?? 0)
+    );
+    side.gold = cleanGold;
+    side.backpackIndices = cleanIdx;
+    // Reset both acceptance locks whenever either side modifies the offer
+    room.pendingTrade.from.accepted = false;
+    room.pendingTrade.to.accepted = false;
+    return { ok: true, room };
+  }
+
+  tradeToggleAccept(
+    roomCode: string,
+    playerId: string
+  ): { ok: true; room: GameRoomState } | { ok: false; reason: string } {
+    const room = this.getRoom(roomCode);
+    if (!room || !room.pendingTrade) return { ok: false, reason: 'No active trade.' };
+    const trade = room.pendingTrade;
+    if (trade.from.playerId === playerId && trade.to.playerId === playerId) {
+      // Same player (e.g. Leader trading with an AI companion) -> accept both
+      trade.from.accepted = true;
+      trade.to.accepted = true;
+    } else if (trade.from.playerId === playerId) {
+      trade.from.accepted = !trade.from.accepted;
+    } else if (trade.to.playerId === playerId) {
+      trade.to.accepted = !trade.to.accepted;
+    } else {
+      return { ok: false, reason: 'You are not a participant in this trade.' };
+    }
+
+    if (trade.from.accepted && trade.to.accepted) {
+      const fromHero = room.heroes.find((h) => h.id === trade.from.heroId);
+      const toHero = room.heroes.find((h) => h.id === trade.to.heroId);
+      if (!fromHero || !toHero) {
+        room.pendingTrade = null;
+        return { ok: false, reason: 'Trade hero no longer exists.' };
+      }
+      const res = executeTwoWayTrade(fromHero, toHero, trade.from, trade.to);
+      if (!res.ok) {
+        trade.from.accepted = false;
+        trade.to.accepted = false;
+        return res;
+      }
+      room.pendingTrade = null;
+      room.partyGold = syncPartyGoldTotal(room.heroes);
+      appendLog(room, {
+        id: uid('evt'),
+        timestamp: Date.now(),
+        round: room.room.round,
+        actorName: 'Party Trade',
+        actorSide: 'GM',
+        summary: res.summary,
+      });
+      saveCampaignToDisk(room);
+    }
+    return { ok: true, room };
+  }
+
+  tradeCancel(
+    roomCode: string,
+    playerId: string
+  ): { ok: true; room: GameRoomState } | { ok: false; reason: string } {
+    const room = this.getRoom(roomCode);
+    if (!room || !room.pendingTrade) return { ok: false, reason: 'No active trade.' };
+    const t = room.pendingTrade;
+    if (t.from.playerId !== playerId && t.to.playerId !== playerId && room.leaderPlayerId !== playerId) {
+      return { ok: false, reason: 'Not authorized to cancel this trade.' };
+    }
+    room.pendingTrade = null;
+    return { ok: true, room };
+  }
+
+  sendChatMessage(
+    roomCode: string,
+    playerId: string,
+    text: string,
+    isCallout = false
+  ): { ok: true; room: GameRoomState } | { ok: false; reason: string } {
+    const room = this.getRoom(roomCode);
+    if (!room) return { ok: false, reason: 'Room not found.' };
+    const player = room.players.find((p) => p.playerId === playerId);
+    if (!player) return { ok: false, reason: 'Player not in room.' };
+    const trimmed = text.trim().slice(0, 240);
+    if (!trimmed) return { ok: false, reason: 'Message cannot be empty.' };
+    if (!room.chatMessages) room.chatMessages = [];
+    const hero = room.heroes.find((h) => h.ownerPlayerId === playerId && !h.isAiCompanion);
+    room.chatMessages.push({
+      id: uid('msg'),
+      senderPlayerId: playerId,
+      senderName: player.name,
+      heroName: hero?.name,
+      text: trimmed,
+      isCallout,
+      timestamp: Date.now(),
+    });
+    if (room.chatMessages.length > 50) {
+      room.chatMessages = room.chatMessages.slice(-50);
+    }
+    return { ok: true, room };
+  }
+}

@@ -1,0 +1,75 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import type { GameRoomState } from '@four-zones/shared';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const DATA_DIR = process.env.DATA_DIR
+  ? path.resolve(process.env.DATA_DIR)
+  : path.resolve(__dirname, '../data/campaigns');
+
+export interface SavedCampaignMeta {
+  roomCode: string;
+  partySummary: string;
+  avgLevel: number;
+  gold: number;
+  clearedDungeons: number;
+  savedAt: string;
+}
+
+function ensureDir(): void {
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+}
+
+export function saveCampaignToDisk(room: GameRoomState): void {
+  if (room.mode !== 'CAMPAIGN') return;
+  ensureDir();
+  const filePath = path.join(DATA_DIR, `${room.roomCode}.json`);
+  fs.writeFileSync(filePath, JSON.stringify(room, null, 2), 'utf8');
+}
+
+export function loadCampaignFromDisk(roomCode: string): GameRoomState | null {
+  ensureDir();
+  const filePath = path.join(DATA_DIR, `${roomCode.toUpperCase()}.json`);
+  if (!fs.existsSync(filePath)) return null;
+  try {
+    const raw = fs.readFileSync(filePath, 'utf8');
+    return JSON.parse(raw) as GameRoomState;
+  } catch {
+    return null;
+  }
+}
+
+export function listSavedCampaigns(): SavedCampaignMeta[] {
+  ensureDir();
+  const files = fs.readdirSync(DATA_DIR).filter((f) => f.endsWith('.json'));
+  const out: SavedCampaignMeta[] = [];
+  for (const file of files) {
+    try {
+      const state = JSON.parse(
+        fs.readFileSync(path.join(DATA_DIR, file), 'utf8')
+      ) as GameRoomState;
+      const avgLevel =
+        state.heroes.length > 0
+          ? Math.round(
+              state.heroes.reduce((s, h) => s + (h.level ?? 1), 0) / state.heroes.length
+            )
+          : 1;
+      const clearedDungeons = state.overland
+        ? Object.values(state.overland.dungeons).filter((d) => d.cleared).length
+        : 0;
+      const stat = fs.statSync(path.join(DATA_DIR, file));
+      out.push({
+        roomCode: state.roomCode,
+        partySummary: state.heroes.map((h) => `${h.name} (Lv${h.level ?? 1})`).join(', '),
+        avgLevel,
+        gold: state.partyGold ?? 0,
+        clearedDungeons,
+        savedAt: stat.mtime.toISOString(),
+      });
+    } catch {
+      // skip corrupt file
+    }
+  }
+  return out.sort((a, b) => b.savedAt.localeCompare(a.savedAt));
+}

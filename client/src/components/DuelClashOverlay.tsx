@@ -1,0 +1,462 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import type { CombatEvent, Enemy, Hero } from '@four-zones/shared';
+import { getEnemyPortrait, getHeroPortrait } from '../assets/artMap.ts';
+import { Dice3DOverlay } from './Dice3DOverlay.tsx';
+import { soundEngine } from '../audio/soundEngine.ts';
+import { getServerNow } from '../socket.ts';
+import { ArrowRight, Dices, Shield, Skull, Sparkles, Swords } from 'lucide-react';
+
+interface Props {
+  event: CombatEvent;
+  queueRemaining?: number;
+  enemies: Enemy[];
+  heroes: Hero[];
+  canContinue?: boolean;
+  continueOwnerLabel?: string;
+  onContinue: () => void;
+}
+
+/**
+ * 5-Beat Staggered Choreography:
+ * Stage 1 (0ms):    Foe portrait enters
+ * Stage 2 (+320ms): Hero portrait enters (with pre-hit HP so nothing is spoiled)
+ * Stage 3 (+620ms): 3D Obsidian Dice mount & tumble
+ * Stage 4 (settled): Result reveals (Nat 20 / Nat 1 / Hit / Miss), impact shake & HP drain
+ * Stage 5 (+320ms): Continue button fades in & Space/Enter unlocks
+ */
+export const DuelClashOverlay: React.FC<Props> = ({
+  event,
+  queueRemaining = 0,
+  enemies,
+  heroes,
+  canContinue = true,
+  continueOwnerLabel,
+  onContinue,
+}) => {
+  const hasDice = event.d20Roll !== undefined || event.effortRoll !== undefined;
+  const [stage, setStage] = useState<1 | 2 | 3 | 4 | 5>(1);
+
+  const [diceSettled, setDiceSettled] = useState(false);
+
+  useEffect(() => {
+    // Align all connected clients to the server's synchronized clash start timestamp (capped to 400ms)
+    const syncLeadMs = event.syncStartAt
+      ? Math.max(0, Math.min(400, event.syncStartAt - getServerNow()))
+      : 0;
+    const t2 = setTimeout(() => setStage((s) => (s < 2 ? 2 : s)), syncLeadMs + 320);
+    const t3 = setTimeout(() => setStage((s) => (s < 3 ? (hasDice ? 3 : 4) : s)), syncLeadMs + 640);
+    let tNoDiceContinue: ReturnType<typeof setTimeout> | undefined;
+    if (!hasDice) {
+      tNoDiceContinue = setTimeout(() => setStage(5), syncLeadMs + 1290);
+    }
+    return () => {
+      clearTimeout(t2);
+      clearTimeout(t3);
+      if (tNoDiceContinue) clearTimeout(tNoDiceContinue);
+    };
+  }, [hasDice, event.syncStartAt]);
+
+  const isFinalBlow = Boolean(event.isFinalBlow);
+  const targetHeroPortrait =
+    event.actorSide === 'ENEMY'
+      ? heroes.find((h) => h.id === event.targetId)?.portraitId
+      : undefined;
+
+  const handleDiceSettled = useCallback(() => {
+    setDiceSettled(true);
+    // ~750ms suspense pause after dice land face-up before the flourish hits
+    setTimeout(() => {
+      soundEngine.playClashImpact(event, targetHeroPortrait);
+      setStage((s) => (s < 4 ? 4 : s));
+      // ~650ms after flourish, smoothly fade up Continue ->
+      setTimeout(() => {
+        setStage((s) => (s < 5 ? 5 : s));
+      }, 650);
+    }, 750);
+  }, [event, targetHeroPortrait]);
+
+  useEffect(() => {
+    if (stage < 5 || !canContinue) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        onContinue();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [stage, canContinue, onContinue]);
+
+  if (!event.targetId || (event.actorSide !== 'HERO' && event.actorSide !== 'ENEMY')) {
+    return null;
+  }
+  if (event.vfxKind === 'HEAL_PRAYER' || event.vfxKind === 'MOVE' || event.vfxKind === 'RECOVERY') {
+    return null;
+  }
+
+  const isHeroAttack = event.actorSide === 'HERO';
+  const heroAttacker = isHeroAttack ? heroes.find((h) => h.id === event.actorId) : null;
+  const enemyTarget = isHeroAttack
+    ? (enemies.find((e) => e.id === event.targetId) ?? event.targetSnapshot ?? null)
+    : null;
+  const enemyAttacker = !isHeroAttack ? enemies.find((e) => e.id === event.actorId) : null;
+  const heroTarget = !isHeroAttack ? heroes.find((h) => h.id === event.targetId) : null;
+
+  if (isHeroAttack && (!heroAttacker || !enemyTarget)) return null;
+  if (!isHeroAttack && (!enemyAttacker || !heroTarget)) return null;
+
+  const leftName = isHeroAttack ? heroAttacker!.name : enemyAttacker!.name;
+  const leftSrc = isHeroAttack
+    ? getHeroPortrait(heroAttacker!.classId, heroAttacker!.portraitId, 'clash')
+    : getEnemyPortrait(enemyAttacker!);
+  const leftLabel = isHeroAttack ? 'Hero Strikes' : 'Foe Attacks';
+  const leftHp = isHeroAttack ? heroAttacker!.hp : enemyAttacker!.hp;
+  const leftMaxHp = isHeroAttack ? heroAttacker!.maxHp : enemyAttacker!.maxHp;
+
+  const rightName = isHeroAttack ? enemyTarget!.name : heroTarget!.name;
+  const rightSrc = isHeroAttack
+    ? getEnemyPortrait(enemyTarget!)
+    : getHeroPortrait(heroTarget!.classId, heroTarget!.portraitId, 'clash');
+  const rightPostHp = isHeroAttack ? enemyTarget!.hp : heroTarget!.hp;
+  const rightMaxHp = isHeroAttack ? enemyTarget!.maxHp : heroTarget!.maxHp;
+
+  const isHit = Boolean(event.isHit);
+  const isCrit = Boolean(event.isCrit);
+  const isNat20 = event.d20Roll === 20;
+  const isNat1 = event.d20Roll === 1;
+  const resultRevealed = stage >= 4;
+
+  // Hide post-hit HP until Stage 4 so the HP bar doesn't spoil the roll before dice land!
+  const rightPreHp = isHit
+    ? Math.min(rightMaxHp, rightPostHp + (event.finalValue ?? 0))
+    : rightPostHp;
+  const rightDisplayHp = resultRevealed ? rightPostHp : rightPreHp;
+  const targetDown = resultRevealed && rightPostHp <= 0;
+
+  // Foe enters at Stage 1, Hero enters at Stage 2!
+  const leftVisible = isHeroAttack ? stage >= 2 : stage >= 1;
+  const rightVisible = isHeroAttack ? stage >= 1 : stage >= 2;
+
+  const totalRoll =
+    event.d20Roll !== undefined && event.statBonus !== undefined
+      ? event.d20Roll + event.statBonus
+      : event.d20Roll;
+  const tn = event.targetNumber;
+  const diff = totalRoll !== undefined && tn !== undefined ? totalRoll - tn : null;
+
+  let closeness = '';
+  if (isNat20 || isCrit) {
+    closeness = 'CRITICAL STRIKE!';
+  } else if (isNat1) {
+    closeness = 'Fumble! Automatic Miss!';
+  } else if (diff !== null) {
+    if (isHit) {
+      closeness = diff === 0 ? 'Exact hit!' : diff === 1 ? 'Barely hit! (+1)' : `Hit by +${diff}`;
+    } else {
+      closeness = diff === -1 ? 'Missed by 1!' : diff === -2 ? 'So close! (-2)' : `Short by ${Math.abs(diff)}`;
+    }
+  }
+
+  const accentBorder = !resultRevealed
+    ? 'rgba(167, 139, 250, 0.55)'
+    : isFinalBlow || isNat20 || isCrit
+      ? '#facc15'
+      : isNat1
+        ? '#f97316'
+        : isHit
+          ? isHeroAttack
+            ? '#34d399'
+            : '#ef4444'
+          : '#94a3b8';
+
+  return (
+    <div className="duel-clash-backdrop" role="dialog" aria-label="Combat Duel Clash">
+      <div
+        className={`stone-panel duel-clash-stage ${resultRevealed && (isFinalBlow || isNat20) ? 'nat20-celebration' : ''} ${resultRevealed && isNat1 ? 'nat1-ohno' : ''}`}
+        style={{
+          border: `2px solid ${accentBorder}`,
+          background: isHeroAttack
+            ? 'linear-gradient(110deg, rgba(16, 36, 32, 0.92) 0%, rgba(14, 17, 28, 0.96) 50%, rgba(42, 15, 22, 0.92) 100%)'
+            : 'linear-gradient(110deg, rgba(44, 14, 20, 0.92) 0%, rgba(14, 17, 28, 0.96) 50%, rgba(30, 26, 18, 0.92) 100%)',
+          boxShadow:
+            resultRevealed && isNat20
+              ? '0 0 60px rgba(250, 204, 21, 0.55), 0 28px 72px rgba(0, 0, 0, 0.88)'
+              : '0 28px 72px rgba(0, 0, 0, 0.88)',
+        }}
+      >
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'minmax(200px, 1fr) minmax(260px, 1.15fr) minmax(200px, 1fr)',
+            alignItems: 'center',
+            gap: 20,
+          }}
+        >
+          {/* Left: Attacker */}
+          <div
+            className={leftVisible ? 'duel-portrait-left' : ''}
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              gap: 10,
+              opacity: leftVisible ? 1 : 0,
+              pointerEvents: leftVisible ? 'auto' : 'none',
+            }}
+          >
+            <div style={{ position: 'relative' }}>
+              <img
+                src={leftSrc}
+                alt={leftName}
+                style={{
+                  width: 'min(210px, 24vw)',
+                  height: 'min(210px, 24vw)',
+                  borderRadius: 16,
+                  objectFit: 'cover',
+                  border: `3px solid ${isHeroAttack ? '#34d399' : '#ef4444'}`,
+                  boxShadow: '0 14px 34px rgba(0,0,0,0.75)',
+                  display: 'block',
+                }}
+              />
+              <span
+                className="badge"
+                style={{
+                  position: 'absolute',
+                  top: 10,
+                  left: 10,
+                  background: isHeroAttack ? 'rgba(6, 78, 59, 0.92)' : 'rgba(127, 29, 29, 0.92)',
+                  color: isHeroAttack ? '#a7f3d0' : '#fecaca',
+                  border: '1px solid rgba(255,255,255,0.2)',
+                }}
+              >
+                <Swords size={11} /> {leftLabel}
+              </span>
+            </div>
+            <div style={{ width: '100%', maxWidth: 210, textAlign: 'center' }}>
+              <div className="font-display" style={{ fontWeight: 700, fontSize: 'var(--text-base)', color: '#f8fafc' }}>
+                {leftName}
+              </div>
+              <div style={{ fontSize: 'var(--text-sm)', color: '#cbd5e1', marginTop: 2 }}>
+                HP {Math.max(0, leftHp)}/{leftMaxHp}
+              </div>
+              <div className="hp-bar-track" aria-hidden="true">
+                <div
+                  className={`hp-bar-fill ${isHeroAttack ? 'hero' : 'enemy'}`}
+                  style={{ width: `${Math.max(0, Math.min(100, (leftHp / Math.max(1, leftMaxHp)) * 100))}%` }}
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Center: Staggered 3D Dice -> Outcome -> Continue */}
+          <div style={{ textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10, minHeight: 280, justifyContent: 'center' }}>
+            <div
+              className="font-display"
+              style={{
+                fontSize: 'var(--text-xs)',
+                letterSpacing: '0.14em',
+                color: '#c4b5fd',
+                fontWeight: 700,
+                textTransform: 'uppercase',
+              }}
+            >
+              ⚔ Clash Roll ⚔
+            </div>
+
+            {stage >= 3 && hasDice && (
+              <Dice3DOverlay event={event} embedded onSettled={handleDiceSettled} />
+            )}
+
+            {stage < 3 && (
+              <div style={{ fontSize: 'var(--text-sm)', color: '#cbd5e1', fontStyle: 'italic' }}>
+                {stage === 1 ? 'A challenger steps forward...' : 'Steeling for the blow...'}
+              </div>
+            )}
+
+            {stage === 3 && (
+              <div
+                style={{
+                  padding: '8px 16px',
+                  borderRadius: 10,
+                  background: 'rgba(10, 13, 22, 0.72)',
+                  border: '1px solid rgba(167, 139, 250, 0.3)',
+                  color: '#fde68a',
+                  fontWeight: 600,
+                  fontSize: 'var(--text-sm)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 8,
+                }}
+              >
+                <Dices size={16} /> {diceSettled ? 'The die is cast...' : 'Rolling the dice...'}
+              </div>
+            )}
+
+            {stage >= 4 && (
+              <div
+                className={`clash-flourish ${
+                  isFinalBlow || isNat20 || isCrit
+                    ? 'flourish-crit'
+                    : isNat1
+                      ? 'flourish-fumble'
+                      : isHit
+                        ? isHeroAttack
+                          ? 'flourish-hit-hero'
+                          : 'flourish-hit-enemy'
+                        : 'flourish-miss'
+                }`}
+              >
+                <div className="clash-flourish-rule" />
+                {isFinalBlow ? (
+                  <div className="clash-flourish-kicker">
+                    <Sparkles size={13} /> ★ Final Blow ★ <Sparkles size={13} />
+                  </div>
+                ) : isNat20 ? (
+                  <div className="clash-flourish-kicker">
+                    <Sparkles size={13} /> Natural 20 <Sparkles size={13} />
+                  </div>
+                ) : null}
+                {isNat1 && <div className="clash-flourish-kicker">Oh No! Natural 1</div>}
+
+                <div className="clash-flourish-title font-display">
+                  {isFinalBlow
+                    ? 'Vanquished!'
+                    : isHit
+                      ? targetDown
+                        ? 'Defeated!'
+                        : isCrit
+                          ? 'Critical Hit!'
+                          : 'Strike Lands!'
+                      : isNat1
+                        ? 'Fumbled!'
+                        : 'Missed!'}
+                </div>
+
+                {isHit && (
+                  <div className="clash-flourish-damage font-display">
+                    −{event.finalValue ?? 0} HP
+                  </div>
+                )}
+
+                <div className="clash-flourish-math">
+                  {event.d20Roll !== undefined ? (
+                    <>
+                      <span>
+                        d20 ({event.d20Roll})
+                        {event.statBonus !== undefined ? ` ${event.statBonus >= 0 ? '+' : ''}${event.statBonus}` : ''} ={' '}
+                        <strong>{totalRoll ?? '—'}</strong> vs {isHeroAttack ? 'TN' : 'AC'} <strong>{tn ?? '—'}</strong>
+                      </span>
+                      {closeness && <span className="clash-flourish-closeness">• {closeness}</span>}
+                    </>
+                  ) : (
+                    <span>
+                      Hero Coin Ultimate: <strong>d{event.effortDie ?? 12} ({event.effortRoll ?? event.finalValue})</strong>
+                    </span>
+                  )}
+                </div>
+                <div className="clash-flourish-rule" />
+              </div>
+            )}
+
+            {stage >= 5 && (
+              canContinue ? (
+                <button
+                  type="button"
+                  className="btn btn-gold clash-continue-fade"
+                  style={{ width: '100%', padding: '10px 18px', fontSize: 'var(--text-base)', marginTop: 4 }}
+                  onClick={onContinue}
+                >
+                  {isFinalBlow
+                    ? 'Claim Victory & Spoils'
+                    : queueRemaining > 0
+                      ? `Continue (${queueRemaining} more)`
+                      : 'Continue'}{' '}
+                  <ArrowRight size={16} />
+                </button>
+              ) : (
+                <div
+                  className="clash-continue-fade"
+                  style={{
+                    width: '100%',
+                    padding: '10px 18px',
+                    borderRadius: 10,
+                    background: 'rgba(15, 20, 32, 0.8)',
+                    border: '1px solid rgba(250, 204, 21, 0.3)',
+                    color: '#fde68a',
+                    fontSize: 'var(--text-sm)',
+                    textAlign: 'center',
+                    marginTop: 4,
+                  }}
+                >
+                  Waiting for <strong>{continueOwnerLabel ?? 'Active Player'}</strong> to continue…
+                </div>
+              )
+            )}
+          </div>
+
+          {/* Right: Target */}
+          <div
+            className={`${rightVisible ? 'duel-portrait-right' : ''} ${resultRevealed && isHit ? 'duel-impact-shake' : ''}`}
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              gap: 10,
+              opacity: rightVisible ? 1 : 0,
+              pointerEvents: rightVisible ? 'auto' : 'none',
+            }}
+          >
+            <div style={{ position: 'relative' }}>
+              <img
+                src={rightSrc}
+                alt={rightName}
+                style={{
+                  width: 'min(210px, 24vw)',
+                  height: 'min(210px, 24vw)',
+                  borderRadius: 16,
+                  objectFit: 'cover',
+                  border: `3px solid ${targetDown ? '#ef4444' : '#fde047'}`,
+                  filter: targetDown ? 'grayscale(0.85) brightness(0.7)' : 'none',
+                  boxShadow: '0 14px 34px rgba(0,0,0,0.75)',
+                  display: 'block',
+                  transition: 'filter 0.35s ease',
+                }}
+              />
+              <span
+                className="badge"
+                style={{
+                  position: 'absolute',
+                  top: 10,
+                  right: 10,
+                  background: targetDown ? 'rgba(127, 29, 29, 0.95)' : 'rgba(24, 28, 44, 0.92)',
+                  color: targetDown ? '#fecaca' : '#fde68a',
+                  border: '1px solid rgba(255,255,255,0.2)',
+                }}
+              >
+                {targetDown ? <Skull size={11} /> : <Shield size={11} />}
+                {targetDown ? 'Fallen' : 'Target'}
+              </span>
+            </div>
+            <div style={{ width: '100%', maxWidth: 210, textAlign: 'center' }}>
+              <div className="font-display" style={{ fontWeight: 700, fontSize: 'var(--text-base)', color: '#fde68a' }}>
+                {rightName}
+              </div>
+              <div style={{ fontSize: 'var(--text-sm)', color: targetDown ? '#fca5a5' : '#cbd5e1', marginTop: 2 }}>
+                HP {Math.max(0, rightDisplayHp)}/{rightMaxHp}
+              </div>
+              <div className="hp-bar-track" aria-hidden="true">
+                <div
+                  className={`hp-bar-fill ${isHeroAttack ? 'enemy' : 'hero'}`}
+                  style={{
+                    width: `${Math.max(0, Math.min(100, (rightDisplayHp / Math.max(1, rightMaxHp)) * 100))}%`,
+                    transition: 'width 0.45s ease-out',
+                  }}
+                />
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};

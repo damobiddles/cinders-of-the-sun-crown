@@ -1,0 +1,1023 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  BLUE_FEATHER_GHOSTS,
+  CURATED_SIGNATURE_LOOT,
+  REALM_CODEX,
+  advanceBountiesOnDungeonClear,
+  advanceBountiesOnKills,
+  advanceQuestsOnDungeonClear,
+  advanceQuestsOnHexMove,
+  applyLootToHero,
+  attemptFleeCombat,
+  autoOptimizeLoadout,
+  awardHeroXp,
+  buildDungeonFloorplan,
+  buildEncounterForDungeonRoom,
+  buildOverlandState,
+  buyShopItemForHero,
+  canHeroUseAbility,
+  canMoveToDungeonRoom,
+  canMoveToHex,
+  chargePartyServiceGold,
+  cleanseHeroAilments,
+  createHeroFromDraft,
+  digBuriedTreasure,
+  equipFromBackpack,
+  executeTwoWayTrade,
+  generateProceduralLoot,
+  getActiveZoneSynergy,
+  getAverageGearScore,
+  getEffectiveAC,
+  getHeroAllAbilities,
+  getValidEnemyTargetsForHero,
+  getValidHeroTargetsForEnemy,
+  grantTreasureMap,
+  inflictHeroAilment,
+  makeWildCamp,
+  resolveOverlandChoice,
+  revealAroundHex,
+  rollOverlandD100,
+  scoutWildHex,
+  getVisibleRoomIds,
+  giveItemToAlly,
+  isLastStandActive,
+  isRangedProtected,
+  moveHeroToZone,
+  movePartyToHex,
+  playGhostDiceGame,
+  resolveEnemyAttack,
+  resolveHeroAbility,
+  resolveRoomChoice,
+  rollExplodingRarity,
+  rollLootDraftChoices,
+  scaleEncounterForParty,
+  sellBackpackItem,
+  spendHeroCoin,
+  splitGoldAcrossParty,
+  syncPartyGoldTotal,
+  tickDyingHero,
+  transferGoldBetweenHeroes,
+  turnInGhostQuest,
+  unequipToBackpack,
+  unlockCodex,
+  type Enemy,
+  type Hero,
+} from './index.js';
+
+function seqRng(values: number[]): () => number {
+  let i = 0;
+  return () => {
+    const v = values[i % values.length];
+    i += 1;
+    return v;
+  };
+}
+
+function makeWarrior(name = 'Kael'): Hero {
+  return createHeroFromDraft(
+    {
+      name,
+      classId: 'WARRIOR',
+      isAiCompanion: false,
+      bonusStat1: 'STR',
+      bonusStat2: 'CON',
+      startingLootId: 'bulwark_buckler',
+    },
+    'p1'
+  );
+}
+
+function makeMage(name = 'Lyra'): Hero {
+  return createHeroFromDraft(
+    {
+      name,
+      classId: 'MAGE',
+      isAiCompanion: false,
+      bonusStat1: 'INT',
+      bonusStat2: 'DEX',
+      startingLootId: 'aether_focus',
+    },
+    'p1'
+  );
+}
+
+function makeCleric(name = 'Sera'): Hero {
+  return createHeroFromDraft(
+    {
+      name,
+      classId: 'CLERIC',
+      isAiCompanion: false,
+      bonusStat1: 'WIS',
+      bonusStat2: 'CON',
+      startingLootId: 'bulwark_buckler',
+    },
+    'p1'
+  );
+}
+
+function makeRanger(name = 'Vex'): Hero {
+  return createHeroFromDraft(
+    {
+      name,
+      classId: 'RANGER',
+      isAiCompanion: false,
+      bonusStat1: 'DEX',
+      bonusStat2: 'WIS',
+      startingLootId: 'fletcher_sight',
+    },
+    'p1'
+  );
+}
+
+describe('Four Zones & ICRPG Rules Engine', () => {
+  it('enforces Ranged zone restriction: blocks MELEE, allows BALLISTIC, RANGED_SPELL, PRAYER, HEAL_PRAYER', () => {
+    const warrior = makeWarrior();
+    warrior.zone = 'RANGED';
+    const melee = warrior.abilities.find((a) => a.kind === 'MELEE')!;
+    const javelin = warrior.abilities.find((a) => a.kind === 'BALLISTIC')!;
+    assert.equal(canHeroUseAbility(warrior, melee).ok, false);
+    assert.equal(canHeroUseAbility(warrior, javelin).ok, true);
+
+    const mage = makeMage();
+    mage.zone = 'RANGED';
+    assert.equal(
+      canHeroUseAbility(mage, mage.abilities.find((a) => a.kind === 'RANGED_SPELL')!).ok,
+      true
+    );
+    assert.equal(
+      canHeroUseAbility(mage, mage.abilities.find((a) => a.kind === 'MELEE')!).ok,
+      false
+    );
+
+    const cleric = makeCleric();
+    cleric.zone = 'RANGED';
+    assert.equal(
+      canHeroUseAbility(cleric, cleric.abilities.find((a) => a.kind === 'PRAYER')!).ok,
+      true
+    );
+    assert.equal(
+      canHeroUseAbility(cleric, cleric.abilities.find((a) => a.kind === 'HEAL_PRAYER')!).ok,
+      true
+    );
+    assert.equal(
+      canHeroUseAbility(cleric, cleric.abilities.find((a) => a.kind === 'MELEE')!).ok,
+      false
+    );
+  });
+
+  it('applies exact AC modifiers across Ranged (0), Defensive (+2), Open (0), Forward (-2)', () => {
+    const ranger = makeRanger(); // CON 1 + Armor 1 = base AC 12
+    ranger.zone = 'RANGED';
+    const rangedAc = getEffectiveAC(ranger);
+    assert.equal(rangedAc, 12);
+
+    ranger.zone = 'DEFENSIVE';
+    assert.equal(getEffectiveAC(ranger), 14);
+
+    ranger.zone = 'OPEN';
+    assert.equal(getEffectiveAC(ranger), 12);
+
+    ranger.zone = 'FORWARD';
+    assert.equal(getEffectiveAC(ranger), 10);
+  });
+
+  it('applies exact Damage modifiers: Defensive (-2, min 1), Open (0), Forward (+2)', () => {
+    const warrior = makeWarrior();
+    const enemyBase: Enemy = {
+      id: 'e1',
+      name: 'Orc',
+      zone: 'ENEMY_FRONTLINE',
+      hearts: 3,
+      maxHp: 30,
+      hp: 30,
+      attackBonus: 2,
+      attackKind: 'MELEE',
+      effortDie: 6,
+      damageBonus: 0,
+      intent: 'Slash',
+    };
+
+    // d20 = 15 (0.7 * 20 + 1 = 15), Effort d6 = 4 (0.5 * 6 + 1 = 4). Broadblade has +1 bonusDamage.
+    // In DEFENSIVE: 4 + 1 - 2 = 3 dmg
+    warrior.zone = 'DEFENSIVE';
+    let enemy = { ...enemyBase };
+    let res = resolveHeroAbility({
+      hero: warrior,
+      abilityId: 'broadblade',
+      targetId: enemy.id,
+      heroes: [warrior],
+      enemies: [enemy],
+      roomTarget: 12,
+      round: 1,
+      rng: seqRng([0.7, 0.5]),
+    });
+    assert.equal(res.ok, true);
+    if (res.ok) assert.equal(res.events[0].finalValue, 3);
+
+    // In OPEN: 4 + 1 + 0 = 5 dmg
+    warrior.actionRemaining = 1;
+    warrior.zone = 'OPEN';
+    enemy = { ...enemyBase };
+    res = resolveHeroAbility({
+      hero: warrior,
+      abilityId: 'broadblade',
+      targetId: enemy.id,
+      heroes: [warrior],
+      enemies: [enemy],
+      roomTarget: 12,
+      round: 1,
+      rng: seqRng([0.7, 0.5]),
+    });
+    assert.equal(res.ok, true);
+    if (res.ok) assert.equal(res.events[0].finalValue, 5);
+
+    // In FORWARD: 4 + 1 + 2 = 7 dmg
+    warrior.actionRemaining = 1;
+    warrior.zone = 'FORWARD';
+    enemy = { ...enemyBase };
+    res = resolveHeroAbility({
+      hero: warrior,
+      abilityId: 'broadblade',
+      targetId: enemy.id,
+      heroes: [warrior],
+      enemies: [enemy],
+      roomTarget: 12,
+      round: 1,
+      rng: seqRng([0.7, 0.5]),
+    });
+    assert.equal(res.ok, true);
+    if (res.ok) assert.equal(res.events[0].finalValue, 7);
+  });
+
+  it('protects Ranged heroes from enemy MELEE while any conscious hero is in Defensive', () => {
+    const warrior = makeWarrior();
+    warrior.zone = 'DEFENSIVE';
+    const mage = makeMage();
+    mage.zone = 'RANGED';
+
+    assert.equal(isRangedProtected([warrior, mage]), true);
+    const meleeTargets = getValidHeroTargetsForEnemy('MELEE', [warrior, mage]);
+    assert.deepEqual(
+      meleeTargets.map((h) => h.id),
+      [warrior.id]
+    );
+
+    // Enemy ballistic/spell CAN still hit Ranged
+    const ballisticTargets = getValidHeroTargetsForEnemy('BALLISTIC', [warrior, mage]);
+    assert.equal(ballisticTargets.length, 2);
+
+    // If warrior in Defensive drops to 0 HP (Dying), Ranged becomes exposed to MELEE!
+    warrior.hp = 0;
+    assert.equal(isRangedProtected([warrior, mage]), false);
+    const exposedMeleeTargets = getValidHeroTargetsForEnemy('MELEE', [warrior, mage]);
+    assert.deepEqual(
+      exposedMeleeTargets.map((h) => h.id),
+      [mage.id]
+    );
+  });
+
+  it('enforces movement rules: 1 zone free move, 2 zones Sprint (Move + Action), 3 zones rejected', () => {
+    const warrior = makeWarrior();
+    warrior.zone = 'RANGED';
+
+    // 3 zones at once -> rejected
+    assert.equal(moveHeroToZone(warrior, 'FORWARD', 1).ok, false);
+
+    // 2 zones Sprint -> uses Move + Action
+    const sprint = moveHeroToZone(warrior, 'OPEN', 1);
+    assert.equal(sprint.ok, true);
+    assert.equal(warrior.zone, 'OPEN');
+    assert.equal(warrior.moveRemaining, 0);
+    assert.equal(warrior.actionRemaining, 0);
+
+    // Reset turn and test 1-zone move
+    warrior.moveRemaining = 1;
+    warrior.actionRemaining = 1;
+    const step = moveHeroToZone(warrior, 'FORWARD', 2);
+    assert.equal(step.ok, true);
+    assert.equal(warrior.zone, 'FORWARD');
+    assert.equal(warrior.moveRemaining, 0);
+    assert.equal(warrior.actionRemaining, 1);
+  });
+
+  it('gates Enemy Backline from MELEE while Enemy Frontline stands', () => {
+    const warrior = makeWarrior();
+    warrior.zone = 'FORWARD';
+    const melee = warrior.abilities.find((a) => a.kind === 'MELEE')!;
+    const frontline: Enemy = {
+      id: 'ef',
+      name: 'Brute',
+      zone: 'ENEMY_FRONTLINE',
+      hearts: 1,
+      maxHp: 10,
+      hp: 10,
+      attackBonus: 2,
+      attackKind: 'MELEE',
+      effortDie: 6,
+      damageBonus: 0,
+      intent: 'Hit',
+    };
+    const backline: Enemy = {
+      id: 'eb',
+      name: 'Archer',
+      zone: 'ENEMY_BACKLINE',
+      hearts: 1,
+      maxHp: 8,
+      hp: 8,
+      attackBonus: 2,
+      attackKind: 'BALLISTIC',
+      effortDie: 4,
+      damageBonus: 0,
+      intent: 'Shoot',
+    };
+
+    assert.deepEqual(
+      getValidEnemyTargetsForHero(warrior, melee, [frontline, backline]).map((e) => e.id),
+      ['ef']
+    );
+
+    frontline.hp = 0;
+    assert.deepEqual(
+      getValidEnemyTargetsForHero(warrior, melee, [frontline, backline]).map((e) => e.id),
+      ['eb']
+    );
+  });
+
+  it('handles Nat 20 Ultimate (d12 + Hero Coin), Hero Coin spend, and Dying Nat 20 self-revive', () => {
+    const ranger = makeRanger();
+    ranger.zone = 'RANGED';
+    ranger.heroCoins = 1;
+    const enemy: Enemy = {
+      id: 'e1',
+      name: 'Boss',
+      zone: 'ENEMY_BACKLINE',
+      hearts: 3,
+      maxHp: 30,
+      hp: 30,
+      attackBonus: 3,
+      attackKind: 'RANGED_SPELL',
+      effortDie: 6,
+      damageBonus: 0,
+      intent: 'Bolt',
+    };
+
+    // Nat 20 (0.95 * 20 + 1 = 20), Effort d12 = 12 (0.95 * 12 + 1 = 12)
+    const critRes = resolveHeroAbility({
+      hero: ranger,
+      abilityId: 'yew_longbow',
+      targetId: enemy.id,
+      heroes: [ranger],
+      enemies: [enemy],
+      roomTarget: 18,
+      round: 1,
+      rng: seqRng([0.95, 0.95]),
+    });
+    assert.equal(critRes.ok, true);
+    assert.equal(ranger.heroCoins, 2); // +1 from Nat 20
+    assert.equal(enemy.hp, 16); // 30 - (12 + 1 bonusDamage + 1 Ranged Vantage)
+
+    // Spend Hero Coin for +1d12 Ultimate
+    const coinRes = spendHeroCoin({
+      hero: ranger,
+      mode: 'ULTIMATE',
+      enemies: [enemy],
+      heroes: [ranger],
+      roomTarget: 18,
+      round: 1,
+      rng: seqRng([0.5]), // floor(0.5*12)+1 = 7
+    });
+    assert.equal(coinRes.ok, true);
+    assert.equal(enemy.hp, 9);
+    assert.equal(ranger.heroCoins, 1);
+
+    // Dying Nat 20 self-revive
+    ranger.hp = 0;
+    ranger.dyingTimer = 2;
+    const reviveEvt = tickDyingHero(ranger, 2, seqRng([0.95]));
+    assert.equal(ranger.hp, 1);
+    assert.equal(ranger.dyingTimer, null);
+    assert.equal(reviveEvt.isCrit, true);
+
+    // Enemy attack respects Defensive AC
+    const warrior = makeWarrior(); // CON 2+1=3, Armor 2, Bulwark +1, Defensive +2 -> AC 18
+    warrior.zone = 'DEFENSIVE';
+    const atk = resolveEnemyAttack({
+      enemy,
+      targetHero: warrior,
+      heroes: [warrior],
+      round: 2,
+      rng: seqRng([0.5]), // d20 = 11 + 3 = 14 < AC 18 -> Miss
+    });
+    assert.equal(atk.ok, true);
+    if (atk.ok) assert.equal(atk.event.isHit, false);
+  });
+
+  it('handles Dungeon Floorplan Fog of War, Sun-Seal lock, Oath-Stone boss weakening, and d20 room checks', () => {
+    const dungeon = buildDungeonFloorplan();
+    const visible = getVisibleRoomIds(dungeon);
+    assert.deepEqual([...visible].sort(), ['armory', 'gate', 'shrine']);
+
+    // Cannot jump directly to sanctum or unadjacent room
+    assert.equal(canMoveToDungeonRoom(dungeon, 'crypt').ok, false);
+    assert.equal(canMoveToDungeonRoom(dungeon, 'sanctum').ok, false);
+
+    // Move to shrine and pass WIS check
+    assert.equal(canMoveToDungeonRoom(dungeon, 'shrine').ok, true);
+    dungeon.currentRoomId = 'shrine';
+    dungeon.rooms.shrine.visited = true;
+    const cleric = makeCleric();
+    const res = resolveRoomChoice({
+      dungeon,
+      heroes: [cleric],
+      choiceId: 'shrine_brazier',
+      actorHeroId: cleric.id,
+      rng: seqRng([0.8]), // d20 = 17 + WIS 3 >= TN 12
+    });
+    assert.equal(res.ok, true);
+    assert.equal(dungeon.sunBlessing, true);
+
+    // Move to antechamber, try sanctum while locked -> blocked
+    dungeon.currentRoomId = 'antechamber';
+    dungeon.rooms.antechamber.visited = true;
+    assert.equal(canMoveToDungeonRoom(dungeon, 'sanctum').ok, false);
+
+    // Decipher Oath-Stone -> weakens Boss (-6 HP)
+    const mage = makeMage();
+    const oathRes = resolveRoomChoice({
+      dungeon,
+      heroes: [mage],
+      choiceId: 'ante_oathstone',
+      actorHeroId: mage.id,
+      rng: seqRng([0.8]), // d20 = 17 + INT 4 >= TN 14
+    });
+    assert.equal(oathRes.ok, true);
+    assert.equal(dungeon.bossWeakened, true);
+
+    // Unlock sanctum with Sun-Key
+    dungeon.hasSunKey = true;
+    const unlockRes = resolveRoomChoice({
+      dungeon,
+      heroes: [mage],
+      choiceId: 'ante_unlock_key',
+      actorHeroId: mage.id,
+    });
+    assert.equal(unlockRes.ok, true);
+    assert.equal(canMoveToDungeonRoom(dungeon, 'sanctum').ok, true);
+
+    const bossEnc = buildEncounterForDungeonRoom('sanctum', 2, dungeon);
+    assert.equal(bossEnc.enemies[0].maxHp, 17); // (24 - 6 weakened) * 0.95 (2-hero scaling)
+  });
+
+  it('handles Level 1-20 progression, dual Level+PartySize scaling, Overland Hex Map, and Shop Spells/Prayers', () => {
+    const mage = makeMage();
+    assert.equal(mage.level, 1);
+    assert.equal(mage.maxHp, 10);
+
+    // Level up mage to Level 5
+    awardHeroXp(mage, 100 + 200 + 300 + 400);
+    assert.equal(mage.level, 5);
+    assert.equal(mage.maxHp, 18); // 10 + 4*2
+    assert.equal(mage.effortBonusLevel, 1); // Level 5 milestone
+
+    // Buy Chain Lightning spell from Hedge Wizard
+    const buyRes = buyShopItemForHero(mage, 'spell_chain_lightning', 100);
+    assert.equal(buyRes.ok, true);
+    assert.equal(mage.abilities.some((a) => a.id === 'chain_lightning'), true);
+
+    // Dual scaling: Solo Lv1 vs 4-Hero Lv12
+    const sampleEnemies: Enemy[] = [
+      { id: '1', name: 'A', zone: 'ENEMY_FRONTLINE', hearts: 1, maxHp: 10, hp: 10, attackBonus: 2, attackKind: 'MELEE', effortDie: 6, damageBonus: 0, intent: 'Hit' },
+      { id: '2', name: 'B', zone: 'ENEMY_FRONTLINE', hearts: 1, maxHp: 10, hp: 10, attackBonus: 2, attackKind: 'MELEE', effortDie: 6, damageBonus: 0, intent: 'Hit' },
+      { id: '3', name: 'C', zone: 'ENEMY_BACKLINE', hearts: 1, maxHp: 10, hp: 10, attackBonus: 2, attackKind: 'BALLISTIC', effortDie: 4, damageBonus: 0, intent: 'Shoot' },
+    ];
+    const soloLv1 = scaleEncounterForParty(sampleEnemies, 11, 1, 1);
+    assert.equal(soloLv1.enemies.length, 2); // Trimmed for solo
+    assert.equal(soloLv1.targetNumber, 11);
+
+    const party4Lv12 = scaleEncounterForParty(sampleEnemies, 11, 12, 4);
+    assert.equal(party4Lv12.enemies.length, 3);
+    assert.ok(party4Lv12.enemies[0].maxHp > soloLv1.enemies[0].maxHp * 3);
+    assert.ok(party4Lv12.targetNumber > soloLv1.targetNumber);
+
+    // Overland Realm: 384 hexes (24x16), 11 settlements (1 Hub + 10 regional) & 4 dungeons
+    const overland = buildOverlandState();
+    assert.equal(Object.keys(overland.hexes).length, 384);
+    assert.equal(Object.keys(overland.settlements).length, 11);
+    assert.equal(Object.keys(overland.dungeons).length, 4);
+    assert.equal(canMoveToHex(overland, '0,0').ok, false); // Sea / non-adjacent blocked
+
+    // Move from Alderhold (9,10) to adjacent hex (10,10) & roll d12 = 12 -> Ambush!
+    const mv = movePartyToHex({
+      overland,
+      targetHexId: '10,10',
+      heroes: [mage],
+      rng: seqRng([0.95]), // d12 = 12
+    });
+    assert.equal(mv.ok, true);
+    if (mv.ok) {
+      assert.ok(mv.ambush !== null);
+    }
+  });
+
+  it('handles Blue Feather Inn ghosts, 2d6 Tavern Dice (including Liblo tie-reroll), and Quest auto-tracking', () => {
+    assert.ok(BLUE_FEATHER_GHOSTS.some((g) => g.name === 'Stefan Strongblade'));
+    assert.ok(BLUE_FEATHER_GHOSTS.some((g) => g.name === 'Banjo Bobbynocker'));
+    assert.ok(BLUE_FEATHER_GHOSTS.some((g) => g.name === 'Mellion'));
+    assert.ok(BLUE_FEATHER_GHOSTS.some((g) => g.name === 'Liblo'));
+    assert.ok(BLUE_FEATHER_GHOSTS.some((g) => g.name === 'Stink Tabooga'));
+    assert.ok(BLUE_FEATHER_GHOSTS.some((g) => g.name === 'Kagool'));
+
+    const warrior = makeWarrior();
+    // Player rolls 6+6=12 (0.95), Stefan rolls 1+1=2 (0.0) -> Player wins +10g & +1 Hero Coin
+    const winDice = playGhostDiceGame({
+      ghostId: 'stefan',
+      hero: warrior,
+      wager: 10,
+      partyGold: 50,
+      rng: seqRng([0.95, 0.95, 0.0, 0.0]),
+    });
+    assert.equal(winDice.ok, true);
+    if (winDice.ok) {
+      assert.equal(winDice.won, true);
+      assert.equal(winDice.newGold, 60);
+      assert.equal(warrior.heroCoins, 2);
+    }
+
+    // Liblo tie-reroll: Player rolls 3+3=6 (0.4), Liblo rolls 3+3=6 (0.4), Liblo rerolls 6+6=12 (0.95) -> Player loses!
+    const libloDice = playGhostDiceGame({
+      ghostId: 'liblo',
+      hero: warrior,
+      wager: 10,
+      partyGold: 50,
+      rng: seqRng([0.4, 0.4, 0.4, 0.4, 0.95, 0.95]),
+    });
+    assert.equal(libloDice.ok, true);
+    if (libloDice.ok) {
+      assert.equal(libloDice.won, false);
+      assert.equal(libloDice.newGold, 40);
+      assert.ok(libloDice.event.summary.includes('Liblo rerolled'));
+    }
+
+    // Quest auto-tracking: activate Stefan's quest & clear Watchtower Ashenfell
+    const overland = buildOverlandState();
+    const stefanQ = overland.quests.find((q) => q.id === 'q_stefan')!;
+    stefanQ.status = 'ACTIVE';
+    advanceQuestsOnDungeonClear(overland, 'ashenfell');
+    assert.equal(stefanQ.status, 'READY');
+    const reward = turnInGhostQuest(stefanQ, warrior);
+    assert.equal(stefanQ.status, 'COMPLETED');
+    assert.equal(reward.gold, 80);
+
+    // Forest visit tracking for Mellion
+    const mellionQ = overland.quests.find((q) => q.id === 'q_mellion')!;
+    mellionQ.status = 'ACTIVE';
+    advanceQuestsOnHexMove(overland, { id: '2,2', col: 2, row: 2, terrain: 'FOREST', passable: true, visited: true });
+    assert.equal(mellionQ.progress, 1);
+    advanceQuestsOnHexMove(overland, { id: '2,1', col: 2, row: 1, terrain: 'FOREST', passable: true, visited: true });
+    assert.equal(mellionQ.status, 'READY');
+
+    // Zone-Class Synergies (Stefan's Buckler went to Backpack since 1 ARMOR slot was full!)
+    warrior.zone = 'DEFENSIVE';
+    assert.equal(getActiveZoneSynergy(warrior), 'Bulwark (+1 AC)');
+    assert.equal(getEffectiveAC(warrior), 19);
+    autoOptimizeLoadout(warrior);
+    assert.equal(getEffectiveAC(warrior), 20); // Swaps +1 AC starting buckler for +2 AC Spectral Buckler!
+    const ranger = makeRanger();
+    ranger.zone = 'RANGED';
+    assert.equal(getActiveZoneSynergy(ranger), 'Vantage (+1 Effort)');
+  });
+
+  it('handles Character Sheet Loadout slots, Backpack overflow, Equip/Swap, Trading, Auto-Optimize, and Shop Selling', () => {
+    const warrior = makeWarrior(); // starts with 1 ARMOR (bulwark_buckler)
+    assert.equal(warrior.loot.length, 1);
+
+    // Add 1st weapon -> Equipped
+    const p1 = applyLootToHero(warrior, {
+      id: 'w1',
+      name: 'Rusty Axe',
+      slot: 'WEAPON',
+      description: '+1 Melee',
+      meleeAttackBonus: 1,
+    });
+    assert.equal(p1, 'EQUIPPED');
+
+    // Add 2nd weapon -> overflows to Backpack (1 WEAPON limit)
+    const p2 = applyLootToHero(warrior, {
+      id: 'w2',
+      name: 'Titan Blade',
+      slot: 'WEAPON',
+      description: '+3 Melee & +3 Effort',
+      meleeAttackBonus: 3,
+      effortBonus: 3,
+    });
+    assert.equal(p2, 'BACKPACK');
+    assert.equal(warrior.backpack.length, 1);
+
+    // Auto-Optimize swaps Rusty Axe out and equips Titan Blade
+    autoOptimizeLoadout(warrior);
+    assert.equal(warrior.loot.some((i) => i.id === 'w2'), true);
+    assert.equal(warrior.backpack.some((i) => i.id === 'w1'), true);
+
+    // Unequip & Equip swap with maxHpBonus check
+    applyLootToHero(warrior, {
+      id: 't_hp',
+      name: 'Heart Charm',
+      slot: 'TRINKET',
+      description: '+5 Max HP',
+      maxHpBonus: 5,
+    });
+    assert.equal(warrior.maxHp, 15);
+    const hpIdx = warrior.loot.findIndex((i) => i.id === 't_hp');
+    assert.equal(unequipToBackpack(warrior, hpIdx).ok, true);
+    assert.equal(warrior.maxHp, 10);
+    assert.equal(equipFromBackpack(warrior, warrior.backpack.length - 1).ok, true);
+    assert.equal(warrior.maxHp, 15);
+
+    // Trading in combat: requires same/adjacent zone + 1 Action
+    const mage = makeMage();
+    warrior.zone = 'FORWARD';
+    mage.zone = 'RANGED'; // distance 3 -> rejected in combat!
+    assert.equal(
+      giveItemToAlly({
+        fromHero: warrior,
+        toHero: mage,
+        source: 'BACKPACK',
+        index: 0,
+        inCombat: true,
+      }).ok,
+      false
+    );
+
+    // Out of combat -> succeeds freely!
+    const tradeOk = giveItemToAlly({
+      fromHero: warrior,
+      toHero: mage,
+      source: 'BACKPACK',
+      index: 0,
+      inCombat: false,
+    });
+    assert.equal(tradeOk.ok, true);
+    assert.equal(mage.loot.some((i) => i.id === 'w1'), true);
+
+    // Sell from backpack
+    applyLootToHero(warrior, {
+      id: 'shop_steel_blade',
+      name: 'Tempered Steel Blade',
+      slot: 'WEAPON',
+      description: '+2 Melee',
+    });
+    const sellRes = sellBackpackItem(warrior, 0, 50);
+    assert.equal(sellRes.ok, true);
+    if (sellRes.ok) assert.equal(sellRes.newGold, 70); // 50 + 20 (50% of 40g)
+
+    // Realm Codex initialization & deduplicated unlocking
+    const overland = buildOverlandState();
+    assert.equal(overland.unlockedCodexIds.includes('history_sundering'), true);
+    assert.equal(REALM_CODEX.length, 15);
+    const firstUnlock = unlockCodex(overland, 'warden_valkor');
+    assert.ok(firstUnlock !== null);
+    const dupUnlock = unlockCodex(overland, 'warden_valkor');
+    assert.equal(dupUnlock, null);
+
+    // Last Stand (+2 AC / +2 DMG when lone standing hero with dying allies)
+    const dyingMage = makeMage();
+    dyingMage.hp = 0;
+    warrior.zone = 'OPEN';
+    assert.equal(isLastStandActive(warrior, [warrior, dyingMage]), true);
+    assert.equal(getEffectiveAC(warrior, [warrior, dyingMage]), getEffectiveAC(warrior) + 2);
+
+    // Overland Realm Clock & Dynamic Weather
+    assert.equal(overland.timeOfDay, 'DAWN');
+    movePartyToHex({ overland, targetHexId: '10,10', heroes: [warrior], rng: seqRng([0.1]) });
+    assert.equal(overland.timeOfDay, 'DAY');
+
+    // Tactical Flee: blocked in Boss fights; EASY -3 TN from Ranged
+    const bossEnemy: Enemy = {
+      id: 'b1',
+      name: 'Boss',
+      zone: 'ENEMY_FRONTLINE',
+      hearts: 3,
+      maxHp: 30,
+      hp: 30,
+      attackBonus: 4,
+      attackKind: 'MELEE',
+      effortDie: 10,
+      damageBonus: 2,
+      isBoss: true,
+      intent: 'Cleave',
+    };
+    const nonBoss: Enemy = { ...bossEnemy, id: 'm1', name: 'Bandit Cutthroat', isBoss: false };
+    assert.equal(
+      attemptFleeCombat({ hero: warrior, enemies: [bossEnemy], roomTarget: 12, round: 1 }).ok,
+      false
+    );
+    const rangerFlee = makeRanger();
+    rangerFlee.zone = 'RANGED';
+    // d20 = 6 (0.25*20+1) + DEX 4 = 10 >= (12 - 3 = 9) -> Fled!
+    const fleeRes = attemptFleeCombat({
+      hero: rangerFlee,
+      enemies: [nonBoss],
+      roomTarget: 12,
+      round: 1,
+      rng: seqRng([0.25]),
+    });
+    assert.equal(fleeRes.ok, true);
+    if (fleeRes.ok) assert.equal(fleeRes.fled, true);
+
+    // Regional Tavern Bounties auto-tracking
+    assert.equal(overland.bounties.length, 10);
+    const pineBounty = overland.bounties.find((b) => b.id === 'b_briarwood')!;
+    pineBounty.status = 'ACTIVE';
+    advanceBountiesOnKills(overland, [nonBoss, nonBoss, nonBoss]);
+    assert.equal(pineBounty.status, 'READY');
+    const frostBounty = overland.bounties.find((b) => b.id === 'b_highcrag')!;
+    frostBounty.status = 'ACTIVE';
+    advanceBountiesOnDungeonClear(overland, 'frostpeak');
+    assert.equal(frostBounty.status, 'READY');
+  });
+
+  it('handles 5-tier Exploding Loot Tables, Signature Abilities, Crit 19+, Lifesteal, and Gear-Aware Elite Scaling', () => {
+    // Rolling 20 on Exploding Rarity Table explodes!
+    const explodedRoll = rollExplodingRarity(1, false, seqRng([0.95])); // d20 = 20
+    assert.equal(explodedRoll.exploded, true);
+    assert.equal(explodedRoll.rarity, 'GOLD'); // score 20 >= 18 (PURPLE) + exploded -> GOLD!
+
+    const procBlue = generateProceduralLoot('BLUE', false, seqRng([0.2]));
+    assert.equal(procBlue.rarity, 'BLUE');
+    assert.ok(procBlue.description.length > 0);
+
+    const chest = rollLootDraftChoices(10, true, 3);
+    assert.equal(chest.length, 3);
+
+    // Equip Sun-Crown Shardblade (GOLD) -> grants Dawnbreaker Nova + Crit 19+ + Lifesteal 2
+    const warrior = makeWarrior();
+    warrior.hp = 6;
+    const shardblade = CURATED_SIGNATURE_LOOT.find((c) => c.id === 'sig_suncrown_blade')!;
+    applyLootToHero(warrior, { ...shardblade });
+    assert.equal(getHeroAllAbilities(warrior).some((a) => a.id === 'sig_dawnbreaker_nova'), true);
+
+    const enemy: Enemy = {
+      id: 'e1',
+      name: 'Ash Guard',
+      zone: 'ENEMY_FRONTLINE',
+      hearts: 2,
+      maxHp: 30,
+      hp: 30,
+      attackBonus: 3,
+      attackKind: 'MELEE',
+      effortDie: 6,
+      damageBonus: 1,
+      affix: 'ARMORED',
+      intent: 'Slash',
+    };
+
+    // d20 = 19 (0.9*20+1 = 19) triggers Crit 19+! Effort d12 = 7 (0.5*12+1 = 7), Lifesteal heals +2 HP!
+    const sigRes = resolveHeroAbility({
+      hero: warrior,
+      abilityId: 'sig_dawnbreaker_nova',
+      targetId: enemy.id,
+      heroes: [warrior],
+      enemies: [enemy],
+      roomTarget: 15,
+      round: 1,
+      rng: seqRng([0.9, 0.5]),
+    });
+    assert.equal(sigRes.ok, true);
+    if (sigRes.ok) assert.equal(sigRes.events[0].isCrit, true);
+    assert.equal(warrior.hp, 8); // healed +2 from Lifesteal 2!
+    assert.ok(enemy.hp < 30);
+
+    // Gear-Aware Scaling: Gold party gets higher TN & Elite Affixes
+    const gScore = getAverageGearScore([warrior]);
+    assert.ok(gScore >= 2);
+    const scaled = scaleEncounterForParty([enemy], 11, 6, 2, gScore);
+    assert.ok(scaled.targetNumber >= 12);
+    assert.ok(scaled.enemies[0].affix !== undefined);
+  });
+
+  it('keeps The Crooked Raven hidden until stepped on and applies/cleanses Wild Ailments', () => {
+    const overland = buildOverlandState();
+    assert.equal(overland.crookedRavenDiscovered, false);
+    assert.equal(overland.crookedRavenHexId, '8,7');
+    assert.equal(overland.settlements['alderhold'].localStory.includes('Gilded Tankard'), true);
+
+    const warrior = createHeroFromDraft(
+      {
+        name: 'Aldric',
+        classId: 'WARRIOR',
+        isAiCompanion: false,
+        bonusStat1: 'STR',
+        bonusStat2: 'CON',
+        startingLootId: 'starter_kite_shield',
+      },
+      'p1'
+    );
+
+    // Step from Alderhold (9,10) -> (9,9) -> (8,9) -> (8,8) -> (8,7)
+    const m1 = movePartyToHex({ overland, targetHexId: '9,9', heroes: [warrior], rng: () => 0.1 });
+    assert.equal(m1.ok, true);
+    const m2 = movePartyToHex({ overland, targetHexId: '8,9', heroes: [warrior], rng: () => 0.1 });
+    assert.equal(m2.ok, true);
+    const m3 = movePartyToHex({ overland, targetHexId: '8,8', heroes: [warrior], rng: () => 0.1 });
+    assert.equal(m3.ok, true);
+    assert.equal(overland.crookedRavenDiscovered, false);
+
+    const m4 = movePartyToHex({ overland, targetHexId: '8,7', heroes: [warrior], rng: () => 0.1 });
+    assert.equal(m4.ok, true);
+    assert.equal(overland.crookedRavenDiscovered, true);
+    assert.equal(overland.inCrookedRaven, true);
+
+    // Wild Ailments: MIRE_ROT -1 AC, ASH_BLIGHT -1 Attack, FROST_CHILL -1 Effort
+    const baseAc = getEffectiveAC(warrior);
+    assert.equal(inflictHeroAilment(warrior, 'MIRE_ROT'), true);
+    assert.equal(getEffectiveAC(warrior), baseAc - 1);
+    assert.equal(inflictHeroAilment(warrior, 'ASH_BLIGHT'), true);
+    assert.equal(inflictHeroAilment(warrior, 'FROST_CHILL'), true);
+
+    const cleansed = cleanseHeroAilments([warrior]);
+    assert.equal(cleansed, 3);
+    assert.equal(getEffectiveAC(warrior), baseAc);
+    assert.equal(warrior.ailments.length, 0);
+  });
+
+  it('persists portraitId on hero creation and includes Humanity Stands Alone in Realm Codex', () => {
+    const hero = createHeroFromDraft(
+      {
+        name: 'Amina',
+        classId: 'WARRIOR',
+        portraitId: 'warrior-1',
+        isAiCompanion: false,
+        bonusStat1: 'STR',
+        bonusStat2: 'CON',
+        startingLootId: 'bulwark_buckler',
+      },
+      'p1'
+    );
+    assert.equal(hero.portraitId, 'warrior-1');
+    assert.equal(hero.name, 'Amina');
+
+    const codex = REALM_CODEX.find((c) => c.id === 'history_humanity_alone');
+    assert.ok(codex);
+    assert.ok(codex.text.includes('elves') && codex.text.includes('dwarves') && codex.text.includes('halflings'));
+  });
+
+  it('places 8 permanent Landmarks and runs the d100 travel table (Story Beat, Travelling Merchant, Ambush)', () => {
+    const overland = buildOverlandState();
+    assert.equal(Object.keys(overland.landmarks).length, 8);
+    assert.equal(overland.hexes['6,6'].landmarkId, 'weeping_colossus');
+
+    const hero = createHeroFromDraft(
+      {
+        name: 'Toren',
+        classId: 'WARRIOR',
+        isAiCompanion: false,
+        bonusStat1: 'STR',
+        bonusStat2: 'CON',
+        startingLootId: 'bulwark_buckler',
+      },
+      'p1'
+    );
+
+    // d100 = 30 -> Story Beat
+    const storyRes = rollOverlandD100({
+      terrain: 'FOREST',
+      partyLevel: 2,
+      heroes: [hero],
+      turnCount: 1,
+      rng: () => 0.29,
+    });
+    assert.equal(storyRes.pendingEvent?.kind, 'STORY');
+    overland.pendingEvent = storyRes.pendingEvent;
+    const choiceId = storyRes.pendingEvent!.choices![0].id;
+    const resolved = resolveOverlandChoice({
+      overland,
+      choiceId,
+      heroes: [hero],
+      partyGold: 50,
+      partyLevel: 2,
+      rng: () => 0.5,
+    });
+    assert.equal(resolved.ok, true);
+
+    // d100 = 50 -> Travelling Merchant (includes Torn Treasure Map)
+    const merchRes = rollOverlandD100({
+      terrain: 'ROAD',
+      partyLevel: 3,
+      heroes: [hero],
+      turnCount: 2,
+      rng: () => 0.49,
+    });
+    assert.equal(merchRes.pendingEvent?.kind, 'MERCHANT');
+    assert.equal(merchRes.pendingEvent?.merchantOffers?.length, 4);
+
+    // d100 = 95 -> Ambush
+    const ambRes = rollOverlandD100({
+      terrain: 'SWAMP',
+      partyLevel: 3,
+      heroes: [hero],
+      turnCount: 3,
+      rng: () => 0.94,
+    });
+    assert.equal(ambRes.isAmbush, true);
+  });
+
+  it('supports Wilds Exploration Overhaul: Scout Ahead, Make Camp, Treasure Maps & Roaming Bosses', () => {
+    const overland = buildOverlandState();
+    assert.equal(Object.keys(overland.roamingBosses ?? {}).length, 3);
+
+    const hero = makeRanger();
+    hero.hp = 4;
+
+    // Scout Ahead secures camp and prevents duplicate scouting on same hex
+    const scoutRes = scoutWildHex({
+      overland,
+      heroes: [hero],
+      revealFn: (id, r) => revealAroundHex(overland, id, r),
+      rng: () => 0.85,
+    });
+    assert.equal(scoutRes.ok, true);
+    if (scoutRes.ok) {
+      assert.equal(scoutRes.success, true);
+      assert.equal(scoutRes.xpGain, 15);
+    }
+    assert.equal(overland.scoutedHexId, overland.currentHexId);
+    const scoutAgain = scoutWildHex({
+      overland,
+      heroes: [hero],
+      revealFn: (id, r) => revealAroundHex(overland, id, r),
+    });
+    assert.equal(scoutAgain.ok, false);
+
+    // Make Camp while secured is safe even with low rng, heals +5 HP, sets DAWN
+    const safeCamp = makeWildCamp({ overland, heroes: [hero], rng: () => 0.05 });
+    assert.equal(safeCamp.ambushed, false);
+    assert.equal(hero.hp, 9);
+    assert.equal(overland.timeOfDay, 'DAWN');
+
+    // Make Camp while unscouted with low rng triggers Night-Watch Ambush
+    const ambushCamp = makeWildCamp({ overland, heroes: [hero], rng: () => 0.1 });
+    assert.equal(ambushCamp.ambushed, true);
+
+    // Treasure Map marks a visible X hex and digging removes it + awards relic
+    const tHex = grantTreasureMap(overland, () => 0.3);
+    assert.ok(tHex);
+    assert.equal(overland.treasureHexIds?.includes(tHex!), true);
+    assert.equal(overland.hexes[tHex!].visited, true);
+    const digRes = digBuriedTreasure({
+      overland,
+      hexId: tHex!,
+      heroes: [hero],
+      partyLevel: 3,
+      rng: () => 0.5,
+    });
+    assert.equal(overland.treasureHexIds?.includes(tHex!), false);
+    assert.ok(digRes.goldGain > 0 && digRes.xpGain > 0);
+  });
+
+  it('supports 2-4 player co-op economy: personal gold splits, service bills, gold gifting & 2-way trades', () => {
+    const h1 = makeWarrior();
+    const h2 = makeMage();
+    h1.gold = 20;
+    h2.gold = 20;
+
+    // Even split with remainder
+    splitGoldAcrossParty([h1, h2], 15);
+    assert.equal(h1.gold, 28);
+    assert.equal(h2.gold, 27);
+    assert.equal(syncPartyGoldTotal([h1, h2]), 55);
+
+    // Split party service bill (15g)
+    const bill = chargePartyServiceGold([h1, h2], h1, 15);
+    assert.equal(bill.ok, true);
+    assert.equal(syncPartyGoldTotal([h1, h2]), 40);
+
+    // Gift gold between allies
+    const gift = transferGoldBetweenHeroes(h1, h2, 10);
+    assert.equal(gift.ok, true);
+    assert.equal(h1.gold, 10);
+    assert.equal(h2.gold, 30);
+    assert.equal(transferGoldBetweenHeroes(h1, h2, 999).ok, false);
+
+    // Atomic 2-way trade (items + gold)
+    h1.backpack = [
+      { id: 'item_a', name: 'Iron Dagger', slot: 'WEAPON', description: '+1 Atk' },
+      { id: 'item_b', name: 'Oak Shield', slot: 'ARMOR', description: '+1 AC' },
+    ];
+    h2.backpack = [{ id: 'item_c', name: 'Arcane Ring', slot: 'TRINKET', description: '+1 INT' }];
+    const trade = executeTwoWayTrade(
+      h1,
+      h2,
+      { heroId: h1.id, playerId: 'p1', gold: 5, backpackIndices: [0, 1], accepted: true },
+      { heroId: h2.id, playerId: 'p2', gold: 15, backpackIndices: [0], accepted: true }
+    );
+    assert.equal(trade.ok, true);
+    assert.equal(h1.gold, 20); // 10 - 5 + 15
+    assert.equal(h2.gold, 20); // 30 - 15 + 5
+    assert.deepEqual(
+      h1.backpack.map((i) => i.id),
+      ['item_c']
+    );
+    assert.equal(h2.backpack.length, 2);
+  });
+});

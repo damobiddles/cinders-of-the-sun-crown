@@ -1,0 +1,428 @@
+import React from 'react';
+import {
+  PLAYER_ZONE_ORDER,
+  ZONE_META,
+  canMoveHeroToZone,
+  getActiveZoneSynergy,
+  getEffectiveAC,
+  getValidEnemyTargetsForHero,
+  isLastStandActive,
+  isRangedProtected,
+  type Ability,
+  type Enemy,
+  type EnemyZone,
+  type Hero,
+  type PlayerZone,
+} from '@four-zones/shared';
+import { Heart, Shield, Skull, Swords, Crosshair, AlertTriangle } from 'lucide-react';
+import { UnitEmblem } from './UnitEmblem.tsx';
+import { getEnemyPortrait, getHeroPortrait, getRoomBackdrop } from '../assets/artMap.ts';
+
+export interface FloatingPopup {
+  id: string;
+  text: string;
+  color: string;
+}
+
+export interface ProjectileVfx {
+  id: string;
+  fromId?: string;
+  toId?: string;
+  color: string;
+  durationMs?: number;
+}
+
+interface Props {
+  heroes: Hero[];
+  enemies: Enemy[];
+  roomIndex: number;
+  activeHero: Hero | null;
+  activeEnemyId: string | null;
+  underAttackUnitId?: string | null;
+  canControlActive: boolean;
+  selectedAbility: Ability | null;
+  popups: Record<string, FloatingPopup>;
+  hitUnitIds: Set<string>;
+  activeVfx: ProjectileVfx | null;
+  onMoveToZone: (zone: PlayerZone) => void;
+  onTargetEnemy: (enemyId: string) => void;
+  onTargetAlly: (heroId: string) => void;
+}
+
+const ZONE_CLASS: Record<PlayerZone, string> = {
+  RANGED: 'zone-ranged',
+  DEFENSIVE: 'zone-defensive',
+  OPEN: 'zone-open',
+  FORWARD: 'zone-forward',
+};
+
+export const BattlefieldBoard: React.FC<Props> = ({
+  heroes,
+  enemies,
+  roomIndex,
+  activeHero,
+  activeEnemyId,
+  underAttackUnitId,
+  canControlActive,
+  selectedAbility,
+  popups,
+  hitUnitIds,
+  onMoveToZone,
+  onTargetEnemy,
+  onTargetAlly,
+}) => {
+  const rangedGuarded = isRangedProtected(heroes);
+
+  const validEnemyIds = new Set<string>(
+    activeHero && selectedAbility && (selectedAbility.targetScope === 'ENEMY' || selectedAbility.targetScope === 'ENEMY_LANE')
+      ? getValidEnemyTargetsForHero(activeHero, selectedAbility, enemies).map((e) => e.id)
+      : []
+  );
+
+  const isAllyTargetMode = Boolean(
+    canControlActive && activeHero && selectedAbility && selectedAbility.targetScope === 'ALLY'
+  );
+
+  const renderHeroToken = (h: Hero) => {
+    const isActive = activeHero?.id === h.id;
+    const isUnderAttack = underAttackUnitId === h.id;
+    const ac = getEffectiveAC(h, heroes);
+    const lastStand = isLastStandActive(h, heroes);
+    const isAllyTarget = isAllyTargetMode;
+    const popup = popups[h.id];
+    const isShaking = hitUnitIds.has(h.id);
+
+    return (
+      <div
+        key={h.id}
+        data-unit-id={h.id}
+        onClick={() => {
+          if (isAllyTarget) onTargetAlly(h.id);
+        }}
+        className={`parchment-card token-card ${isActive ? 'active-turn' : ''} ${
+          isAllyTarget ? 'valid-ally-target' : ''
+        } ${isShaking ? 'unit-hit-shake' : ''}`}
+        style={{
+          position: 'relative',
+          opacity: h.hp <= 0 ? 0.65 : 1,
+          boxShadow: isUnderAttack
+            ? '0 0 0 3px #ef4444, 0 0 22px rgba(239, 68, 68, 0.75)'
+            : undefined,
+        }}
+      >
+        {popup && (
+          <div key={popup.id} className="floating-popup" style={{ color: popup.color }}>
+            {popup.text}
+          </div>
+        )}
+
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6, gap: 8 }}>
+          <span style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
+            <img
+              src={getHeroPortrait(h.classId, h.portraitId)}
+              alt={h.classId}
+              style={{
+                width: 52,
+                height: 52,
+                borderRadius: 10,
+                objectFit: 'cover',
+                border: isActive ? '2px solid #facc15' : '1.5px solid rgba(250, 204, 21, 0.4)',
+                boxShadow: '0 4px 12px rgba(0,0,0,0.55)',
+                flexShrink: 0,
+              }}
+            />
+            <span style={{ display: 'flex', flexDirection: 'column', lineHeight: 1.2 }}>
+              <strong className="font-display" style={{ fontSize: 'var(--text-base)', color: '#f8fafc' }}>{h.name}</strong>
+              <span style={{ fontSize: 'var(--text-xs)', fontWeight: 600, color: '#cbd5e1' }}>
+                Lv{h.level ?? 1} {h.classId}
+              </span>
+            </span>
+          </span>
+          <span
+            className="badge"
+            style={{
+              background: 'rgba(15, 23, 42, 0.72)',
+              border: '1px solid rgba(255,255,255,0.16)',
+              color: '#f8fafc',
+              fontSize: 'var(--text-xs)',
+              padding: '3px 8px',
+            }}
+          >
+            <Shield size={11} /> {ac}
+          </span>
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 'var(--text-sm)' }}>
+          <span style={{ display: 'flex', alignItems: 'center', gap: 4, color: h.hp <= 0 ? '#f87171' : '#86efac', fontWeight: 700 }}>
+            {h.hp <= 0 ? <Skull size={13} /> : <Heart size={13} />}
+            {h.hp <= 0 ? `DYING (${h.dyingTimer ?? 0}t)` : `${h.hp}/${h.maxHp}`}
+          </span>
+          <span style={{ fontSize: 'var(--text-xs)', color: '#fde68a' }} title="Hero Coins">
+            {'●'.repeat(h.heroCoins)}{'○'.repeat(Math.max(0, 3 - h.heroCoins))}
+          </span>
+        </div>
+
+        <div className="hp-bar-track" aria-hidden="true">
+          <div
+            className="hp-bar-fill hero"
+            style={{ width: `${Math.max(0, Math.min(100, (h.hp / Math.max(1, h.maxHp)) * 100))}%` }}
+          />
+        </div>
+
+        {(h.ailments?.length ?? 0) > 0 && (
+          <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginTop: 4 }}>
+            {h.ailments.map((a) => (
+              <span
+                key={a}
+                className="badge"
+                style={{ background: '#7f1d1d', color: '#fecaca', fontSize: '0.58rem', padding: '1px 5px' }}
+              >
+                {a.replace('_', ' ')}
+              </span>
+            ))}
+          </div>
+        )}
+
+        {(isUnderAttack || isActive || h.isAiCompanion) && (
+          <div style={{ marginTop: 4, display: 'flex', justifyContent: 'flex-end', alignItems: 'center', fontSize: '0.7rem', color: '#cbd5e1' }}>
+            {isUnderAttack ? (
+              <span className="badge" style={{ background: '#dc2626', color: '#fff', fontSize: '0.6rem', padding: '1px 6px' }}>
+                UNDER ATTACK
+              </span>
+            ) : isActive ? (
+              <span className="badge" style={{ background: '#facc15', color: '#1a1207', fontSize: '0.6rem', padding: '1px 6px' }}>
+                ACTING NOW
+              </span>
+            ) : h.isAiCompanion ? (
+              <span className="badge" style={{ background: 'rgba(255,255,255,0.08)', color: '#cbd5e1', fontSize: '0.58rem', padding: '1px 6px' }}>
+                AI
+              </span>
+            ) : null}
+          </div>
+        )}
+        {getActiveZoneSynergy(h) && (
+          <div style={{ marginTop: 4, fontSize: 'var(--text-xs)', fontWeight: 600, color: '#6ee7b7' }}>
+            ✦ {getActiveZoneSynergy(h)}
+          </div>
+        )}
+        {lastStand && (
+          <div style={{ marginTop: 2, fontSize: 'var(--text-xs)', fontWeight: 700, color: '#fca5a5' }}>
+            🔥 LAST STAND
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  const renderEnemyLane = (lane: EnemyZone, title: string, subtitle: string) => {
+    const laneEnemies = enemies.filter((e) => e.zone === lane);
+    return (
+      <div className="zone-lane zone-enemy" title={subtitle}>
+        <div style={{ borderBottom: '1px solid rgba(220,38,38,0.35)', paddingBottom: 6 }}>
+          <div className="font-display" style={{ fontSize: 'var(--text-sm)', fontWeight: 700, color: '#fca5a5' }}>
+            {title}
+          </div>
+        </div>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          {laneEnemies.map((e) => {
+            const isValidTarget = canControlActive && validEnemyIds.has(e.id);
+            const isActive = activeEnemyId === e.id;
+            const popup = popups[e.id];
+            const isShaking = hitUnitIds.has(e.id);
+
+            return (
+              <div
+                key={e.id}
+                data-unit-id={e.id}
+                onClick={() => {
+                  if (isValidTarget) onTargetEnemy(e.id);
+                }}
+                className={`token-card ${isActive ? 'active-turn' : ''} ${
+                  isValidTarget ? 'valid-target' : ''
+                } ${isShaking ? 'unit-hit-shake' : ''}`}
+                style={{
+                  position: 'relative',
+                  background: e.hp <= 0 ? 'rgba(20, 14, 18, 0.5)' : 'linear-gradient(160deg, #2a1419 0%, #1c0f13 100%)',
+                  border: e.isBoss ? '1px solid #f59e0b' : '1px solid #7f1d1d',
+                  opacity: e.hp <= 0 ? 0.35 : 1,
+                }}
+              >
+                {popup && (
+                  <div key={popup.id} className="floating-popup" style={{ color: popup.color }}>
+                    {popup.text}
+                  </div>
+                )}
+
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6, gap: 8 }}>
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
+                    <img
+                      src={getEnemyPortrait(e)}
+                      alt={e.name}
+                      style={{
+                        width: 52,
+                        height: 52,
+                        borderRadius: 10,
+                        objectFit: 'cover',
+                        border: e.isBoss ? '2px solid #fbbf24' : '1.5px solid rgba(248, 113, 113, 0.55)',
+                        boxShadow: '0 4px 12px rgba(0,0,0,0.55)',
+                        flexShrink: 0,
+                      }}
+                    />
+                    <span style={{ display: 'flex', flexDirection: 'column', lineHeight: 1.2 }}>
+                      <strong className="font-display" style={{ fontSize: 'var(--text-base)', color: e.isBoss ? '#fcd34d' : '#fecaca' }}>
+                        {e.name}
+                      </strong>
+                      <span style={{ fontSize: 'var(--text-xs)', color: '#cbd5e1' }}>
+                        +{e.attackBonus} {e.attackKind === 'MELEE' ? 'Melee' : 'Ranged'}
+                      </span>
+                    </span>
+                  </span>
+                  {isValidTarget ? (
+                    <Crosshair size={16} color="#f87171" />
+                  ) : (
+                    <UnitEmblem
+                      kind={e.isBoss ? 'BOSS' : e.attackKind === 'MELEE' ? 'ENEMY_MELEE' : 'ENEMY_RANGED'}
+                      size={16}
+                    />
+                  )}
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 'var(--text-sm)', color: '#fca5a5', fontWeight: 700 }}>
+                  <span>{e.hp}/{e.maxHp}</span>
+                  <span style={{ fontSize: 'var(--text-xs)', color: '#cbd5e1', fontWeight: 500 }}>{e.intent}</span>
+                </div>
+                <div className="hp-bar-track" aria-hidden="true">
+                  <div
+                    className="hp-bar-fill enemy"
+                    style={{ width: `${Math.max(0, Math.min(100, (e.hp / Math.max(1, e.maxHp)) * 100))}%` }}
+                  />
+                </div>
+                {e.affix && (
+                  <div style={{ marginTop: 3 }}>
+                    <span className="badge" style={{ background: 'rgba(251,146,60,0.2)', color: '#fdba74', fontSize: '0.6rem', padding: '1px 6px' }}>
+                      ELITE: {e.affix}
+                    </span>
+                  </div>
+                )}
+                {isActive && (
+                  <div style={{ marginTop: 4 }}>
+                    <span className="badge" style={{ background: '#ef4444', color: '#fff', fontSize: '0.6rem', padding: '1px 6px' }}>
+                      ACTING NOW
+                    </span>
+                  </div>
+                )}
+                {canControlActive &&
+                  selectedAbility?.kind === 'MELEE' &&
+                  e.hp > 0 &&
+                  !isValidTarget &&
+                  e.zone === 'ENEMY_BACKLINE' && (
+                    <div style={{ marginTop: 4, fontSize: '0.66rem', color: '#fca5a5', fontWeight: 600 }}>
+                      Blocked by Frontline
+                    </div>
+                  )}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    );
+  };
+
+  return (
+    <div
+      style={{
+        position: 'relative',
+        borderRadius: 14,
+        padding: 10,
+        overflow: 'hidden',
+        border: '1px solid rgba(212, 168, 75, 0.25)',
+      }}
+    >
+      <div
+        style={{
+          position: 'absolute',
+          inset: 0,
+          backgroundImage: `linear-gradient(180deg, rgba(16, 18, 24, 0.72) 0%, rgba(16, 18, 24, 0.84) 100%), url("${getRoomBackdrop(roomIndex)}")`,
+          backgroundSize: 'cover',
+          backgroundPosition: 'center',
+          pointerEvents: 'none',
+          zIndex: 0,
+        }}
+      />
+
+      <div style={{ position: 'relative', zIndex: 1, display: 'grid', gridTemplateColumns: 'repeat(4, minmax(150px, 1fr)) 14px repeat(2, minmax(155px, 1fr))', gap: 10, alignItems: 'stretch' }}>
+        {PLAYER_ZONE_ORDER.map((zoneId) => {
+          const meta = ZONE_META[zoneId];
+          const zoneHeroes = heroes.filter((h) => h.zone === zoneId);
+          const moveCheck =
+            canControlActive && activeHero ? canMoveHeroToZone(activeHero, zoneId) : { ok: false as const };
+
+          return (
+            <div
+              key={zoneId}
+              className={`zone-lane ${ZONE_CLASS[zoneId]} ${moveCheck.ok ? 'move-target' : ''}`}
+              onClick={() => {
+                if (moveCheck.ok && !selectedAbility) {
+                  onMoveToZone(zoneId);
+                }
+              }}
+              title={
+                moveCheck.ok
+                  ? moveCheck.isSprint
+                    ? `Sprint to ${meta.label} (uses Move + Action)`
+                    : `Move to ${meta.label} (Free Move)`
+                  : meta.description
+              }
+            >
+              <div style={{ borderBottom: '1px solid rgba(255,255,255,0.12)', paddingBottom: 6 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 4 }}>
+                  <span className="font-display" style={{ fontSize: 'var(--text-sm)', fontWeight: 700 }}>
+                    {meta.label}
+                  </span>
+                  {moveCheck.ok && !selectedAbility ? (
+                    <span className="badge" style={{ background: 'rgba(250,204,21,0.2)', color: '#fde68a', fontSize: 'var(--text-xs)' }}>
+                      {moveCheck.isSprint ? 'Sprint' : 'Move'}
+                    </span>
+                  ) : zoneId === 'DEFENSIVE' ? (
+                    <span className="badge" style={{ background: 'rgba(16,185,129,0.22)', color: '#6ee7b7', fontSize: 'var(--text-xs)' }}>
+                      +2 AC / -2 DMG
+                    </span>
+                  ) : zoneId === 'FORWARD' ? (
+                    <span className="badge" style={{ background: 'rgba(239,68,68,0.22)', color: '#fca5a5', fontSize: 'var(--text-xs)' }}>
+                      -2 AC / +2 DMG
+                    </span>
+                  ) : zoneId === 'RANGED' ? (
+                    <span
+                      className="badge"
+                      style={{
+                        background: rangedGuarded ? 'rgba(16,185,129,0.22)' : 'rgba(239,68,68,0.25)',
+                        color: rangedGuarded ? '#6ee7b7' : '#fca5a5',
+                        fontSize: 'var(--text-xs)',
+                      }}
+                    >
+                      {rangedGuarded ? <Shield size={11} /> : <AlertTriangle size={11} />}
+                      {rangedGuarded ? 'Guarded' : 'Exposed'}
+                    </span>
+                  ) : null}
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                {zoneHeroes.map(renderHeroToken)}
+              </div>
+            </div>
+          );
+        })}
+
+        {/* Clash Divider */}
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', opacity: 0.6 }}>
+          <div style={{ width: 2, flex: 1, background: 'linear-gradient(to bottom, transparent, var(--gold), transparent)' }} />
+          <Swords size={16} color="var(--gold)" style={{ margin: '6px 0' }} />
+          <div style={{ width: 2, flex: 1, background: 'linear-gradient(to bottom, transparent, var(--gold), transparent)' }} />
+        </div>
+
+        {renderEnemyLane('ENEMY_FRONTLINE', 'Enemy Frontline', 'Blocks Melee from reaching Backline')}
+        {renderEnemyLane('ENEMY_BACKLINE', 'Enemy Backline', 'Ballistic & Spellcasters')}
+      </div>
+    </div>
+  );
+};
