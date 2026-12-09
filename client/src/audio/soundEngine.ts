@@ -313,16 +313,7 @@ class SoundEngine {
       }
 
       if (evt.actorSide === 'ENEMY') {
-        const lower = evt.actorName.toLowerCase();
-        if (lower.includes('valkor')) {
-          this.playClip('/assets/audio/sfx-boss-roar.mp3', 0.52);
-        } else if (lower.includes('goblin')) {
-          this.playClip('/assets/audio/sfx-goblin-atk.mp3', 0.45);
-        } else if (lower.includes('bone') || lower.includes('risen')) {
-          this.playClip('/assets/audio/sfx-skeleton.mp3', 0.48);
-        } else {
-          this.playClip('/assets/audio/sfx-spell-dark.mp3', 0.48);
-        }
+        this.playClip(this.getMonsterSfxUrl(evt.actorName), 0.5);
         if (evt.isHit) {
           setTimeout(() => this.playClip('/assets/audio/sfx-hero-hurt.mp3', 0.4), 180);
         }
@@ -344,6 +335,44 @@ class SoundEngine {
     }, delayMs);
   }
 
+  private getMonsterSfxUrl(name: string): string {
+    const lower = name.toLowerCase();
+    if (lower.includes('valkor') || lower.includes('skarr') || lower.includes('kragos') || lower.includes('ignis')) {
+      return '/assets/audio/sfx-boss-roar.mp3';
+    }
+    if (lower.includes('wolf') || lower.includes('winterfang') || lower.includes('boar')) {
+      return '/assets/audio/sfx-wolf-snarl.mp3';
+    }
+    if (lower.includes('wraith') || lower.includes('necromancer') || lower.includes('raven')) {
+      return '/assets/audio/sfx-wraith-shriek.mp3';
+    }
+    if (lower.includes('ghoul') || lower.includes('bog lurker')) {
+      return '/assets/audio/sfx-ghoul-mire.mp3';
+    }
+    if (lower.includes('troll') || lower.includes('orc') || lower.includes('berserker')) {
+      return '/assets/audio/sfx-troll-roar.mp3';
+    }
+    if (lower.includes('gargoyle') || lower.includes('golem')) {
+      return '/assets/audio/sfx-gargoyle.mp3';
+    }
+    if (lower.includes('spider') || lower.includes('venom')) {
+      return '/assets/audio/sfx-spider-hiss.mp3';
+    }
+    if (lower.includes('sapper') || lower.includes('pyromancer')) {
+      return '/assets/audio/sfx-blast-impact.mp3';
+    }
+    if (lower.includes('shaman') || lower.includes('hag')) {
+      return '/assets/audio/sfx-hex-curse.mp3';
+    }
+    if (lower.includes('goblin')) {
+      return '/assets/audio/sfx-goblin-atk.mp3';
+    }
+    if (lower.includes('bone') || lower.includes('risen') || lower.includes('skeleton')) {
+      return '/assets/audio/sfx-skeleton.mp3';
+    }
+    return '/assets/audio/sfx-spell-dark.mp3';
+  }
+
   playClashImpact(evt: CombatEvent, targetHeroPortraitId?: string): void {
     if (this.muted) return;
 
@@ -354,12 +383,15 @@ class SoundEngine {
     }
 
     if (evt.isFinalBlow) {
-      this.playClip('/assets/audio/sfx-sword-clash.mp3', 0.6);
-      setTimeout(() => this.playVictory(), 220);
+      // Heavy steel clash + warcry on the killing blow; full Victory Fanfare plays when Battle Victory opens
+      this.playClip('/assets/audio/sfx-sword-clash.mp3', 0.62);
+      setTimeout(() => this.playClip('/assets/audio/sfx-warcry.mp3', 0.55), 180);
       return;
     }
 
-    if (evt.isCrit) {
+    if (evt.actorSide === 'ENEMY') {
+      this.playClip(this.getMonsterSfxUrl(evt.actorName), 0.54);
+    } else if (evt.isCrit) {
       this.playClip('/assets/audio/sfx-sword-clash.mp3', 0.62);
       setTimeout(() => this.playClip('/assets/audio/sfx-warcry.mp3', 0.52), 140);
     } else if (evt.vfxKind === 'RANGED_SPELL') {
