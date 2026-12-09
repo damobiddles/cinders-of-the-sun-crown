@@ -235,6 +235,14 @@ export const OverlandMap: React.FC<Props> = ({
                 : `${compassDirection(nearestDungeon.hex.col - currentHex.col, nearestDungeon.hex.row - currentHex.row)}, ${nearestDungeon.dist} hexes`})
             </span>
           )}
+          {players.filter((p) => p.connected).length > 1 && (
+            <span style={{ color: isLeader ? '#fde68a' : '#93c5fd', fontWeight: 600 }}>
+              <Crown size={12} style={{ verticalAlign: 'middle', marginRight: 4 }} />
+              {isLeader
+                ? 'You are navigating (Crown)'
+                : 'Party Leader navigates • Click any adjacent hex to suggest a route'}
+            </span>
+          )}
         </div>
 
         {/* Active Party Destination Vote Banner (2+ human players) */}
@@ -828,6 +836,41 @@ export const OverlandMap: React.FC<Props> = ({
                       </g>
                     )}
 
+                    {/* Non-Leader Map Route Suggestion Ping */}
+                    {overland.mapPing && overland.mapPing.hexId === h.id && (
+                      <g style={{ pointerEvents: 'none' }}>
+                        <circle
+                          cx={cx}
+                          cy={cy}
+                          r="26"
+                          fill="rgba(250, 204, 21, 0.16)"
+                          stroke="#f59e0b"
+                          strokeWidth="2.5"
+                          strokeDasharray="6 4"
+                        />
+                        <rect
+                          x={cx - 56}
+                          y={cy - 44}
+                          width="112"
+                          height="18"
+                          rx="9"
+                          fill="#18120a"
+                          stroke="#facc15"
+                          strokeWidth="1.2"
+                        />
+                        <text
+                          x={cx}
+                          y={cy - 32}
+                          textAnchor="middle"
+                          fontSize="9.5"
+                          fill="#fef08a"
+                          fontWeight="bold"
+                        >
+                          ✦ {overland.mapPing.playerName} suggests
+                        </text>
+                      </g>
+                    )}
+
                     {activeVote?.kind === 'OVERLAND_HEX' &&
                       Object.values(activeVote.votesByPlayerId).includes(h.id) && (
                         <g style={{ pointerEvents: 'none' }}>
@@ -1088,12 +1131,23 @@ export const OverlandMap: React.FC<Props> = ({
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
                 <button
                   className="btn"
-                  disabled={overland.scoutedHexId === currentHex.id}
+                  disabled={
+                    overland.scoutedHexId === currentHex.id ||
+                    (players.filter((p) => p.connected).length > 1 && !isLeader)
+                  }
                   onClick={onScout}
-                  title="Roll WIS/DEX vs TN 11 to reveal 2 hexes and secure camp"
+                  title={
+                    players.filter((p) => p.connected).length > 1 && !isLeader
+                      ? 'Only the Party Leader (Crown) can scout ahead'
+                      : 'Roll WIS/DEX vs TN 11 to reveal 2 hexes and secure camp'
+                  }
                 >
                   <Eye size={15} />{' '}
-                  {overland.scoutedHexId === currentHex.id ? 'Area Scouted ✓' : 'Scout Ahead'}
+                  {overland.scoutedHexId === currentHex.id
+                    ? 'Area Scouted ✓'
+                    : players.filter((p) => p.connected).length > 1 && !isLeader
+                      ? 'Scout (Leader)'
+                      : 'Scout Ahead'}
                 </button>
                 <button
                   className="btn btn-gold"

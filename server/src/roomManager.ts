@@ -651,6 +651,12 @@ export class RoomManager {
     return room.players.filter((p) => p.connected).map((p) => p.playerId);
   }
 
+  private isPartyLeader(room: GameRoomState, playerId: string): boolean {
+    if (this.getConnectedHumanIds(room).length <= 1) return true;
+    if (room.leaderPlayerId) return room.leaderPlayerId === playerId;
+    return room.players.some((p) => p.playerId === playerId && p.isHost);
+  }
+
   private submitPartyVote(
     room: GameRoomState,
     playerId: string,
@@ -1490,12 +1496,10 @@ export class RoomManager {
     if (!check.ok) return check;
 
     const target = room.dungeon.rooms[targetRoomId];
-    if (!bypassVote) {
-      const voteRes = this.submitPartyVote(room, playerId, 'DUNGEON_ROOM', targetRoomId, target.name);
-      if (voteRes === 'VOTED') return { ok: true, room };
-    } else {
-      room.activeVote = null;
+    if (!bypassVote && !this.isPartyLeader(room, playerId)) {
+      return { ok: false, reason: 'Only the Party Leader (Crown) can navigate dungeon rooms.' };
     }
+    room.activeVote = null;
 
     const firstVisit = !target.visited;
     room.dungeon.currentRoomId = targetRoomId;
@@ -1608,15 +1612,21 @@ export class RoomManager {
     }
     const targetHex = room.overland.hexes[targetHexId];
     if (!targetHex) return { ok: false, reason: 'Invalid hex.' };
-    if (!bypassVote) {
+    if (!bypassVote && !this.isPartyLeader(room, playerId)) {
       const sName = targetHex.settlementId ? room.overland.settlements[targetHex.settlementId]?.name : null;
       const dName = targetHex.dungeonId ? room.overland.dungeons[targetHex.dungeonId]?.name : null;
-      const label = sName ?? dName ?? `${targetHex.terrain} (${targetHex.col},${targetHex.row})`;
-      const voteRes = this.submitPartyVote(room, playerId, 'OVERLAND_HEX', targetHexId, label);
-      if (voteRes === 'VOTED') return { ok: true, room };
-    } else {
-      room.activeVote = null;
+      const label = sName ?? dName ?? targetHex.terrain;
+      const p = room.players.find((pl) => pl.playerId === playerId);
+      room.overland.mapPing = {
+        hexId: targetHexId,
+        playerName: p?.name ?? 'Teammate',
+        label,
+        timestamp: Date.now(),
+      };
+      return { ok: true, room };
     }
+    room.activeVote = null;
+    room.overland.mapPing = null;
     const res = movePartyToHex({
       overland: room.overland,
       targetHexId,
@@ -1670,15 +1680,10 @@ export class RoomManager {
     const hex = room.overland.hexes[room.overland.currentHexId];
     const isRaven = room.overland.currentHexId === room.overland.crookedRavenHexId;
     if (!isRaven && !hex?.settlementId) return { ok: false, reason: 'No settlement on this hex.' };
-    if (!bypassVote) {
-      const name = isRaven
-        ? 'The Crooked Raven'
-        : room.overland.settlements[hex.settlementId!]?.name ?? 'Town';
-      const voteRes = this.submitPartyVote(room, playerId, 'ENTER_TOWN', 'CONFIRM', `Enter ${name}`);
-      if (voteRes === 'VOTED') return { ok: true, room };
-    } else {
-      room.activeVote = null;
+    if (!bypassVote && !this.isPartyLeader(room, playerId)) {
+      return { ok: false, reason: 'Only the Party Leader (Crown) can lead the party into town.' };
     }
+    room.activeVote = null;
     if (isRaven) {
       room.overland.crookedRavenDiscovered = true;
       room.overland.inCrookedRaven = true;
@@ -1707,12 +1712,10 @@ export class RoomManager {
     if (!room.players.some((p) => p.playerId === playerId)) {
       return { ok: false, reason: 'Player not in room.' };
     }
-    if (!bypassVote) {
-      const voteRes = this.submitPartyVote(room, playerId, 'LEAVE_TOWN', 'CONFIRM', 'Leave Town');
-      if (voteRes === 'VOTED') return { ok: true, room };
-    } else {
-      room.activeVote = null;
+    if (!bypassVote && !this.isPartyLeader(room, playerId)) {
+      return { ok: false, reason: 'Only the Party Leader (Crown) can lead the party out of town.' };
     }
+    room.activeVote = null;
     room.overland.activeSettlementId = null;
     room.overland.inCrookedRaven = false;
     room.phase = 'OVERLAND';
@@ -1819,18 +1822,10 @@ export class RoomManager {
     if (!room.players.some((p) => p.playerId === playerId)) {
       return { ok: false, reason: 'Player not in room.' };
     }
-    if (!bypassVote) {
-      const voteRes = this.submitPartyVote(
-        room,
-        playerId,
-        'OVERLAND_DISMISS_EVENT',
-        'CONFIRM',
-        'Continue Journey (Close Event)'
-      );
-      if (voteRes === 'VOTED') return { ok: true, room };
-    } else {
-      room.activeVote = null;
+    if (!bypassVote && !this.isPartyLeader(room, playerId)) {
+      return { ok: false, reason: 'Only the Party Leader (Crown) can close this event.' };
     }
+    room.activeVote = null;
     room.overland.pendingEvent = null;
     saveCampaignToDisk(room);
     return { ok: true, room };
@@ -1852,12 +1847,10 @@ export class RoomManager {
     if (!hex || hex.settlementId || hex.dungeonId) {
       return { ok: false, reason: 'You can only scout out in the wilds.' };
     }
-    if (!bypassVote) {
-      const voteRes = this.submitPartyVote(room, playerId, 'OVERLAND_SCOUT', 'CONFIRM', 'Scout Ahead');
-      if (voteRes === 'VOTED') return { ok: true, room };
-    } else {
-      room.activeVote = null;
+    if (!bypassVote && !this.isPartyLeader(room, playerId)) {
+      return { ok: false, reason: 'Only the Party Leader (Crown) can scout ahead.' };
     }
+    room.activeVote = null;
     const res = scoutWildHex({
       overland: room.overland,
       heroes: room.heroes,
@@ -2230,12 +2223,10 @@ export class RoomManager {
     if (room.dungeon.currentRoomId !== 'gate') {
       return { ok: false, reason: 'Move back to the Dungeon Entrance first to retreat.' };
     }
-    if (!bypassVote) {
-      const voteRes = this.submitPartyVote(room, playerId, 'DUNGEON_LEAVE', 'CONFIRM', 'Retreat to Overland Map');
-      if (voteRes === 'VOTED') return { ok: true, room };
-    } else {
-      room.activeVote = null;
+    if (!bypassVote && !this.isPartyLeader(room, playerId)) {
+      return { ok: false, reason: 'Only the Party Leader (Crown) can retreat to the Overland Map.' };
     }
+    room.activeVote = null;
     room.phase = 'OVERLAND';
     room.dungeon = null;
     room.enemies = [];
@@ -3124,12 +3115,10 @@ export class RoomManager {
     if (!room.players.some((p) => p.playerId === playerId)) {
       return { ok: false, reason: 'Player not in room.' };
     }
-    if (!bypassVote) {
-      const voteRes = this.submitPartyVote(room, playerId, 'BLEAKMOOR_CLOSE_NPC', 'CONFIRM', 'Leave Sanctuary');
-      if (voteRes === 'VOTED') return { ok: true, room };
-    } else {
-      room.activeVote = null;
+    if (!bypassVote && !this.isPartyLeader(room, playerId)) {
+      return { ok: false, reason: 'Only the Party Leader (Crown) can leave the sanctuary.' };
     }
+    room.activeVote = null;
     room.overland.bleakmoor.activeNpcId = null;
     return { ok: true, room };
   }

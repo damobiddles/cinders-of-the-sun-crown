@@ -511,6 +511,7 @@ export interface OverlandState {
   unlockedCodexIds: string[];
   bestiaryKills?: Record<string, number>;
   bleakmoor?: BleakmoorState;
+  mapPing?: { hexId: string; playerName: string; label: string; timestamp: number } | null;
   turnCount: number;
   timeOfDay: TimeOfDay;
   weather: WeatherType;
