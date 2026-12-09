@@ -44,7 +44,12 @@ import {
   setCookieConsent,
   type CookieConsentValue,
 } from './config/siteConfig.ts';
-import { loadMyCampaigns, upsertMyCampaign, upsertMyHero } from './utils/heroRoster.ts';
+import {
+  buildCompactCampaignSnapshot,
+  loadMyCampaigns,
+  upsertMyCampaign,
+  upsertMyHero,
+} from './utils/heroRoster.ts';
 const TownHubModal = lazy(() =>
   import('./components/TownHubModal.tsx').then((m) => ({ default: m.TownHubModal }))
 );
@@ -172,6 +177,7 @@ export default function App() {
             gold: totalGold,
             clearedDungeons,
             savedAt: new Date().toISOString(),
+            snapshot: buildCompactCampaignSnapshot(room),
           });
         }
       }
@@ -559,9 +565,10 @@ export default function App() {
   };
 
   const handleLoadCampaign = (roomCode: string, playerName: string, hostToken: string) => {
+    const saved = loadMyCampaigns().find((c) => c.roomCode === roomCode);
     getSocket().emit(
       'campaign:load',
-      { roomCode, playerName, hostToken },
+      { roomCode, playerName, hostToken, snapshot: saved?.snapshot },
       (res: { ok: boolean; roomCode?: string; playerId?: string; error?: string }) => {
         if (!res.ok) return showError(res.error);
         if (res.roomCode && res.playerId) {

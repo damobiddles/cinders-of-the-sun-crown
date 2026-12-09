@@ -1,4 +1,4 @@
-import type { Hero, SavedHeroRecord } from '@four-zones/shared';
+import type { GameRoomState, Hero, SavedHeroRecord } from '@four-zones/shared';
 
 const ROSTER_STORAGE_KEY = 'csc_my_heroes_v1';
 
@@ -82,9 +82,25 @@ export interface PrivateSavedCampaign {
   gold: number;
   clearedDungeons: number;
   savedAt: string;
+  /** Portable full campaign snapshot stored privately on the host's device so saves survive Render redeploys */
+  snapshot?: GameRoomState;
 }
 
 const CAMPAIGNS_STORAGE_KEY = 'csc_my_campaigns_v1';
+
+export function buildCompactCampaignSnapshot(room: GameRoomState): GameRoomState {
+  return {
+    ...room,
+    combatLog: (room.combatLog ?? []).slice(-25),
+    chatMessages: (room.chatMessages ?? []).slice(-20),
+    overland: room.overland
+      ? {
+          ...room.overland,
+          overlandLog: (room.overland.overlandLog ?? []).slice(-25),
+        }
+      : null,
+  };
+}
 
 export function loadMyCampaigns(): PrivateSavedCampaign[] {
   try {
@@ -101,12 +117,18 @@ export function loadMyCampaigns(): PrivateSavedCampaign[] {
 }
 
 export function upsertMyCampaign(entry: PrivateSavedCampaign): void {
+  const existing = loadMyCampaigns().filter((c) => c.roomCode !== entry.roomCode);
+  const next = [entry, ...existing].slice(0, 8);
   try {
-    const existing = loadMyCampaigns().filter((c) => c.roomCode !== entry.roomCode);
-    const next = [entry, ...existing].slice(0, 12);
     localStorage.setItem(CAMPAIGNS_STORAGE_KEY, JSON.stringify(next));
   } catch {
-    // ignore
+    // If localStorage quota is tight, strip snapshots from older campaigns and retry
+    try {
+      const trimmed = next.map((c, idx) => (idx === 0 ? c : { ...c, snapshot: undefined }));
+      localStorage.setItem(CAMPAIGNS_STORAGE_KEY, JSON.stringify(trimmed));
+    } catch {
+      // ignore
+    }
   }
 }
 

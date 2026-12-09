@@ -302,10 +302,15 @@ io.on('connection', (socket) => {
   socket.on(
     'campaign:load',
     (
-      payload: { roomCode: string; playerName: string; hostToken?: string },
+      payload: { roomCode: string; playerName: string; hostToken?: string; snapshot?: GameRoomState },
       cb: (res: { ok: boolean; roomCode?: string; playerId?: string; error?: string }) => void
     ) => {
-      const res = rooms.loadSavedCampaign(payload.roomCode, payload.playerName, payload.hostToken);
+      const res = rooms.loadSavedCampaign(
+        payload.roomCode,
+        payload.playerName,
+        payload.hostToken,
+        payload.snapshot
+      );
       if (!res.ok) return cb({ ok: false, error: res.reason });
       boundRoom = res.room.roomCode;
       boundPlayerId = res.playerId;

@@ -344,19 +344,46 @@ export class RoomManager {
   loadSavedCampaign(
     roomCode: string,
     playerName: string,
-    hostToken?: string
+    hostToken?: string,
+    fallbackSnapshot?: GameRoomState
   ): { ok: true; room: GameRoomState; playerId: string } | { ok: false; reason: string } {
-    let room = this.getRoom(roomCode);
+    const normalizedCode = roomCode.trim().toUpperCase();
+    let room = this.getRoom(normalizedCode);
+    let restoredFromClient = false;
     if (!room) {
-      const loaded = loadCampaignFromDisk(roomCode);
-      if (!loaded) return { ok: false, reason: 'Saved campaign not found.' };
-      room = loaded;
+      const loaded = loadCampaignFromDisk(normalizedCode);
+      if (loaded) {
+        room = loaded;
+      } else if (
+        hostToken &&
+        fallbackSnapshot &&
+        typeof fallbackSnapshot === 'object' &&
+        Array.isArray(fallbackSnapshot.heroes) &&
+        fallbackSnapshot.heroes.length > 0
+      ) {
+        // Re-hydrate seamlessly from the host's private browser snapshot (survives Render restarts/redeploys!)
+        room = {
+          ...fallbackSnapshot,
+          roomCode: normalizedCode,
+          hostToken,
+        };
+        restoredFromClient = true;
+      } else {
+        return {
+          ok: false,
+          reason:
+            'This older campaign expired when the server restarted. Delete it with the trash icon — all new saves now persist safely on your device!',
+        };
+      }
     }
     // Security: require the creator's private hostToken so strangers cannot hijack saved campaigns
     if (!room.hostToken || !hostToken || room.hostToken !== hostToken) {
       return { ok: false, reason: 'Only the campaign creator can resume this saved campaign.' };
     }
     this.rooms.set(room.roomCode, room);
+    if (restoredFromClient) {
+      saveCampaignToDisk(room);
+    }
     room.awaitingClashAck = false;
     room.activeVote = null;
     room.pendingTrade = null;
