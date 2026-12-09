@@ -55,25 +55,21 @@ h1, h2, h3, .font-display {
 }
 
 .parchment-card {
-  background: linear-gradient(155deg, rgba(28, 32, 48, 0.88) 0%, rgba(14, 17, 28, 0.94) 100%);
-  backdrop-filter: blur(14px) saturate(135%);
-  -webkit-backdrop-filter: blur(14px) saturate(135%);
+  background: linear-gradient(155deg, rgba(26, 30, 46, 0.95) 0%, rgba(14, 17, 28, 0.98) 100%);
   color: var(--parchment-ink);
   border: 1px solid rgba(250, 204, 21, 0.34);
   box-shadow:
-    0 14px 38px rgba(0, 0, 0, 0.64),
+    0 12px 32px rgba(0, 0, 0, 0.62),
     inset 0 1px 0 rgba(254, 240, 138, 0.24),
     inset 0 0 0 1px rgba(250, 204, 21, 0.08);
   border-radius: 14px;
 }
 
 .stone-panel {
-  background: linear-gradient(180deg, rgba(21, 25, 39, 0.86) 0%, rgba(11, 14, 23, 0.94) 100%);
-  backdrop-filter: blur(14px) saturate(135%);
-  -webkit-backdrop-filter: blur(14px) saturate(135%);
+  background: linear-gradient(180deg, rgba(20, 24, 38, 0.95) 0%, rgba(11, 14, 23, 0.98) 100%);
   border: 1px solid rgba(250, 204, 21, 0.22);
   box-shadow:
-    0 16px 42px rgba(0, 0, 0, 0.65),
+    0 14px 36px rgba(0, 0, 0, 0.64),
     inset 0 1px 0 rgba(254, 240, 138, 0.16),
     inset 0 0 0 1px rgba(196, 181, 253, 0.06);
   border-radius: 14px;
@@ -180,9 +176,7 @@ select:focus-visible {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  background: rgba(14, 18, 28, 0.72);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  background: rgba(14, 18, 28, 0.92);
   border: 1.5px solid var(--glass-border);
   transition: border-color 0.2s, box-shadow 0.2s, transform 0.15s;
 }

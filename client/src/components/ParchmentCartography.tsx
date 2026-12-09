@@ -22,19 +22,15 @@ export const ParchmentDefs: React.FC = () => (
       <stop offset="100%" stopColor="rgba(212, 162, 42, 0.08)" />
     </radialGradient>
 
-    <filter id="parchment-grain" x="0%" y="0%" width="100%" height="100%">
-      <feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="3" seed="7" result="noise" />
-      <feColorMatrix
-        type="matrix"
-        values="0 0 0 0 0.42
-                0 0 0 0 0.31
-                0 0 0 0 0.16
-                0 0 0 0.055 0"
-        in="noise"
-        result="tinted"
-      />
-      <feComposite in="tinted" in2="SourceGraphic" operator="atop" />
-    </filter>
+    <pattern id="parchment-fibers" width="120" height="120" patternUnits="userSpaceOnUse">
+      <circle cx="18" cy="24" r="0.9" fill="#8b7355" opacity="0.16" />
+      <circle cx="74" cy="14" r="0.7" fill="#6b563c" opacity="0.14" />
+      <circle cx="104" cy="58" r="1.0" fill="#8b7355" opacity="0.12" />
+      <circle cx="42" cy="86" r="0.8" fill="#6b563c" opacity="0.15" />
+      <circle cx="88" cy="102" r="0.75" fill="#8b7355" opacity="0.13" />
+      <path d="M 10 64 Q 24 61 36 65" stroke="#8b7355" strokeWidth="0.6" fill="none" opacity="0.12" />
+      <path d="M 66 42 Q 82 45 96 40" stroke="#8b7355" strokeWidth="0.55" fill="none" opacity="0.11" />
+    </pattern>
 
     <marker
       id="crimson-march-arrow"

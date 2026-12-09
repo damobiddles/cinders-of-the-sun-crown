@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   PATH_CATALOG,
   canMoveToHex,
@@ -109,6 +109,8 @@ export const OverlandMap: React.FC<Props> = ({
   const [showMinimap, setShowMinimap] = useState(true);
   const [showTableModal, setShowTableModal] = useState(false);
   const [hoveredHexId, setHoveredHexId] = useState<string | null>(null);
+  const onMoveHexRef = useRef(onMoveHex);
+  onMoveHexRef.current = onMoveHex;
 
   useEffect(() => {
     setHoveredHexId(null);
@@ -320,8 +322,9 @@ export const OverlandMap: React.FC<Props> = ({
             >
               <ParchmentDefs />
 
-              {/* Warm Pale Parchment Base with Subtle Grain & Cartographic Frame */}
-              <rect x="0" y="0" width={WORLD_W} height={worldH} fill="url(#parchment-paper)" filter="url(#parchment-grain)" />
+              {/* Warm Pale Parchment Base with Zero-Cost Repeating Fiber Pattern & Cartographic Frame */}
+              <rect x="0" y="0" width={WORLD_W} height={worldH} fill="url(#parchment-paper)" />
+              <rect x="0" y="0" width={WORLD_W} height={worldH} fill="url(#parchment-fibers)" style={{ pointerEvents: 'none' }} />
               <rect
                 x="14"
                 y="14"
@@ -352,54 +355,49 @@ export const OverlandMap: React.FC<Props> = ({
                 </text>
               )}
 
-              {Object.values(overland.hexes).map((h) => {
-                const { cx, cy } = hexCenter(h.col, h.row);
-                const isCurrent = h.id === overland.currentHexId;
-                const moveCheck = canMoveToHex(overland, h.id);
-                const isHovered = moveCheck.ok && hoveredHexId === h.id;
-                const dNode = h.dungeonId ? overland.dungeons[h.dungeonId] : null;
-                const sNode = h.settlementId ? overland.settlements[h.settlementId] : null;
-                const isTreasure = (overland.treasureHexIds ?? []).includes(h.id);
-                const roamingBoss = overland.roamingBosses
-                  ? Object.values(overland.roamingBosses).find(
-                      (b) => !b.defeated && b.hexId === h.id
-                    ) ?? null
-                  : null;
-                const pathLair = overland.pathLairs
-                  ? Object.values(overland.pathLairs).find((l) => l.hexId === h.id) ?? null
-                  : null;
-                const hasMajorSite = Boolean(
-                  sNode ||
-                    dNode ||
-                    pathLair ||
-                    roamingBoss ||
-                    isTreasure ||
-                    (h.landmarkId && overland.landmarks?.[h.landmarkId]) ||
-                    (overland.crookedRavenDiscovered && h.id === overland.crookedRavenHexId)
+              {useMemo(() => {
+                const treasureSet = new Set(overland.treasureHexIds ?? []);
+                const bossByHex = new Map(
+                  Object.values(overland.roamingBosses ?? {})
+                    .filter((b) => !b.defeated)
+                    .map((b) => [b.hexId, b] as const)
                 );
+                const lairByHex = new Map(
+                  Object.values(overland.pathLairs ?? {}).map((l) => [l.hexId, l] as const)
+                );
+                return Object.values(overland.hexes).map((h) => {
+                  const { cx, cy } = hexCenter(h.col, h.row);
+                  const isCurrent = h.id === overland.currentHexId;
+                  const moveCheck = canMoveToHex(overland, h.id);
+                  const dNode = h.dungeonId ? overland.dungeons[h.dungeonId] : null;
+                  const sNode = h.settlementId ? overland.settlements[h.settlementId] : null;
+                  const isTreasure = treasureSet.has(h.id);
+                  const roamingBoss = bossByHex.get(h.id) ?? null;
+                  const pathLair = lairByHex.get(h.id) ?? null;
+                  const hasMajorSite = Boolean(
+                    sNode ||
+                      dNode ||
+                      pathLair ||
+                      roamingBoss ||
+                      isTreasure ||
+                      (h.landmarkId && overland.landmarks?.[h.landmarkId]) ||
+                      (overland.crookedRavenDiscovered && h.id === overland.crookedRavenHexId)
+                  );
 
-                return (
-                  <g
-                    key={h.id}
-                    onMouseEnter={() => {
-                      if (moveCheck.ok) setHoveredHexId(h.id);
-                    }}
-                    onMouseLeave={() => {
-                      if (hoveredHexId === h.id) setHoveredHexId(null);
-                    }}
-                    onClick={() => {
-                      if (moveCheck.ok) onMoveHex(h.id);
-                    }}
-                    style={{ cursor: moveCheck.ok ? 'pointer' : 'default' }}
-                  >
-                    {/* Hex Fill & Subtle Thin Gold Grid Lines */}
-                    <polygon
-                      points={hexPoints(cx, cy)}
-                      fill={
-                        !h.visited
-                          ? PARCHMENT_VEIL
-                          : isHovered
-                            ? 'url(#parchment-hover-glow)'
+                  return (
+                    <g
+                      key={h.id}
+                      onMouseEnter={moveCheck.ok ? () => setHoveredHexId(h.id) : undefined}
+                      onMouseLeave={moveCheck.ok ? () => setHoveredHexId((cur) => (cur === h.id ? null : cur)) : undefined}
+                      onClick={moveCheck.ok ? () => onMoveHexRef.current(h.id) : undefined}
+                      style={{ cursor: moveCheck.ok ? 'pointer' : 'default' }}
+                    >
+                      {/* Hex Fill & Subtle Thin Gold Grid Lines */}
+                      <polygon
+                        points={hexPoints(cx, cy)}
+                        fill={
+                          !h.visited
+                            ? PARCHMENT_VEIL
                             : isCurrent
                               ? 'rgba(163, 27, 27, 0.08)'
                               : moveCheck.ok
@@ -407,11 +405,9 @@ export const OverlandMap: React.FC<Props> = ({
                                 : h.terrain === 'SEA'
                                   ? 'rgba(148, 170, 178, 0.14)'
                                   : 'transparent'
-                      }
-                      stroke={
-                        isHovered
-                          ? '#b57f14'
-                          : isCurrent
+                        }
+                        stroke={
+                          isCurrent
                             ? INK_CRIMSON
                             : moveCheck.ok
                               ? 'rgba(184, 134, 32, 0.65)'
@@ -419,7 +415,7 @@ export const OverlandMap: React.FC<Props> = ({
                                 ? 'rgba(176, 134, 48, 0.34)'
                                 : 'rgba(176, 134, 48, 0.18)'
                       }
-                      strokeWidth={isHovered ? 2.4 : isCurrent ? 2 : moveCheck.ok ? 1.35 : 0.85}
+                      strokeWidth={isCurrent ? 2 : moveCheck.ok ? 1.35 : 0.85}
                     />
 
                     {/* Aged Parchment Veil vs Hand-Drawn Ink Terrain Sketches */}
@@ -445,9 +441,9 @@ export const OverlandMap: React.FC<Props> = ({
                         fontSize="8.5"
                         fontFamily="var(--font-serif)"
                         letterSpacing="0.06em"
-                        fill={isHovered ? INK_CRIMSON : INK_SEPIA}
-                        fontWeight={isHovered ? '700' : '600'}
-                        opacity={isHovered ? 1 : 0.72}
+                        fill={INK_SEPIA}
+                        fontWeight="600"
+                        opacity={0.72}
                         style={{ pointerEvents: 'none' }}
                       >
                         {h.terrain}
@@ -896,11 +892,12 @@ export const OverlandMap: React.FC<Props> = ({
                           </text>
                         </g>
                       )}
-                  </g>
-                );
-              })}
+                    </g>
+                  );
+                });
+              }, [overland, activeVote])}
 
-              {/* Dashed Crimson Hover March Arrow + Floating Parchment Callout */}
+              {/* Dashed Crimson Hover March Arrow + Hovered Hex Glow + Floating Parchment Callout */}
               {hoveredHexId && (() => {
                 const hHex = overland.hexes[hoveredHexId];
                 if (!hHex || !canMoveToHex(overland, hoveredHexId).ok) return null;
@@ -924,6 +921,12 @@ export const OverlandMap: React.FC<Props> = ({
 
                 return (
                   <g style={{ pointerEvents: 'none' }}>
+                    <polygon
+                      points={hexPoints(hx, hy)}
+                      fill="url(#parchment-hover-glow)"
+                      stroke="#b57f14"
+                      strokeWidth="2.2"
+                    />
                     <line
                       x1={startX}
                       y1={startY}

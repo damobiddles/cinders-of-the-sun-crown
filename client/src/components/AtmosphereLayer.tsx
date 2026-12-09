@@ -43,7 +43,11 @@ export const AtmosphereLayer: React.FC<Props> = ({
     }));
 
     let rafId = 0;
-    const tick = () => {
+    let lastDraw = 0;
+    const tick = (now: number) => {
+      rafId = requestAnimationFrame(tick);
+      if (document.hidden || now - lastDraw < 33) return;
+      lastDraw = now;
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       for (const p of particles) {
         if (isStorm) {
@@ -78,7 +82,6 @@ export const AtmosphereLayer: React.FC<Props> = ({
           ctx.fill();
         }
       }
-      rafId = requestAnimationFrame(tick);
     };
     rafId = requestAnimationFrame(tick);
 

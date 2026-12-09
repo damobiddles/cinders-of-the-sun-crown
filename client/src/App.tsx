@@ -478,16 +478,70 @@ export default function App() {
       setRoom((cur) => (cur ? { ...cur, awaitingClashAck: payload.awaitingClashAck } : cur));
     };
 
+    const onOverlandStepDelta = (delta: {
+      currentHexId: string;
+      newlyVisitedHexIds: string[];
+      timeOfDay: NonNullable<GameRoomState['overland']>['timeOfDay'];
+      weather: NonNullable<GameRoomState['overland']>['weather'];
+      turnCount: number;
+      scoutedHexId: string | null;
+      mapPing: NonNullable<GameRoomState['overland']>['mapPing'];
+      latestLogEntry: string | null;
+      heroes: GameRoomState['heroes'];
+      partyGold: number;
+      unlockedCodexIds: string[];
+      roamingBosses: NonNullable<GameRoomState['overland']>['roamingBosses'];
+      treasureHexIds: string[];
+    }) => {
+      setRoom((cur) => {
+        if (!cur || !cur.overland) return cur;
+        const nextHexes =
+          delta.newlyVisitedHexIds.length > 0 ? { ...cur.overland.hexes } : cur.overland.hexes;
+        for (const id of delta.newlyVisitedHexIds) {
+          if (nextHexes[id]) {
+            nextHexes[id] = { ...nextHexes[id], visited: true };
+          }
+        }
+        const prevLog = cur.overland.overlandLog ?? [];
+        const nextLog =
+          delta.latestLogEntry && prevLog[prevLog.length - 1] !== delta.latestLogEntry
+            ? [...prevLog, delta.latestLogEntry].slice(-60)
+            : prevLog;
+        return {
+          ...cur,
+          heroes: delta.heroes,
+          partyGold: delta.partyGold,
+          activeVote: null,
+          overland: {
+            ...cur.overland,
+            currentHexId: delta.currentHexId,
+            hexes: nextHexes,
+            timeOfDay: delta.timeOfDay,
+            weather: delta.weather,
+            turnCount: delta.turnCount,
+            scoutedHexId: delta.scoutedHexId,
+            mapPing: delta.mapPing,
+            overlandLog: nextLog,
+            unlockedCodexIds: delta.unlockedCodexIds,
+            roamingBosses: delta.roamingBosses,
+            treasureHexIds: delta.treasureHexIds,
+          },
+        };
+      });
+    };
+
     socket.on('room:state', onState);
     socket.on('room:chat', onChatDelta);
     socket.on('room:vote', onVoteDelta);
     socket.on('room:clashAck', onClashAckDelta);
+    socket.on('room:overlandStep', onOverlandStepDelta);
     return () => {
       socket.off('connect', tryReconnect);
       socket.off('room:state', onState);
       socket.off('room:chat', onChatDelta);
       socket.off('room:vote', onVoteDelta);
       socket.off('room:clashAck', onClashAckDelta);
+      socket.off('room:overlandStep', onOverlandStepDelta);
     };
   }, []);
 

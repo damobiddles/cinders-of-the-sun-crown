@@ -324,11 +324,47 @@ io.on('connection', (socket) => {
     'overland:moveHex',
     (payload: { targetHexId: string }, cb?: (r: { ok: boolean; error?: string }) => void) => {
       if (!boundRoom || !boundPlayerId) return;
+      const beforeRoom = rooms.getRoom(boundRoom);
+      const prevVisited = new Set<string>();
+      if (beforeRoom?.overland) {
+        for (const h of Object.values(beforeRoom.overland.hexes)) {
+          if (h.visited) prevVisited.add(h.id);
+        }
+      }
       const res = rooms.overlandMoveHex(boundRoom, boundPlayerId, payload.targetHexId);
       if (!res.ok) return cb?.({ ok: false, error: res.reason });
       cb?.({ ok: true });
+      const ov = res.room.overland;
       if (res.room.activeVote) {
         io.to(res.room.roomCode).emit('room:vote', { activeVote: res.room.activeVote });
+      } else if (
+        res.room.phase === 'OVERLAND' &&
+        ov &&
+        !ov.pendingEvent &&
+        !ov.inCrookedRaven &&
+        !ov.bleakmoor?.activeNpcId &&
+        !res.room.pendingPathDiscovery
+      ) {
+        // Fast-path compact delta (~1-2 KB instead of ~95 KB full 480-hex map!)
+        const newlyVisitedHexIds: string[] = [];
+        for (const h of Object.values(ov.hexes)) {
+          if (h.visited && !prevVisited.has(h.id)) newlyVisitedHexIds.push(h.id);
+        }
+        io.to(res.room.roomCode).emit('room:overlandStep', {
+          currentHexId: ov.currentHexId,
+          newlyVisitedHexIds,
+          timeOfDay: ov.timeOfDay,
+          weather: ov.weather,
+          turnCount: ov.turnCount,
+          scoutedHexId: ov.scoutedHexId ?? null,
+          mapPing: ov.mapPing ?? null,
+          latestLogEntry: ov.overlandLog[ov.overlandLog.length - 1] ?? null,
+          heroes: res.room.heroes,
+          partyGold: res.room.partyGold,
+          unlockedCodexIds: ov.unlockedCodexIds,
+          roamingBosses: ov.roamingBosses,
+          treasureHexIds: ov.treasureHexIds,
+        });
       } else {
         broadcastAndScheduleAi(res.room.roomCode);
       }
