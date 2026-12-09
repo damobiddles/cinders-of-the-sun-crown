@@ -17,15 +17,29 @@ export interface SavedCampaignMeta {
   savedAt: string;
 }
 
+let dirEnsured = false;
 function ensureDir(): void {
+  if (dirEnsured) return;
   fs.mkdirSync(DATA_DIR, { recursive: true });
+  dirEnsured = true;
 }
+
+const pendingSaveTimers = new Map<string, NodeJS.Timeout>();
 
 export function saveCampaignToDisk(room: GameRoomState): void {
   if (room.mode !== 'CAMPAIGN') return;
-  ensureDir();
-  const filePath = path.join(DATA_DIR, `${room.roomCode}.json`);
-  fs.writeFileSync(filePath, JSON.stringify(room, null, 2), 'utf8');
+  const code = room.roomCode;
+  const existing = pendingSaveTimers.get(code);
+  if (existing) clearTimeout(existing);
+  // Debounced async compact JSON write so button presses never block on disk I/O
+  const timer = setTimeout(() => {
+    pendingSaveTimers.delete(code);
+    ensureDir();
+    const filePath = path.join(DATA_DIR, `${code}.json`);
+    const payload = JSON.stringify(room);
+    void fs.promises.writeFile(filePath, payload, 'utf8').catch(() => {});
+  }, 450);
+  pendingSaveTimers.set(code, timer);
 }
 
 export function loadCampaignFromDisk(roomCode: string): GameRoomState | null {

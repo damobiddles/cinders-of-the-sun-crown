@@ -7,8 +7,11 @@ import { Server } from 'socket.io';
 import type { GameMode, GameRoomState, HeroClassId, HeroDraftInput, PlayerZone } from '@four-zones/shared';
 import { RoomManager } from './roomManager.js';
 
-function publicRoom(room: GameRoomState): GameRoomState {
+function publicRoom(room: GameRoomState, compactCombat = false): GameRoomState & { _preserveOverland?: boolean } {
   const { hostToken: _secret, ...safe } = room;
+  if (compactCombat && safe.phase === 'COMBAT' && safe.overland) {
+    return { ...safe, overland: null, _preserveOverland: true };
+  }
   return safe;
 }
 
@@ -48,7 +51,7 @@ app.use(express.static(clientDist));
 function broadcastAndScheduleAi(roomCode: string): void {
   const room = rooms.getRoom(roomCode);
   if (!room) return;
-  io.to(room.roomCode).emit('room:state', publicRoom(room));
+  io.to(room.roomCode).emit('room:state', publicRoom(room, true));
 
   if (room.phase !== 'COMBAT') return;
   if (room.awaitingClashAck) return;
@@ -62,7 +65,7 @@ function broadcastAndScheduleAi(roomCode: string): void {
   if (!isAutomated) return;
   if (activeTimers.has(room.roomCode)) return;
 
-  const delayMs = actor.side === 'ENEMY' ? 2600 : 1850;
+  const delayMs = actor.side === 'ENEMY' ? 850 : 650;
   const timer = setTimeout(() => {
     activeTimers.delete(room.roomCode);
     const { acted } = rooms.stepAutomatedTurn(room.roomCode);

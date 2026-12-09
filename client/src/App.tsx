@@ -145,34 +145,36 @@ export default function App() {
     };
   }, []);
 
-  // Auto-save any human character owned by this player into their browser's "Your Characters" roster,
-  // and keep the host's private saved campaign summary up to date on this device.
+  // Debounced auto-save of human characters & private host campaign summary so clicks never stall on localStorage I/O
   useEffect(() => {
     if (!room || !playerId || room.phase === 'LOBBY') return;
-    for (const h of room.heroes) {
-      if (h.ownerPlayerId === playerId && !h.isAiCompanion) {
-        upsertMyHero(h, room.roomCode);
+    const timer = setTimeout(() => {
+      for (const h of room.heroes) {
+        if (h.ownerPlayerId === playerId && !h.isAiCompanion) {
+          upsertMyHero(h, room.roomCode);
+        }
       }
-    }
-    const isRoomHost = room.players.some((p) => p.playerId === playerId && p.isHost);
-    if (isRoomHost && room.heroes.length > 0) {
-      const existing = loadMyCampaigns().find((c) => c.roomCode === room.roomCode);
-      if (existing) {
-        const avgLevel = Math.round(
-          room.heroes.reduce((sum, h) => sum + (h.level ?? 1), 0) / room.heroes.length
-        );
-        const totalGold = room.heroes.reduce((sum, h) => sum + (h.gold ?? 0), 0);
-        const clearedDungeons = Object.values(room.overland?.dungeons ?? {}).filter((d) => d.cleared).length;
-        upsertMyCampaign({
-          ...existing,
-          partySummary: room.heroes.map((h) => `${h.name} (Lv${h.level ?? 1})`).join(', '),
-          avgLevel,
-          gold: totalGold,
-          clearedDungeons,
-          savedAt: new Date().toISOString(),
-        });
+      const isRoomHost = room.players.some((p) => p.playerId === playerId && p.isHost);
+      if (isRoomHost && room.heroes.length > 0) {
+        const existing = loadMyCampaigns().find((c) => c.roomCode === room.roomCode);
+        if (existing) {
+          const avgLevel = Math.round(
+            room.heroes.reduce((sum, h) => sum + (h.level ?? 1), 0) / room.heroes.length
+          );
+          const totalGold = room.heroes.reduce((sum, h) => sum + (h.gold ?? 0), 0);
+          const clearedDungeons = Object.values(room.overland?.dungeons ?? {}).filter((d) => d.cleared).length;
+          upsertMyCampaign({
+            ...existing,
+            partySummary: room.heroes.map((h) => `${h.name} (Lv${h.level ?? 1})`).join(', '),
+            avgLevel,
+            gold: totalGold,
+            clearedDungeons,
+            savedAt: new Date().toISOString(),
+          });
+        }
       }
-    }
+    }, 800);
+    return () => clearTimeout(timer);
   }, [room, playerId]);
 
   // Reactive Music & Victory Fanfare choreography:
@@ -244,8 +246,11 @@ export default function App() {
     tryReconnect();
     socket.on('connect', tryReconnect);
 
-    const onState = (nextRoom: GameRoomState) => {
-      setRoom(nextRoom);
+    const onState = (incoming: GameRoomState & { _preserveOverland?: boolean }) => {
+      const { _preserveOverland, ...nextRoom } = incoming;
+      setRoom((prev) =>
+        _preserveOverland ? { ...nextRoom, overland: prev?.overland ?? null } : nextRoom
+      );
       // Preserve Final Blow clash even after phase transitions out of COMBAT!
       const recentFinalBlow = nextRoom.combatLog
         .slice(-5)
