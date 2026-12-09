@@ -65,6 +65,12 @@ export const LobbyScreen: React.FC<Props> = ({
   const [quickClass, setQuickClass] = useState<HeroClassId>('WARRIOR');
   const [showBuilder, setShowBuilder] = useState(false);
   const [showHomeBuilder, setShowHomeBuilder] = useState(false);
+  const [pendingDelete, setPendingDelete] = useState<{
+    kind: 'HERO' | 'CAMPAIGN';
+    id: string;
+    title: string;
+    subtitle: string;
+  } | null>(null);
   const [savedCampaigns, setSavedCampaigns] = useState<PrivateSavedCampaign[]>(() => loadMyCampaigns());
   const [myHeroes, setMyHeroes] = useState<SavedHeroRecord[]>(() => loadMyHeroes());
   const [selectedHeroId, setSelectedHeroId] = useState<string | null>(() => loadMyHeroes()[0]?.hero.id ?? null);
@@ -74,6 +80,85 @@ export const LobbyScreen: React.FC<Props> = ({
 
   const selectedHero: Hero | undefined =
     myHeroes.find((r) => r.hero.id === selectedHeroId)?.hero ?? undefined;
+
+  const confirmDelete = () => {
+    if (!pendingDelete) return;
+    if (pendingDelete.kind === 'HERO') {
+      const next = deleteMyHero(pendingDelete.id);
+      setMyHeroes(next);
+      if (selectedHeroId === pendingDelete.id) {
+        setSelectedHeroId(next[0]?.hero.id ?? null);
+      }
+    } else {
+      setSavedCampaigns(deleteMyCampaign(pendingDelete.id));
+    }
+    setPendingDelete(null);
+  };
+
+  const renderDeleteModal = () =>
+    pendingDelete ? (
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="confirm-delete-title"
+        style={{
+          position: 'fixed',
+          inset: 0,
+          zIndex: 95,
+          background: 'rgba(6, 8, 12, 0.82)',
+          backdropFilter: 'blur(4px)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          padding: 16,
+        }}
+        onClick={() => setPendingDelete(null)}
+      >
+        <div
+          className="stone-panel"
+          style={{
+            maxWidth: 420,
+            width: '100%',
+            padding: 22,
+            borderColor: 'rgba(239, 68, 68, 0.55)',
+          }}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <h2
+            id="confirm-delete-title"
+            className="font-display"
+            style={{ margin: '0 0 8px', color: '#fca5a5', fontSize: '1.2rem' }}
+          >
+            {pendingDelete.title}
+          </h2>
+          <p style={{ margin: '0 0 10px', color: '#e2e8f0', fontSize: '0.88rem', lineHeight: 1.45 }}>
+            {pendingDelete.subtitle}
+          </p>
+          <p style={{ margin: '0 0 18px', color: '#94a3b8', fontSize: '0.8rem' }}>
+            {pendingDelete.kind === 'HERO'
+              ? 'This permanently removes the character from this device. Tip: download a .hero.json backup first if you might want them later.'
+              : 'This permanently removes the saved campaign snapshot and host resume token from this device.'}
+          </p>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
+            <button type="button" className="btn" onClick={() => setPendingDelete(null)}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="btn"
+              style={{
+                background: 'linear-gradient(180deg, #b91c1c 0%, #7f1d1d 100%)',
+                borderColor: '#f87171',
+                color: '#fff',
+              }}
+              onClick={confirmDelete}
+            >
+              <Trash2 size={14} /> Delete Permanently
+            </button>
+          </div>
+        </div>
+      </div>
+    ) : null;
 
   const requireConsent = (action: () => void) => {
     if (!privacyAccepted) {
@@ -357,13 +442,14 @@ export const LobbyScreen: React.FC<Props> = ({
                         style={{ padding: '4px 6px', color: '#fca5a5' }}
                         title="Delete character from this device"
                         aria-label={`Delete ${sh.name}`}
-                        onClick={() => {
-                          const next = deleteMyHero(sh.id);
-                          setMyHeroes(next);
-                          if (selectedHeroId === sh.id) {
-                            setSelectedHeroId(next[0]?.hero.id ?? null);
-                          }
-                        }}
+                        onClick={() =>
+                          setPendingDelete({
+                            kind: 'HERO',
+                            id: sh.id,
+                            title: `Delete "${sh.name}"?`,
+                            subtitle: `Lv ${sh.level ?? 1} ${CLASS_TEMPLATES[sh.classId].title} • ${sh.gold ?? 0}g`,
+                          })
+                        }
                       >
                         <Trash2 size={12} />
                       </button>
@@ -541,7 +627,14 @@ export const LobbyScreen: React.FC<Props> = ({
                       style={{ padding: '6px 8px', color: '#fca5a5' }}
                       title="Forget saved campaign on this device"
                       aria-label={`Remove saved campaign ${c.roomCode}`}
-                      onClick={() => setSavedCampaigns(deleteMyCampaign(c.roomCode))}
+                      onClick={() =>
+                        setPendingDelete({
+                          kind: 'CAMPAIGN',
+                          id: c.roomCode,
+                          title: `Delete Saved Realm "${c.roomCode}"?`,
+                          subtitle: `Lv ${c.avgLevel} • ${c.gold}g • ${c.clearedDungeons}/4 Dungeons (${c.partySummary})`,
+                        })
+                      }
                     >
                       <Trash2 size={14} />
                     </button>
@@ -567,6 +660,7 @@ export const LobbyScreen: React.FC<Props> = ({
             }}
           />
         )}
+        {renderDeleteModal()}
       </div>
     );
   }
@@ -822,7 +916,14 @@ export const LobbyScreen: React.FC<Props> = ({
                             style={{ padding: '4px 6px', color: '#fca5a5' }}
                             title="Remove from local roster"
                             aria-label={`Delete ${sh.name}`}
-                            onClick={() => setMyHeroes(deleteMyHero(sh.id))}
+                            onClick={() =>
+                              setPendingDelete({
+                                kind: 'HERO',
+                                id: sh.id,
+                                title: `Delete "${sh.name}"?`,
+                                subtitle: `Lv ${sh.level ?? 1} ${CLASS_TEMPLATES[sh.classId].title} • ${sh.gold ?? 0}g`,
+                              })
+                            }
                           >
                             <Trash2 size={12} />
                           </button>
@@ -855,6 +956,7 @@ export const LobbyScreen: React.FC<Props> = ({
           }}
         />
       )}
+      {renderDeleteModal()}
     </div>
   );
 };

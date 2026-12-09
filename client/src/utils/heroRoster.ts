@@ -2,15 +2,40 @@ import type { GameRoomState, Hero, SavedHeroRecord } from '@four-zones/shared';
 
 const ROSTER_STORAGE_KEY = 'csc_my_heroes_v1';
 
+function heroIdentityKey(h: Hero): string {
+  return `${(h.name ?? '').trim().toLowerCase()}::${h.classId}`;
+}
+
+function deduplicateHeroes(records: SavedHeroRecord[]): SavedHeroRecord[] {
+  const byKey = new Map<string, SavedHeroRecord>();
+  const sorted = [...records].sort((a, b) => {
+    const lvlDiff = (b.hero.level ?? 1) - (a.hero.level ?? 1);
+    if (lvlDiff !== 0) return lvlDiff;
+    const xpDiff = (b.hero.xp ?? 0) - (a.hero.xp ?? 0);
+    if (xpDiff !== 0) return xpDiff;
+    return b.savedAt.localeCompare(a.savedAt);
+  });
+  for (const rec of sorted) {
+    const key = heroIdentityKey(rec.hero);
+    if (!byKey.has(key)) {
+      byKey.set(key, rec);
+    }
+  }
+  return Array.from(byKey.values()).sort((a, b) => b.savedAt.localeCompare(a.savedAt));
+}
+
 export function loadMyHeroes(): SavedHeroRecord[] {
   try {
     const raw = localStorage.getItem(ROSTER_STORAGE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw) as SavedHeroRecord[];
     if (!Array.isArray(parsed)) return [];
-    return parsed
-      .filter((r) => r && r.hero && typeof r.hero.id === 'string')
-      .sort((a, b) => b.savedAt.localeCompare(a.savedAt));
+    const valid = parsed.filter((r) => r && r.hero && typeof r.hero.id === 'string');
+    const deduped = deduplicateHeroes(valid);
+    if (deduped.length !== valid.length) {
+      localStorage.setItem(ROSTER_STORAGE_KEY, JSON.stringify(deduped));
+    }
+    return deduped;
   } catch {
     return [];
   }
@@ -19,7 +44,20 @@ export function loadMyHeroes(): SavedHeroRecord[] {
 export function upsertMyHero(hero: Hero, roomCode?: string): void {
   if (!hero || hero.isAiCompanion) return;
   try {
-    const existing = loadMyHeroes().filter((r) => r.hero.id !== hero.id);
+    const all = loadMyHeroes();
+    const key = heroIdentityKey(hero);
+    const prevSame = all.find((r) => r.hero.id === hero.id || heroIdentityKey(r.hero) === key);
+    // Guard: don't let a brand-new Lv 1 starter overwrite a higher-level veteran of the same default name
+    if (
+      prevSame &&
+      prevSame.hero.id !== hero.id &&
+      (hero.level ?? 1) === 1 &&
+      (hero.xp ?? 0) === 0 &&
+      ((prevSame.hero.level ?? 1) > 1 || (prevSame.hero.xp ?? 0) > 0)
+    ) {
+      return;
+    }
+    const existing = all.filter((r) => r.hero.id !== hero.id && heroIdentityKey(r.hero) !== key);
     const record: SavedHeroRecord = {
       version: 1,
       hero: JSON.parse(JSON.stringify(hero)) as Hero,
