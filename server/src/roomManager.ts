@@ -2602,8 +2602,8 @@ export class RoomManager {
 
     room.pendingTrade = {
       id: uid('trd'),
-      from: { heroId: fromHero.id, playerId, gold: 0, backpackIndices: [], accepted: false },
-      to: { heroId: toHero.id, playerId: toPlayerId, gold: 0, backpackIndices: [], accepted: false },
+      from: { heroId: fromHero.id, playerId, gold: 0, backpackIndices: [], equippedIndices: [], accepted: false },
+      to: { heroId: toHero.id, playerId: toPlayerId, gold: 0, backpackIndices: [], equippedIndices: [], accepted: false },
       createdAt: Date.now(),
     };
     return { ok: true, room };
@@ -2613,7 +2613,8 @@ export class RoomManager {
     roomCode: string,
     playerId: string,
     gold: number,
-    backpackIndices: number[]
+    backpackIndices: number[],
+    equippedIndices: number[] = []
   ): { ok: true; room: GameRoomState } | { ok: false; reason: string } {
     const room = this.getRoom(roomCode);
     if (!room || !room.pendingTrade) return { ok: false, reason: 'No active trade.' };
@@ -2631,8 +2632,12 @@ export class RoomManager {
     const cleanIdx = [...new Set(backpackIndices)].filter(
       (i) => Number.isInteger(i) && i >= 0 && i < (hero.backpack?.length ?? 0)
     );
+    const cleanEq = [...new Set(equippedIndices)].filter(
+      (i) => Number.isInteger(i) && i >= 0 && i < (hero.loot?.length ?? 0)
+    );
     side.gold = cleanGold;
     side.backpackIndices = cleanIdx;
+    side.equippedIndices = cleanEq;
     // Reset both acceptance locks whenever either side modifies the offer
     room.pendingTrade.from.accepted = false;
     room.pendingTrade.to.accepted = false;

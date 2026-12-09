@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   PATH_CATALOG,
   RARITY_META,
@@ -30,6 +30,7 @@ interface Props {
   onProposeTrade: (fromHeroId: string, toHeroId: string) => void;
   onOptimize: (heroId: string) => void;
   onUpdateProfile: (heroId: string, updates: { name?: string; portraitId?: string }) => void;
+  onSelectHero?: (heroId: string) => void;
   onClose: () => void;
 }
 
@@ -47,12 +48,30 @@ export const CharacterSheetModal: React.FC<Props> = ({
   onProposeTrade,
   onOptimize,
   onUpdateProfile,
+  onSelectHero,
   onClose,
 }) => {
   const allies = allHeroes.filter((h) => h.id !== hero.id);
   const [tradeTargetId, setTradeTargetId] = useState<string>(allies[0]?.id ?? '');
   const [editingProfile, setEditingProfile] = useState(false);
   const [draftName, setDraftName] = useState(hero.name);
+  const [giftNotice, setGiftNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    setTradeTargetId((prev) =>
+      prev && allies.some((a) => a.id === prev) ? prev : allies[0]?.id ?? ''
+    );
+    setDraftName(hero.name);
+  }, [hero.id]);
+
+  const targetAlly = allies.find((a) => a.id === tradeTargetId) ?? allies[0] ?? null;
+
+  const flashGift = (msg: string) => {
+    setGiftNotice(msg);
+    setTimeout(() => {
+      setGiftNotice((cur) => (cur === msg ? null : cur));
+    }, 2600);
+  };
 
   const backpack = hero.backpack ?? [];
   const weaponCount = hero.loot.filter((i) => i.slot === 'WEAPON').length;
@@ -73,7 +92,50 @@ export const CharacterSheetModal: React.FC<Props> = ({
         padding: 16,
       }}
     >
-      <div className="parchment-card" style={{ maxWidth: 820, width: '100%', padding: 22, maxHeight: '90vh', overflowY: 'auto' }}>
+      <div className="parchment-card" style={{ maxWidth: 840, width: '100%', padding: 22, maxHeight: '90vh', overflowY: 'auto' }}>
+        {/* 1-Click Party Character Switcher Tabs */}
+        {allHeroes.length > 1 && onSelectHero && (
+          <div
+            style={{
+              display: 'flex',
+              gap: 8,
+              flexWrap: 'wrap',
+              marginBottom: 14,
+              paddingBottom: 12,
+              borderBottom: '1px solid rgba(250, 204, 21, 0.22)',
+            }}
+          >
+            {allHeroes.map((member) => {
+              const active = member.id === hero.id;
+              return (
+                <button
+                  key={member.id}
+                  type="button"
+                  className={`btn ${active ? 'btn-gold' : ''}`}
+                  style={{
+                    padding: '5px 10px',
+                    fontSize: '0.78rem',
+                    gap: 7,
+                    borderColor: active ? '#fde68a' : 'rgba(255,255,255,0.16)',
+                  }}
+                  onClick={() => onSelectHero(member.id)}
+                >
+                  <img
+                    src={getHeroPortrait(member.classId, member.portraitId)}
+                    alt={member.name}
+                    width={22}
+                    height={22}
+                    style={{ width: 22, height: 22, borderRadius: 5, objectFit: 'cover' }}
+                  />
+                  <span>
+                    {member.name} <span style={{ opacity: 0.8 }}>({member.gold ?? 0}g)</span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+
         {/* Header */}
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, marginBottom: 14 }}>
           <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
@@ -227,33 +289,61 @@ export const CharacterSheetModal: React.FC<Props> = ({
           </div>
         )}
 
-        {/* Trade Partner Selector, Gift Gold & 2-Way Trade */}
+        {/* Prominent Ally Gift & 2-Way Trade Hub */}
         {allies.length > 0 && canManage && (
-          <div style={{ marginBottom: 12, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: '0.82rem' }}>
-            <ArrowRightLeft size={14} color="#fde68a" />
-            <strong>Teammate:</strong>
-            <select
-              value={tradeTargetId}
-              onChange={(e) => setTradeTargetId(e.target.value)}
-              style={{ padding: '4px 8px', borderRadius: 6, border: '1px solid rgba(250, 204, 21, 0.35)', background: 'rgba(15, 20, 32, 0.78)', color: '#f8fafc' }}
-            >
-              {allies.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.name} ({a.classId} • {a.gold ?? 0}g)
-                </option>
-              ))}
-            </select>
-            {tradeTargetId && (
-              <>
-                <span style={{ color: '#94a3b8' }}>Gift Gold:</span>
+          <div
+            style={{
+              marginBottom: 14,
+              padding: '10px 12px',
+              borderRadius: 10,
+              background: 'rgba(15, 20, 32, 0.78)',
+              border: '1px solid rgba(250, 204, 21, 0.35)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 8,
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: '0.8rem' }}>
+              <ArrowRightLeft size={14} color="#fde68a" />
+              <strong style={{ color: '#fde68a' }}>Gift or Trade with:</strong>
+              {allies.map((a) => {
+                const selected = targetAlly?.id === a.id;
+                return (
+                  <button
+                    key={a.id}
+                    type="button"
+                    className={`btn ${selected ? 'btn-gold' : ''}`}
+                    style={{ padding: '4px 9px', fontSize: '0.74rem', gap: 6 }}
+                    onClick={() => setTradeTargetId(a.id)}
+                  >
+                    <img
+                      src={getHeroPortrait(a.classId, a.portraitId)}
+                      alt={a.name}
+                      width={18}
+                      height={18}
+                      style={{ width: 18, height: 18, borderRadius: 4, objectFit: 'cover' }}
+                    />
+                    {a.name} ({a.gold ?? 0}g)
+                  </button>
+                );
+              })}
+            </div>
+            {targetAlly && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: '0.78rem' }}>
+                <span style={{ color: '#cbd5e1' }}>
+                  Send Gold to <strong>{targetAlly.name}</strong>:
+                </span>
                 {[5, 10, 25].map((amt) => (
                   <button
                     key={amt}
                     type="button"
                     className="btn"
                     disabled={(hero.gold ?? 0) < amt}
-                    style={{ padding: '3px 8px', fontSize: '0.72rem' }}
-                    onClick={() => onGiftGold(hero.id, tradeTargetId, amt)}
+                    style={{ padding: '3px 9px', fontSize: '0.72rem' }}
+                    onClick={() => {
+                      onGiftGold(hero.id, targetAlly.id, amt);
+                      flashGift(`✓ Sent ${amt}g to ${targetAlly.name}!`);
+                    }}
                   >
                     +{amt}g
                   </button>
@@ -262,16 +352,31 @@ export const CharacterSheetModal: React.FC<Props> = ({
                   <button
                     type="button"
                     className="btn btn-gold"
-                    style={{ padding: '4px 10px', fontSize: '0.74rem' }}
+                    style={{ padding: '4px 11px', fontSize: '0.74rem', marginLeft: 'auto' }}
                     onClick={() => {
-                      onProposeTrade(hero.id, tradeTargetId);
+                      onProposeTrade(hero.id, targetAlly.id);
                       onClose();
                     }}
                   >
-                    <ArrowRightLeft size={12} /> 2-Way Trade
+                    <ArrowRightLeft size={12} /> 2-Way Trade with {targetAlly.name}
                   </button>
                 )}
-              </>
+              </div>
+            )}
+            {giftNotice && (
+              <div
+                style={{
+                  padding: '5px 10px',
+                  borderRadius: 6,
+                  background: 'rgba(16, 185, 129, 0.16)',
+                  border: '1px solid rgba(52, 211, 153, 0.45)',
+                  color: '#6ee7b7',
+                  fontSize: '0.76rem',
+                  fontWeight: 700,
+                }}
+              >
+                {giftNotice}
+              </div>
             )}
           </div>
         )}
@@ -378,13 +483,18 @@ export const CharacterSheetModal: React.FC<Props> = ({
                         <button className="btn" style={{ padding: '3px 8px', fontSize: '0.72rem' }} onClick={() => onUnequip(hero.id, idx)}>
                           Unequip
                         </button>
-                        {allies.length > 0 && tradeTargetId && (
+                        {targetAlly && (
                           <button
                             className="btn"
+                            disabled={inCombat}
+                            title={inCombat ? 'Gifting items is available out of combat' : `Gift ${item.name} to ${targetAlly.name}`}
                             style={{ padding: '3px 8px', fontSize: '0.72rem' }}
-                            onClick={() => onGiveItem(hero.id, tradeTargetId, 'EQUIPPED', idx)}
+                            onClick={() => {
+                              onGiveItem(hero.id, targetAlly.id, 'EQUIPPED', idx);
+                              flashGift(`✓ Gifted ${item.name} to ${targetAlly.name}!`);
+                            }}
                           >
-                            Give →
+                            Gift to {targetAlly.name} →
                           </button>
                         )}
                       </div>
@@ -428,13 +538,18 @@ export const CharacterSheetModal: React.FC<Props> = ({
                         <button className="btn btn-gold" style={{ padding: '3px 8px', fontSize: '0.72rem' }} onClick={() => onEquip(hero.id, idx)}>
                           Equip
                         </button>
-                        {allies.length > 0 && tradeTargetId && (
+                        {targetAlly && (
                           <button
                             className="btn"
+                            disabled={inCombat}
+                            title={inCombat ? 'Gifting items is available out of combat' : `Gift ${item.name} to ${targetAlly.name}`}
                             style={{ padding: '3px 8px', fontSize: '0.72rem' }}
-                            onClick={() => onGiveItem(hero.id, tradeTargetId, 'BACKPACK', idx)}
+                            onClick={() => {
+                              onGiveItem(hero.id, targetAlly.id, 'BACKPACK', idx);
+                              flashGift(`✓ Gifted ${item.name} to ${targetAlly.name}!`);
+                            }}
                           >
-                            Give →
+                            Gift to {targetAlly.name} →
                           </button>
                         )}
                       </div>

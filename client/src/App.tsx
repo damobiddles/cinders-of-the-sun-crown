@@ -926,9 +926,9 @@ export default function App() {
                 className="btn"
                 style={{ padding: '6px 10px', fontSize: '0.78rem' }}
                 onClick={() => setSheetHeroId(activeHero?.id ?? room.heroes[0]?.id ?? null)}
-                title="Open Character Sheet, Loadout & Portrait Picker"
+                title="Open Party Gear, Gifting & 2-Way Trade Hub"
               >
-                <Users size={14} /> Party Sheet
+                <Users size={14} /> Gear &amp; Trade
               </button>
             )}
             {room.overland && (
@@ -1484,6 +1484,7 @@ export default function App() {
                   (r: { ok: boolean; error?: string }) => showError(r?.error)
                 )
               }
+              onSelectHero={(heroId) => setSheetHeroId(heroId)}
               onClose={() => setSheetHeroId(null)}
             />
           );
@@ -1525,10 +1526,10 @@ export default function App() {
             trade={room.pendingTrade}
             heroes={room.heroes}
             playerId={playerId ?? ''}
-            onUpdateOffer={(gold, backpackIndices) =>
+            onUpdateOffer={(gold, backpackIndices, equippedIndices) =>
               getSocket().emit(
                 'trade:update',
-                { gold, backpackIndices },
+                { gold, backpackIndices, equippedIndices },
                 (r: { ok: boolean; error?: string }) => showError(r?.error)
               )
             }

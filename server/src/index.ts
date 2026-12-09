@@ -725,11 +725,17 @@ io.on('connection', (socket) => {
   socket.on(
     'trade:update',
     (
-      payload: { gold: number; backpackIndices: number[] },
+      payload: { gold: number; backpackIndices: number[]; equippedIndices?: number[] },
       cb?: (r: { ok: boolean; error?: string }) => void
     ) => {
       if (!boundRoom || !boundPlayerId) return;
-      const res = rooms.tradeUpdateOffer(boundRoom, boundPlayerId, payload.gold, payload.backpackIndices);
+      const res = rooms.tradeUpdateOffer(
+        boundRoom,
+        boundPlayerId,
+        payload.gold,
+        payload.backpackIndices,
+        payload.equippedIndices ?? []
+      );
       if (!res.ok) return cb?.({ ok: false, error: res.reason });
       cb?.({ ok: true });
       io.to(res.room.roomCode).emit('room:state', publicRoom(res.room));

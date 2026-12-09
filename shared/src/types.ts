@@ -587,6 +587,7 @@ export interface TradeOfferSide {
   playerId: string;
   gold: number;
   backpackIndices: number[];
+  equippedIndices?: number[];
   accepted: boolean;
 }
 

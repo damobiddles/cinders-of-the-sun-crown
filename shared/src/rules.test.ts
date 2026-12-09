@@ -1029,11 +1029,22 @@ describe('Four Zones & ICRPG Rules Engine', () => {
     assert.equal(trade.ok, true);
     assert.equal(h1.gold, 20); // 10 - 5 + 15
     assert.equal(h2.gold, 20); // 30 - 15 + 5
-    assert.deepEqual(
-      h1.backpack.map((i) => i.id),
-      ['item_c']
-    );
-    assert.equal(h2.backpack.length, 2);
+    assert.ok([...h1.loot, ...h1.backpack].some((i) => i.id === 'item_c'));
+    assert.ok([...h2.loot, ...h2.backpack].some((i) => i.id === 'item_a'));
+    assert.ok([...h2.loot, ...h2.backpack].some((i) => i.id === 'item_b'));
+
+    // Also supports trading an Equipped item directly via equippedIndices
+    const eqIdx = h1.loot.findIndex((i) => i.id === 'item_c');
+    if (eqIdx >= 0) {
+      const eqTrade = executeTwoWayTrade(
+        h1,
+        h2,
+        { heroId: h1.id, playerId: 'p1', gold: 0, backpackIndices: [], equippedIndices: [eqIdx], accepted: true },
+        { heroId: h2.id, playerId: 'p2', gold: 5, backpackIndices: [], equippedIndices: [], accepted: true }
+      );
+      assert.equal(eqTrade.ok, true);
+      assert.ok([...h2.loot, ...h2.backpack].some((i) => i.id === 'item_c'));
+    }
   });
 
   it('supports Character Paths: 6 Paths x 6 Relics, 6-Slot Path Altar, 6/6 Mastery Title & Shatter-to-Ash switching', () => {

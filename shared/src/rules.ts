@@ -1449,6 +1449,8 @@ export function executeTwoWayTrade(
 
   const uniqueFromIdx = [...new Set(fromSide.backpackIndices)].sort((a, b) => b - a);
   const uniqueToIdx = [...new Set(toSide.backpackIndices)].sort((a, b) => b - a);
+  const uniqueFromEq = [...new Set(fromSide.equippedIndices ?? [])].sort((a, b) => b - a);
+  const uniqueToEq = [...new Set(toSide.equippedIndices ?? [])].sort((a, b) => b - a);
 
   for (const idx of uniqueFromIdx) {
     if (idx < 0 || idx >= fromHero.backpack.length) {
@@ -1460,20 +1462,41 @@ export function executeTwoWayTrade(
       return { ok: false, reason: `${toHero.name}'s offered item is no longer available.` };
     }
   }
+  for (const idx of uniqueFromEq) {
+    if (idx < 0 || idx >= fromHero.loot.length) {
+      return { ok: false, reason: `${fromHero.name}'s equipped item is no longer available.` };
+    }
+  }
+  for (const idx of uniqueToEq) {
+    if (idx < 0 || idx >= toHero.loot.length) {
+      return { ok: false, reason: `${toHero.name}'s equipped item is no longer available.` };
+    }
+  }
 
   const fromItems: LootCard[] = [];
   for (const idx of uniqueFromIdx) {
     const [item] = fromHero.backpack.splice(idx, 1);
     fromItems.push(item);
   }
+  for (const idx of uniqueFromEq) {
+    const [item] = fromHero.loot.splice(idx, 1);
+    removeItemMaxHp(fromHero, item);
+    fromItems.push(item);
+  }
+
   const toItems: LootCard[] = [];
   for (const idx of uniqueToIdx) {
     const [item] = toHero.backpack.splice(idx, 1);
     toItems.push(item);
   }
+  for (const idx of uniqueToEq) {
+    const [item] = toHero.loot.splice(idx, 1);
+    removeItemMaxHp(toHero, item);
+    toItems.push(item);
+  }
 
-  for (const item of fromItems) toHero.backpack.push(item);
-  for (const item of toItems) fromHero.backpack.push(item);
+  for (const item of fromItems) applyLootToHero(toHero, item);
+  for (const item of toItems) applyLootToHero(fromHero, item);
 
   fromHero.gold = (fromHero.gold ?? 0) - fromGold + toGold;
   toHero.gold = (toHero.gold ?? 0) - toGold + fromGold;

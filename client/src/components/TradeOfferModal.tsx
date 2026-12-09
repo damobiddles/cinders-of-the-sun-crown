@@ -6,7 +6,7 @@ interface Props {
   trade: PendingTradeState;
   heroes: Hero[];
   playerId: string;
-  onUpdateOffer: (gold: number, backpackIndices: number[]) => void;
+  onUpdateOffer: (gold: number, backpackIndices: number[], equippedIndices: number[]) => void;
   onToggleAccept: () => void;
   onCancel: () => void;
 }
@@ -30,11 +30,21 @@ export const TradeOfferModal: React.FC<Props> = ({
   const theirHero = heroes.find((h) => h.id === theirSide.heroId);
   if (!myHero || !theirHero) return null;
 
+  const myEqIndices = mySide.equippedIndices ?? [];
+  const theirEqIndices = theirSide.equippedIndices ?? [];
+
   const toggleIndex = (idx: number) => {
     const next = mySide.backpackIndices.includes(idx)
       ? mySide.backpackIndices.filter((i) => i !== idx)
       : [...mySide.backpackIndices, idx];
-    onUpdateOffer(mySide.gold, next);
+    onUpdateOffer(mySide.gold, next, myEqIndices);
+  };
+
+  const toggleEquippedIndex = (idx: number) => {
+    const next = myEqIndices.includes(idx)
+      ? myEqIndices.filter((i) => i !== idx)
+      : [...myEqIndices, idx];
+    onUpdateOffer(mySide.gold, mySide.backpackIndices, next);
   };
 
   return (
@@ -95,7 +105,7 @@ export const TradeOfferModal: React.FC<Props> = ({
                 min={0}
                 max={myHero.gold ?? 0}
                 value={mySide.gold}
-                onChange={(e) => onUpdateOffer(Math.max(0, Number(e.target.value) || 0), mySide.backpackIndices)}
+                onChange={(e) => onUpdateOffer(Math.max(0, Number(e.target.value) || 0), mySide.backpackIndices, myEqIndices)}
                 style={{
                   width: 80,
                   background: '#11141c',
@@ -108,14 +118,38 @@ export const TradeOfferModal: React.FC<Props> = ({
             </label>
 
             <div style={{ fontSize: 'var(--text-xs)', color: '#94a3b8', marginBottom: 6 }}>
-              Select Backpack Items to Trade:
+              Select Equipped or Backpack Items to Trade:
             </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 200, overflowY: 'auto' }}>
-              {(myHero.backpack ?? []).length === 0 && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 220, overflowY: 'auto' }}>
+              {(myHero.loot ?? []).length === 0 && (myHero.backpack ?? []).length === 0 && (
                 <div style={{ fontSize: 'var(--text-xs)', color: '#64748b', fontStyle: 'italic' }}>
-                  No items in backpack.
+                  No items available to trade.
                 </div>
               )}
+              {(myHero.loot ?? []).map((item, idx) => {
+                const selected = myEqIndices.includes(idx);
+                const rMeta = RARITY_META[item.rarity ?? 'WHITE'];
+                return (
+                  <button
+                    key={`eq_${item.id}_${idx}`}
+                    type="button"
+                    className="btn"
+                    onClick={() => toggleEquippedIndex(idx)}
+                    style={{
+                      justifyContent: 'space-between',
+                      padding: '6px 10px',
+                      fontSize: 'var(--text-xs)',
+                      borderColor: selected ? '#facc15' : rMeta.border,
+                      background: selected ? 'rgba(250, 204, 21, 0.16)' : 'rgba(17, 20, 28, 0.8)',
+                    }}
+                  >
+                    <span style={{ color: rMeta.color, fontWeight: 700 }}>
+                      {item.name} <span style={{ color: '#94a3b8', fontWeight: 500 }}>[Equipped]</span>
+                    </span>
+                    <span>{selected ? '✓ Offered' : 'Add'}</span>
+                  </button>
+                );
+              })}
               {(myHero.backpack ?? []).map((item, idx) => {
                 const selected = mySide.backpackIndices.includes(idx);
                 const rMeta = RARITY_META[item.rarity ?? 'WHITE'];
@@ -162,12 +196,34 @@ export const TradeOfferModal: React.FC<Props> = ({
               {theirSide.gold}g offered
             </div>
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 200, overflowY: 'auto' }}>
-              {theirSide.backpackIndices.length === 0 && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 220, overflowY: 'auto' }}>
+              {theirSide.backpackIndices.length === 0 && theirEqIndices.length === 0 && (
                 <div style={{ fontSize: 'var(--text-xs)', color: '#64748b', fontStyle: 'italic' }}>
                   No items offered yet.
                 </div>
               )}
+              {theirEqIndices.map((idx) => {
+                const item = theirHero.loot?.[idx];
+                if (!item) return null;
+                const rMeta = RARITY_META[item.rarity ?? 'WHITE'];
+                return (
+                  <div
+                    key={`teq_${item.id}_${idx}`}
+                    style={{
+                      padding: '6px 10px',
+                      borderRadius: 8,
+                      border: `1px solid ${rMeta.border}`,
+                      background: 'rgba(17, 20, 28, 0.8)',
+                      fontSize: 'var(--text-xs)',
+                    }}
+                  >
+                    <div style={{ color: rMeta.color, fontWeight: 700 }}>
+                      {item.name} <span style={{ color: '#94a3b8', fontWeight: 500 }}>[Equipped]</span>
+                    </div>
+                    <div style={{ color: '#94a3b8' }}>{item.description}</div>
+                  </div>
+                );
+              })}
               {theirSide.backpackIndices.map((idx) => {
                 const item = theirHero.backpack?.[idx];
                 if (!item) return null;
