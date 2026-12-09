@@ -27,6 +27,7 @@ class SoundEngine {
   private musicAudio: HTMLAudioElement | null = null;
   private ambienceAudio: HTMLAudioElement | null = null;
   private activeSfxAudio: HTMLAudioElement | null = null;
+  private fanfareAudio: HTMLAudioElement | null = null;
 
   private ensureContext(): AudioContext | null {
     if (this.muted) return null;
@@ -64,6 +65,9 @@ class SoundEngine {
 
   setMuted(muted: boolean): void {
     this.muted = muted;
+    if (muted && this.fanfareAudio) {
+      this.fanfareAudio.pause();
+    }
     this.syncMusic();
     this.syncAmbience();
   }
@@ -160,8 +164,32 @@ class SoundEngine {
     this.playClip('/assets/audio/sfx-warhorn.mp3', 0.48);
   }
 
-  playVictory(): void {
-    this.playClip('/assets/audio/sfx-victory.mp3', 0.55);
+  playVictory(onEnded?: () => void): void {
+    if (this.muted || !this.unlocked) {
+      onEnded?.();
+      return;
+    }
+    // Pause background music so the full victory fanfare shines uninterrupted
+    this.setMusicState('NONE');
+    if (this.fanfareAudio) {
+      this.fanfareAudio.pause();
+      this.fanfareAudio.currentTime = 0;
+    }
+    const audio = new Audio('/assets/audio/sfx-victory.mp3');
+    audio.volume = 0.6;
+    this.fanfareAudio = audio;
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      if (this.fanfareAudio === audio) {
+        this.fanfareAudio = null;
+      }
+      onEnded?.();
+    };
+    audio.addEventListener('ended', finish, { once: true });
+    audio.addEventListener('error', finish, { once: true });
+    void audio.play().catch(finish);
   }
 
   playLoot(): void {

@@ -101,7 +101,9 @@ export default function App() {
   const [diceEvent, setDiceEvent] = useState<CombatEvent | null>(null);
   const [duelQueue, setDuelQueue] = useState<CombatEvent[]>([]);
   const [pendingVictory, setPendingVictory] = useState<BattleVictorySummary | null>(null);
+  const [fanfareActive, setFanfareActive] = useState(false);
   const seenVictoryIdRef = useRef<string | null>(null);
+  const playedVictoryFanfareIdRef = useRef<string | null>(null);
   const seenFinalBlowIdRef = useRef<string | null>(null);
   const [underAttackUnitId, setUnderAttackUnitId] = useState<string | null>(null);
   const [popups, setPopups] = useState<Record<string, FloatingPopup>>({});
@@ -173,6 +175,56 @@ export default function App() {
     }
   }, [room, playerId]);
 
+  // Reactive Music & Victory Fanfare choreography:
+  // 1) Keep Combat/Boss music playing through the entire Final Blow clash
+  // 2) The moment Final Blow closes into Battle Victory & Spoils, pause music & play the full Victory Fanfare uninterrupted
+  // 3) Only fade into Explore music after BOTH the fanfare has finished AND the Victory modal is dismissed
+  const hasLivingBoss = Boolean(room?.enemies.some((e) => e.isBoss && e.hp > 0));
+  useEffect(() => {
+    if (!room || room.phase === 'LOBBY') {
+      soundEngine.setMusicState('NONE');
+      soundEngine.setAmbienceState('NONE');
+      return;
+    }
+
+    // Still showing a combat clash (including the Final Blow): hold combat music!
+    if (duelQueue.length > 0 || room.phase === 'COMBAT') {
+      soundEngine.setMusicState(hasLivingBoss ? 'BOSS' : 'COMBAT');
+      soundEngine.setAmbienceState('SANCTUM');
+      return;
+    }
+
+    // Final Blow just finished -> Battle Victory & Spoils is now showing: play full Victory Fanfare once!
+    if (pendingVictory && playedVictoryFanfareIdRef.current !== pendingVictory.id) {
+      playedVictoryFanfareIdRef.current = pendingVictory.id;
+      setFanfareActive(true);
+      soundEngine.setAmbienceState('NONE');
+      soundEngine.playVictory(() => {
+        setFanfareActive(false);
+      });
+      return;
+    }
+
+    // Hold background music silent while the Victory Fanfare is playing or Victory modal is still open
+    if (fanfareActive || pendingVictory) {
+      soundEngine.setMusicState('NONE');
+      return;
+    }
+
+    if (
+      room.phase === 'EXPLORE' ||
+      room.phase === 'OVERLAND' ||
+      room.phase === 'TOWN' ||
+      room.phase === 'LOOT_DRAFT'
+    ) {
+      soundEngine.setMusicState('EXPLORE');
+      soundEngine.setAmbienceState('DUNGEON');
+    } else if (room.phase === 'VICTORY') {
+      soundEngine.setMusicState('NONE');
+      soundEngine.setAmbienceState('NONE');
+    }
+  }, [room?.phase, hasLivingBoss, duelQueue.length, pendingVictory, fanfareActive]);
+
   useEffect(() => {
     const socket = getSocket();
 
@@ -215,30 +267,15 @@ export default function App() {
       }
       setSelectedAbility(null);
 
-      // Adaptive Music, Ambience & Phase Stingers
-      const hasBoss = nextRoom.enemies.some((e) => e.isBoss && e.hp > 0);
-      if (nextRoom.phase === 'EXPLORE' || nextRoom.phase === 'OVERLAND' || nextRoom.phase === 'TOWN') {
-        soundEngine.setMusicState('EXPLORE');
-        soundEngine.setAmbienceState('DUNGEON');
-      } else if (nextRoom.phase === 'COMBAT') {
+      // Combat portrait preloading & phase entry stingers (music transitions are handled reactively below
+      // so Combat music stays playing through the Final Blow and the Victory Fanfare finishes cleanly)
+      if (nextRoom.phase === 'COMBAT') {
         preloadCombatPortraits(nextRoom.heroes, nextRoom.enemies);
-        soundEngine.setMusicState(hasBoss ? 'BOSS' : 'COMBAT');
-        soundEngine.setAmbienceState('SANCTUM');
         if (prevPhaseRef.current !== 'COMBAT') {
           soundEngine.playWarHorn();
         }
-      } else if (nextRoom.phase === 'LOOT_DRAFT') {
-        soundEngine.setMusicState('EXPLORE');
-        soundEngine.setAmbienceState('DUNGEON');
-        if (prevPhaseRef.current !== 'LOOT_DRAFT') {
-          soundEngine.playLoot();
-        }
-      } else if (nextRoom.phase === 'VICTORY') {
-        soundEngine.setMusicState('NONE');
-        soundEngine.setAmbienceState('NONE');
-        if (prevPhaseRef.current !== 'VICTORY') {
-          soundEngine.playVictory();
-        }
+      } else if (nextRoom.phase === 'LOOT_DRAFT' && prevPhaseRef.current !== 'LOOT_DRAFT' && !recentFinalBlow) {
+        soundEngine.playLoot();
       }
       prevPhaseRef.current = nextRoom.phase;
 

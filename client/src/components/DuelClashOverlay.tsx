@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { CombatEvent, Enemy, Hero } from '@four-zones/shared';
 import { getEnemyPortrait, getHeroPortrait } from '../assets/artMap.ts';
 import { Dice3DOverlay } from './Dice3DOverlay.tsx';
@@ -24,6 +24,8 @@ interface Props {
  * Stage 4 (settled): Result reveals (Nat 20 / Nat 1 / Hit / Miss), impact shake & HP drain
  * Stage 5 (+320ms): Continue button fades in & Space/Enter unlocks
  */
+const AUTO_CONTINUE_MS = 4000;
+
 export const DuelClashOverlay: React.FC<Props> = ({
   event,
   queueRemaining = 0,
@@ -35,8 +37,16 @@ export const DuelClashOverlay: React.FC<Props> = ({
 }) => {
   const hasDice = event.d20Roll !== undefined || event.effortRoll !== undefined;
   const [stage, setStage] = useState<1 | 2 | 3 | 4 | 5>(1);
+  const [remainingMs, setRemainingMs] = useState(AUTO_CONTINUE_MS);
+  const continuedRef = useRef(false);
 
   const [diceSettled, setDiceSettled] = useState(false);
+
+  const triggerContinue = useCallback(() => {
+    if (continuedRef.current) return;
+    continuedRef.current = true;
+    onContinue();
+  }, [onContinue]);
 
   useEffect(() => {
     // Align all connected clients to the server's synchronized clash start timestamp (capped to 400ms)
@@ -80,12 +90,27 @@ export const DuelClashOverlay: React.FC<Props> = ({
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
-        onContinue();
+        triggerContinue();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [stage, canContinue, onContinue]);
+  }, [stage, canContinue, triggerContinue]);
+
+  useEffect(() => {
+    if (stage < 5 || !canContinue) return;
+    const startedAt = Date.now();
+    setRemainingMs(AUTO_CONTINUE_MS);
+    const id = setInterval(() => {
+      const left = Math.max(0, AUTO_CONTINUE_MS - (Date.now() - startedAt));
+      setRemainingMs(left);
+      if (left <= 0) {
+        clearInterval(id);
+        triggerContinue();
+      }
+    }, 50);
+    return () => clearInterval(id);
+  }, [stage, canContinue, triggerContinue]);
 
   if (!event.targetId || (event.actorSide !== 'HERO' && event.actorSide !== 'ENEMY')) {
     return null;
@@ -363,15 +388,39 @@ export const DuelClashOverlay: React.FC<Props> = ({
                 <button
                   type="button"
                   className="btn btn-gold clash-continue-fade"
-                  style={{ width: '100%', padding: '10px 18px', fontSize: 'var(--text-base)', marginTop: 4 }}
-                  onClick={onContinue}
+                  style={{
+                    position: 'relative',
+                    overflow: 'hidden',
+                    width: '100%',
+                    padding: '10px 18px 12px',
+                    fontSize: 'var(--text-base)',
+                    marginTop: 4,
+                  }}
+                  onClick={triggerContinue}
                 >
-                  {isFinalBlow
-                    ? 'Claim Victory & Spoils'
-                    : queueRemaining > 0
-                      ? `Continue (${queueRemaining} more)`
-                      : 'Continue'}{' '}
+                  <span>
+                    {isFinalBlow
+                      ? 'Claim Victory & Spoils'
+                      : queueRemaining > 0
+                        ? `Continue (${queueRemaining} more)`
+                        : 'Continue'}{' '}
+                    <span style={{ opacity: 0.8, fontWeight: 600 }}>
+                      ({Math.max(1, Math.ceil(remainingMs / 1000))}s)
+                    </span>
+                  </span>{' '}
                   <ArrowRight size={16} />
+                  <span
+                    aria-hidden="true"
+                    style={{
+                      position: 'absolute',
+                      left: 0,
+                      bottom: 0,
+                      height: 3,
+                      width: `${Math.max(0, Math.min(100, (remainingMs / AUTO_CONTINUE_MS) * 100))}%`,
+                      background: 'linear-gradient(90deg, #fef08a, #f59e0b)',
+                      transition: 'width 50ms linear',
+                    }}
+                  />
                 </button>
               ) : (
                 <div
