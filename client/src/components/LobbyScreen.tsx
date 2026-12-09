@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import {
   CLASS_TEMPLATES,
   PATH_CATALOG,
+  createHeroFromDraft,
   getEffectiveAC,
   type GameMode,
   type GameRoomState,
@@ -12,32 +13,27 @@ import {
 } from '@four-zones/shared';
 import { HeroBuilderModal } from './HeroBuilderModal.tsx';
 import { SiteFooter } from './SiteFooter.tsx';
-import { apiUrl } from '../socket.ts';
+import { getHeroPortrait } from '../assets/artMap.ts';
 import {
+  deleteMyCampaign,
   deleteMyHero,
   downloadHeroJson,
+  loadMyCampaigns,
   loadMyHeroes,
   parseHeroJsonText,
+  upsertMyHero,
+  type PrivateSavedCampaign,
 } from '../utils/heroRoster.ts';
-import { Shield, Swords, Users, Plus, Trash2, Play, Copy, Compass, Zap, Download, Upload } from 'lucide-react';
-
-interface SavedCampaignMeta {
-  roomCode: string;
-  partySummary: string;
-  avgLevel: number;
-  gold: number;
-  clearedDungeons: number;
-  savedAt: string;
-}
+import { Shield, Swords, Users, Plus, Trash2, Play, Copy, Compass, Zap, Download, Upload, Check, Lock } from 'lucide-react';
 
 interface Props {
   room: GameRoomState | null;
   playerId: string | null;
   error: string | null;
-  onCreateRoom: (playerName: string, mode: GameMode) => void;
-  onQuickStart: (playerName: string, classId: HeroClassId) => void;
-  onJoinRoom: (roomCode: string, playerName: string) => void;
-  onLoadCampaign: (roomCode: string, playerName: string) => void;
+  onCreateRoom: (playerName: string, mode: GameMode, hero?: Hero) => void;
+  onQuickStart: (playerName: string, classId: HeroClassId, hero?: Hero) => void;
+  onJoinRoom: (roomCode: string, playerName: string, hero?: Hero) => void;
+  onLoadCampaign: (roomCode: string, playerName: string, hostToken: string) => void;
   onSetMode: (mode: GameMode) => void;
   onAddHero: (draft: HeroDraftInput) => void;
   onImportHero: (hero: Hero) => void;
@@ -66,11 +62,16 @@ export const LobbyScreen: React.FC<Props> = ({
   const [createMode, setCreateMode] = useState<GameMode>('CAMPAIGN');
   const [quickClass, setQuickClass] = useState<HeroClassId>('WARRIOR');
   const [showBuilder, setShowBuilder] = useState(false);
-  const [savedCampaigns, setSavedCampaigns] = useState<SavedCampaignMeta[]>([]);
+  const [showHomeBuilder, setShowHomeBuilder] = useState(false);
+  const [savedCampaigns, setSavedCampaigns] = useState<PrivateSavedCampaign[]>(() => loadMyCampaigns());
   const [myHeroes, setMyHeroes] = useState<SavedHeroRecord[]>(() => loadMyHeroes());
+  const [selectedHeroId, setSelectedHeroId] = useState<string | null>(() => loadMyHeroes()[0]?.hero.id ?? null);
   // UK GDPR: Form privacy consent checkbox MUST start unchecked by default
   const [privacyAccepted, setPrivacyAccepted] = useState(false);
   const [consentError, setConsentError] = useState<string | null>(null);
+
+  const selectedHero: Hero | undefined =
+    myHeroes.find((r) => r.hero.id === selectedHeroId)?.hero ?? undefined;
 
   const requireConsent = (action: () => void) => {
     if (!privacyAccepted) {
@@ -83,10 +84,12 @@ export const LobbyScreen: React.FC<Props> = ({
 
   useEffect(() => {
     if (room) return;
-    fetch(apiUrl('/api/campaigns'))
-      .then((r) => r.json())
-      .then((d) => setSavedCampaigns(d.campaigns ?? []))
-      .catch(() => {});
+    setSavedCampaigns(loadMyCampaigns());
+    const freshHeroes = loadMyHeroes();
+    setMyHeroes(freshHeroes);
+    setSelectedHeroId((prev) =>
+      prev && freshHeroes.some((r) => r.hero.id === prev) ? prev : freshHeroes[0]?.hero.id ?? null
+    );
   }, [room]);
 
   if (!room) {
@@ -204,6 +207,172 @@ export const LobbyScreen: React.FC<Props> = ({
           )}
         </div>
 
+        {/* YOUR CHARACTERS — Personal Browser Roster */}
+        <div className="stone-panel" style={{ padding: 22, marginBottom: 20, borderColor: 'rgba(250, 204, 21, 0.35)' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 12, marginBottom: 12 }}>
+            <div>
+              <h2 style={{ margin: '0 0 4px', color: 'var(--gold-bright)', fontSize: '1.18rem' }}>
+                Your Characters ({myHeroes.length})
+              </h2>
+              <p style={{ margin: 0, color: '#cbd5e1', fontSize: '0.84rem' }}>
+                Create or select a character to bring into any solo or multiplayer room. XP, loot, gold &amp; Path Relics auto-save on this device.
+              </p>
+            </div>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="btn btn-gold"
+                style={{ padding: '7px 13px', fontSize: '0.82rem' }}
+                onClick={() => setShowHomeBuilder(true)}
+              >
+                <Plus size={15} /> Create Character
+              </button>
+              <label className="btn" style={{ padding: '7px 12px', fontSize: '0.82rem', cursor: 'pointer' }}>
+                <Upload size={14} /> Import .hero.json
+                <input
+                  type="file"
+                  accept=".json,application/json"
+                  style={{ display: 'none' }}
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    file.text().then((txt) => {
+                      const parsed = parseHeroJsonText(txt);
+                      if (parsed) {
+                        upsertMyHero(parsed);
+                        setMyHeroes(loadMyHeroes());
+                        setSelectedHeroId(parsed.id);
+                      }
+                    });
+                    e.target.value = '';
+                  }}
+                />
+              </label>
+            </div>
+          </div>
+
+          {myHeroes.length === 0 ? (
+            <div
+              style={{
+                padding: '16px 18px',
+                borderRadius: 10,
+                border: '1px dashed rgba(250, 204, 21, 0.28)',
+                background: 'rgba(17, 20, 28, 0.65)',
+                color: '#cbd5e1',
+                fontSize: '0.84rem',
+              }}
+            >
+              No saved characters yet. Click <strong>Create Character</strong> to forge one now — or start a <strong>Quick Adventure</strong> below and your character will automatically appear here.
+            </div>
+          ) : (
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 10 }}>
+              {myHeroes.map((rec) => {
+                const sh = rec.hero;
+                const isSelected = sh.id === selectedHeroId;
+                const pLabel = sh.activePathId
+                  ? `${PATH_CATALOG[sh.activePathId].name} ${sh.pathItems?.length ?? 0}/6`
+                  : null;
+                return (
+                  <div
+                    key={sh.id}
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => setSelectedHeroId(isSelected ? null : sh.id)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        setSelectedHeroId(isSelected ? null : sh.id);
+                      }
+                    }}
+                    style={{
+                      padding: 10,
+                      borderRadius: 10,
+                      background: isSelected ? 'rgba(212, 168, 75, 0.14)' : '#11141c',
+                      border: isSelected
+                        ? '2px solid var(--gold-bright)'
+                        : '1px solid var(--stone-border)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 10,
+                      cursor: 'pointer',
+                      transition: 'border-color 120ms ease, background 120ms ease',
+                    }}
+                  >
+                    <img
+                      src={getHeroPortrait(sh.classId, sh.portraitId)}
+                      alt={sh.name}
+                      width={48}
+                      height={48}
+                      style={{
+                        width: 48,
+                        height: 48,
+                        borderRadius: 8,
+                        objectFit: 'cover',
+                        border: isSelected ? '1px solid var(--gold-bright)' : '1px solid rgba(255,255,255,0.16)',
+                        flexShrink: 0,
+                      }}
+                    />
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                        <strong style={{ color: '#fef08a', fontSize: '0.92rem' }}>{sh.name}</strong>
+                        {isSelected && (
+                          <span
+                            className="badge"
+                            style={{
+                              background: 'rgba(250, 204, 21, 0.22)',
+                              color: '#fef08a',
+                              fontSize: '0.68rem',
+                              padding: '1px 6px',
+                            }}
+                          >
+                            <Check size={10} style={{ verticalAlign: 'middle', marginRight: 2 }} />
+                            Selected
+                          </span>
+                        )}
+                      </div>
+                      <div style={{ fontSize: '0.75rem', color: '#cbd5e1', marginTop: 2 }}>
+                        Lv{sh.level ?? 1} {CLASS_TEMPLATES[sh.classId].title} • {sh.gold ?? 0}g
+                        {pLabel ? ` • ${pLabel}` : ''}
+                      </div>
+                    </div>
+                    <div
+                      style={{ display: 'flex', gap: 4, flexShrink: 0 }}
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <button
+                        type="button"
+                        className="btn"
+                        style={{ padding: '4px 6px' }}
+                        title="Download .hero.json backup"
+                        aria-label={`Download ${sh.name}`}
+                        onClick={() => downloadHeroJson(sh)}
+                      >
+                        <Download size={12} />
+                      </button>
+                      <button
+                        type="button"
+                        className="btn"
+                        style={{ padding: '4px 6px', color: '#fca5a5' }}
+                        title="Delete character from this device"
+                        aria-label={`Delete ${sh.name}`}
+                        onClick={() => {
+                          const next = deleteMyHero(sh.id);
+                          setMyHeroes(next);
+                          if (selectedHeroId === sh.id) {
+                            setSelectedHeroId(next[0]?.hero.id ?? null);
+                          }
+                        }}
+                      >
+                        <Trash2 size={12} />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
         <div className="stone-panel" style={{ padding: 22, marginBottom: 20, borderColor: 'rgba(250, 204, 21, 0.4)' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 14 }}>
             <div style={{ flex: '1 1 300px' }}>
@@ -211,28 +380,36 @@ export const LobbyScreen: React.FC<Props> = ({
                 <Zap size={18} /> Quick Adventure (1-Click Play)
               </h2>
               <p style={{ margin: 0, color: '#cbd5e1', fontSize: '0.86rem' }}>
-                Pick your hero class and jump straight onto the Overland Map with 3 AI companions.
+                {selectedHero
+                  ? `Jump straight onto the Overland Map with ${selectedHero.name} (Lv${selectedHero.level ?? 1} ${CLASS_TEMPLATES[selectedHero.classId].title}) and 3 AI companions.`
+                  : 'Pick a starter class and jump straight onto the Overland Map with 3 AI companions.'}
               </p>
             </div>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-              {(['WARRIOR', 'RANGER', 'MAGE', 'CLERIC'] as HeroClassId[]).map((c) => (
-                <button
-                  key={c}
-                  type="button"
-                  className={`btn ${quickClass === c ? 'btn-gold' : ''}`}
-                  style={{ padding: '7px 12px', fontSize: '0.78rem' }}
-                  onClick={() => setQuickClass(c)}
-                >
-                  {CLASS_TEMPLATES[c].title}
-                </button>
-              ))}
+              {!selectedHero &&
+                (['WARRIOR', 'RANGER', 'MAGE', 'CLERIC'] as HeroClassId[]).map((c) => (
+                  <button
+                    key={c}
+                    type="button"
+                    className={`btn ${quickClass === c ? 'btn-gold' : ''}`}
+                    style={{ padding: '7px 12px', fontSize: '0.78rem' }}
+                    onClick={() => setQuickClass(c)}
+                  >
+                    {CLASS_TEMPLATES[c].title}
+                  </button>
+                ))}
               <button
                 type="button"
                 className="btn btn-gold"
                 style={{ padding: '9px 18px', fontSize: '0.92rem', fontWeight: 800 }}
-                onClick={() => requireConsent(() => onQuickStart(playerName, quickClass))}
+                onClick={() =>
+                  requireConsent(() =>
+                    onQuickStart(playerName, selectedHero?.classId ?? quickClass, selectedHero)
+                  )
+                }
               >
-                <Play size={16} /> Start Quick Adventure
+                <Play size={16} />{' '}
+                {selectedHero ? `Play as ${selectedHero.name}` : 'Start Quick Adventure'}
               </button>
             </div>
           </div>
@@ -272,9 +449,10 @@ export const LobbyScreen: React.FC<Props> = ({
             <button
               className="btn btn-gold"
               style={{ width: '100%' }}
-              onClick={() => requireConsent(() => onCreateRoom(playerName, createMode))}
+              onClick={() => requireConsent(() => onCreateRoom(playerName, createMode, selectedHero))}
             >
-              <Swords size={16} /> Create Room
+              <Swords size={16} />{' '}
+              {selectedHero ? `Create Room with ${selectedHero.name}` : 'Create Room'}
             </button>
           </div>
 
@@ -283,7 +461,9 @@ export const LobbyScreen: React.FC<Props> = ({
               Join Existing Table
             </h2>
             <p style={{ color: '#94a3b8', fontSize: '0.9rem' }}>
-              Enter the 5-letter room code shared by your party host.
+              {selectedHero
+                ? `Enter your host's room code to drop in immediately as ${selectedHero.name} (Lv${selectedHero.level ?? 1} ${CLASS_TEMPLATES[selectedHero.classId].title}).`
+                : 'Enter the 5-letter room code shared by your party host.'}
             </p>
             <input
               value={joinCode}
@@ -307,20 +487,24 @@ export const LobbyScreen: React.FC<Props> = ({
               className="btn"
               style={{ width: '100%' }}
               disabled={joinCode.trim().length < 4}
-              onClick={() => requireConsent(() => onJoinRoom(joinCode.trim(), playerName))}
+              onClick={() =>
+                requireConsent(() => onJoinRoom(joinCode.trim(), playerName, selectedHero))
+              }
             >
-              <Users size={16} /> Join Room
+              <Users size={16} />{' '}
+              {selectedHero ? `Join Room with ${selectedHero.name}` : 'Join Room'}
             </button>
           </div>
         </div>
 
         {savedCampaigns.length > 0 && (
           <div className="stone-panel" style={{ padding: 20, marginTop: 20 }}>
-            <h3 style={{ marginTop: 0, color: 'var(--gold-bright)', fontSize: '1.05rem' }}>
-              <Compass size={16} style={{ verticalAlign: 'middle', marginRight: 6 }} />
-              Resume Saved Realm Campaigns
+            <h3 style={{ marginTop: 0, color: 'var(--gold-bright)', fontSize: '1.05rem', display: 'flex', alignItems: 'center', gap: 6 }}>
+              <Lock size={15} />
+              <Compass size={16} />
+              Your Saved Campaigns (Private to This Device)
             </h3>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 10 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 10 }}>
               {savedCampaigns.map((c) => (
                 <div
                   key={c.roomCode}
@@ -339,13 +523,27 @@ export const LobbyScreen: React.FC<Props> = ({
                     <strong style={{ color: 'var(--gold-bright)' }}>Room {c.roomCode}</strong> • Lv {c.avgLevel} • {c.gold}g • {c.clearedDungeons}/4 Dungeons
                     <div style={{ fontSize: '0.74rem', color: '#94a3b8', marginTop: 2 }}>{c.partySummary}</div>
                   </div>
-                  <button
-                    className="btn btn-gold"
-                    style={{ padding: '6px 12px', fontSize: '0.78rem' }}
-                    onClick={() => requireConsent(() => onLoadCampaign(c.roomCode, playerName))}
-                  >
-                    Resume
-                  </button>
+                  <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+                    <button
+                      className="btn btn-gold"
+                      style={{ padding: '6px 12px', fontSize: '0.78rem' }}
+                      onClick={() =>
+                        requireConsent(() => onLoadCampaign(c.roomCode, playerName, c.hostToken))
+                      }
+                    >
+                      Resume
+                    </button>
+                    <button
+                      type="button"
+                      className="btn"
+                      style={{ padding: '6px 8px', color: '#fca5a5' }}
+                      title="Forget saved campaign on this device"
+                      aria-label={`Remove saved campaign ${c.roomCode}`}
+                      onClick={() => setSavedCampaigns(deleteMyCampaign(c.roomCode))}
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
                 </div>
               ))}
             </div>
@@ -353,6 +551,20 @@ export const LobbyScreen: React.FC<Props> = ({
         )}
         </main>
         <SiteFooter onOpenCookieSettings={onOpenCookieSettings} />
+        {showHomeBuilder && (
+          <HeroBuilderModal
+            hideAiOption
+            submitLabel="Save Character"
+            onClose={() => setShowHomeBuilder(false)}
+            onSubmit={(draft) => {
+              const created = createHeroFromDraft({ ...draft, isAiCompanion: false }, 'local');
+              upsertMyHero(created);
+              setMyHeroes(loadMyHeroes());
+              setSelectedHeroId(created.id);
+              setShowHomeBuilder(false);
+            }}
+          />
+        )}
       </div>
     );
   }
@@ -529,10 +741,10 @@ export const LobbyScreen: React.FC<Props> = ({
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 10 }}>
               <div>
                 <strong style={{ color: 'var(--gold-bright)', fontSize: '0.92rem' }}>
-                  My Saved Heroes ({myHeroes.length})
+                  Your Characters ({myHeroes.length})
                 </strong>
                 <div style={{ fontSize: '0.76rem', color: '#cbd5e1' }}>
-                  Your heroes auto-save here with all XP, loot, gold &amp; Path Relics so you can bring them to any table.
+                  Your characters auto-save here with all XP, loot, gold &amp; Path Relics so you can bring them to any table.
                 </div>
               </div>
               <label className="btn" style={{ padding: '5px 11px', fontSize: '0.76rem', cursor: 'pointer' }}>

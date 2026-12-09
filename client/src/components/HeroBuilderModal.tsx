@@ -11,12 +11,19 @@ import { HERO_PORTRAIT_GALLERY, getHeroPortrait } from '../assets/artMap.ts';
 interface Props {
   onClose: () => void;
   onSubmit: (draft: HeroDraftInput) => void;
+  hideAiOption?: boolean;
+  submitLabel?: string;
 }
 
 const CLASSES: HeroClassId[] = ['WARRIOR', 'RANGER', 'MAGE', 'CLERIC'];
 const STATS: StatKey[] = ['STR', 'DEX', 'CON', 'INT', 'WIS', 'CHA'];
 
-export const HeroBuilderModal: React.FC<Props> = ({ onClose, onSubmit }) => {
+export const HeroBuilderModal: React.FC<Props> = ({
+  onClose,
+  onSubmit,
+  hideAiOption = false,
+  submitLabel = 'Add Hero to Party',
+}) => {
   const [classId, setClassId] = useState<HeroClassId>('WARRIOR');
   const [name, setName] = useState('Kaelen');
   const [portraitId, setPortraitId] = useState<string>('warrior-default');
@@ -171,26 +178,28 @@ export const HeroBuilderModal: React.FC<Props> = ({ onClose, onSubmit }) => {
             />
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'flex-end' }}>
-            <label
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 8,
-                cursor: 'pointer',
-                fontWeight: 600,
-                fontSize: '0.88rem',
-                paddingBottom: 6,
-              }}
-            >
-              <input
-                type="checkbox"
-                checked={isAiCompanion}
-                onChange={(e) => setIsAiCompanion(e.target.checked)}
-              />
-              Recruit as AI Companion
-            </label>
-          </div>
+          {!hideAiOption && (
+            <div style={{ display: 'flex', alignItems: 'flex-end' }}>
+              <label
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 8,
+                  cursor: 'pointer',
+                  fontWeight: 600,
+                  fontSize: '0.88rem',
+                  paddingBottom: 6,
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={isAiCompanion}
+                  onChange={(e) => setIsAiCompanion(e.target.checked)}
+                />
+                Recruit as AI Companion
+              </label>
+            </div>
+          )}
         </div>
 
         <div style={{ marginBottom: 14 }}>
@@ -311,14 +320,14 @@ export const HeroBuilderModal: React.FC<Props> = ({ onClose, onSubmit }) => {
                 name,
                 classId,
                 portraitId,
-                isAiCompanion,
+                isAiCompanion: hideAiOption ? false : isAiCompanion,
                 bonusStat1,
                 bonusStat2,
                 startingLootId,
               })
             }
           >
-            Add Hero to Party
+            {submitLabel}
           </button>
         </div>
       </div>

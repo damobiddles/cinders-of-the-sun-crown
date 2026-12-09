@@ -73,3 +73,49 @@ export function parseHeroJsonText(text: string): Hero | null {
     return null;
   }
 }
+
+export interface PrivateSavedCampaign {
+  roomCode: string;
+  hostToken: string;
+  partySummary: string;
+  avgLevel: number;
+  gold: number;
+  clearedDungeons: number;
+  savedAt: string;
+}
+
+const CAMPAIGNS_STORAGE_KEY = 'csc_my_campaigns_v1';
+
+export function loadMyCampaigns(): PrivateSavedCampaign[] {
+  try {
+    const raw = localStorage.getItem(CAMPAIGNS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as PrivateSavedCampaign[];
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((c) => c && typeof c.roomCode === 'string' && typeof c.hostToken === 'string')
+      .sort((a, b) => b.savedAt.localeCompare(a.savedAt));
+  } catch {
+    return [];
+  }
+}
+
+export function upsertMyCampaign(entry: PrivateSavedCampaign): void {
+  try {
+    const existing = loadMyCampaigns().filter((c) => c.roomCode !== entry.roomCode);
+    const next = [entry, ...existing].slice(0, 12);
+    localStorage.setItem(CAMPAIGNS_STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    // ignore
+  }
+}
+
+export function deleteMyCampaign(roomCode: string): PrivateSavedCampaign[] {
+  const next = loadMyCampaigns().filter((c) => c.roomCode !== roomCode);
+  try {
+    localStorage.setItem(CAMPAIGNS_STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    // ignore
+  }
+  return next;
+}

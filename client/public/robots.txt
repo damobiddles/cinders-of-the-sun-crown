@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://cindersofthesuncrown.example/sitemap.xml
+Sitemap: https://cindersofthesuncrown.netlify.app/sitemap.xml

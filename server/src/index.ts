@@ -4,9 +4,13 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import cors from 'cors';
 import { Server } from 'socket.io';
-import type { GameMode, HeroClassId, HeroDraftInput, PlayerZone } from '@four-zones/shared';
+import type { GameMode, GameRoomState, HeroClassId, HeroDraftInput, PlayerZone } from '@four-zones/shared';
 import { RoomManager } from './roomManager.js';
-import { listSavedCampaigns } from './campaignStore.js';
+
+function publicRoom(room: GameRoomState): GameRoomState {
+  const { hostToken: _secret, ...safe } = room;
+  return safe;
+}
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const allowedOrigins = process.env.CORS_ORIGIN
@@ -32,8 +36,9 @@ app.get('/api/health', (_req, res) => {
   res.json({ ok: true, service: 'cinders-of-the-sun-crown' });
 });
 
+// Privacy: Never list other players' saved campaigns publicly
 app.get('/api/campaigns', (_req, res) => {
-  res.json({ campaigns: listSavedCampaigns() });
+  res.json({ campaigns: [] });
 });
 
 // Serve built client in production if present
@@ -43,7 +48,7 @@ app.use(express.static(clientDist));
 function broadcastAndScheduleAi(roomCode: string): void {
   const room = rooms.getRoom(roomCode);
   if (!room) return;
-  io.to(room.roomCode).emit('room:state', room);
+  io.to(room.roomCode).emit('room:state', publicRoom(room));
 
   if (room.phase !== 'COMBAT') return;
   if (room.awaitingClashAck) return;
@@ -86,47 +91,47 @@ io.on('connection', (socket) => {
   socket.on(
     'room:create',
     (
-      payload: { playerName: string; mode: GameMode },
-      cb: (res: { ok: boolean; roomCode?: string; playerId?: string; error?: string }) => void
+      payload: { playerName: string; mode: GameMode; hero?: unknown },
+      cb: (res: { ok: boolean; roomCode?: string; playerId?: string; hostToken?: string; error?: string }) => void
     ) => {
-      const { room, playerId } = rooms.createRoom(payload.playerName, payload.mode);
+      const { room, playerId, hostToken } = rooms.createRoom(payload.playerName, payload.mode, payload.hero);
       boundRoom = room.roomCode;
       boundPlayerId = playerId;
       socket.join(room.roomCode);
-      cb({ ok: true, roomCode: room.roomCode, playerId });
-      io.to(room.roomCode).emit('room:state', room);
+      cb({ ok: true, roomCode: room.roomCode, playerId, hostToken });
+      io.to(room.roomCode).emit('room:state', publicRoom(room));
     }
   );
 
   socket.on(
     'room:quickStart',
     (
-      payload: { playerName: string; classId: HeroClassId },
-      cb: (res: { ok: boolean; roomCode?: string; playerId?: string; error?: string }) => void
+      payload: { playerName: string; classId: HeroClassId; hero?: unknown },
+      cb: (res: { ok: boolean; roomCode?: string; playerId?: string; hostToken?: string; error?: string }) => void
     ) => {
-      const res = rooms.quickStartRoom(payload.playerName, payload.classId);
+      const res = rooms.quickStartRoom(payload.playerName, payload.classId, payload.hero);
       if (!res.ok) return cb({ ok: false, error: res.reason });
       boundRoom = res.room.roomCode;
       boundPlayerId = res.playerId;
       socket.join(res.room.roomCode);
-      cb({ ok: true, roomCode: res.room.roomCode, playerId: res.playerId });
-      io.to(res.room.roomCode).emit('room:state', res.room);
+      cb({ ok: true, roomCode: res.room.roomCode, playerId: res.playerId, hostToken: res.hostToken });
+      io.to(res.room.roomCode).emit('room:state', publicRoom(res.room));
     }
   );
 
   socket.on(
     'room:join',
     (
-      payload: { roomCode: string; playerName: string },
+      payload: { roomCode: string; playerName: string; hero?: unknown },
       cb: (res: { ok: boolean; roomCode?: string; playerId?: string; error?: string }) => void
     ) => {
-      const res = rooms.joinRoom(payload.roomCode, payload.playerName);
+      const res = rooms.joinRoom(payload.roomCode, payload.playerName, payload.hero);
       if (!res.ok) return cb({ ok: false, error: res.reason });
       boundRoom = res.room.roomCode;
       boundPlayerId = res.playerId;
       socket.join(res.room.roomCode);
       cb({ ok: true, roomCode: res.room.roomCode, playerId: res.playerId });
-      io.to(res.room.roomCode).emit('room:state', res.room);
+      io.to(res.room.roomCode).emit('room:state', publicRoom(res.room));
     }
   );
 
@@ -142,7 +147,7 @@ io.on('connection', (socket) => {
       boundPlayerId = payload.playerId;
       socket.join(room.roomCode);
       cb({ ok: true });
-      io.to(room.roomCode).emit('room:state', room);
+      io.to(room.roomCode).emit('room:state', publicRoom(room));
     }
   );
 
@@ -151,7 +156,7 @@ io.on('connection', (socket) => {
     const res = rooms.setGameMode(boundRoom, boundPlayerId, payload.mode);
     if (!res.ok) return cb?.({ ok: false, error: res.reason });
     cb?.({ ok: true });
-    io.to(res.room.roomCode).emit('room:state', res.room);
+    io.to(res.room.roomCode).emit('room:state', publicRoom(res.room));
   });
 
   socket.on('lobby:addHero', (payload: HeroDraftInput, cb?: (r: { ok: boolean; error?: string }) => void) => {
@@ -159,7 +164,7 @@ io.on('connection', (socket) => {
     const res = rooms.addHero(boundRoom, boundPlayerId, payload);
     if (!res.ok) return cb?.({ ok: false, error: res.reason });
     cb?.({ ok: true });
-    io.to(res.room.roomCode).emit('room:state', res.room);
+    io.to(res.room.roomCode).emit('room:state', publicRoom(res.room));
   });
 
   socket.on(
@@ -169,7 +174,7 @@ io.on('connection', (socket) => {
       const res = rooms.importSavedHero(boundRoom, boundPlayerId, payload?.hero);
       if (!res.ok) return cb?.({ ok: false, error: res.reason });
       cb?.({ ok: true });
-      io.to(res.room.roomCode).emit('room:state', res.room);
+      io.to(res.room.roomCode).emit('room:state', publicRoom(res.room));
     }
   );
 
@@ -178,7 +183,7 @@ io.on('connection', (socket) => {
     const res = rooms.removeHero(boundRoom, boundPlayerId, payload.heroId);
     if (!res.ok) return cb?.({ ok: false, error: res.reason });
     cb?.({ ok: true });
-    io.to(res.room.roomCode).emit('room:state', res.room);
+    io.to(res.room.roomCode).emit('room:state', publicRoom(res.room));
   });
 
   socket.on('lobby:start', (cb?: (r: { ok: boolean; error?: string }) => void) => {
@@ -294,16 +299,16 @@ io.on('connection', (socket) => {
   socket.on(
     'campaign:load',
     (
-      payload: { roomCode: string; playerName: string },
+      payload: { roomCode: string; playerName: string; hostToken?: string },
       cb: (res: { ok: boolean; roomCode?: string; playerId?: string; error?: string }) => void
     ) => {
-      const res = rooms.loadSavedCampaign(payload.roomCode, payload.playerName);
+      const res = rooms.loadSavedCampaign(payload.roomCode, payload.playerName, payload.hostToken);
       if (!res.ok) return cb({ ok: false, error: res.reason });
       boundRoom = res.room.roomCode;
       boundPlayerId = res.playerId;
       socket.join(res.room.roomCode);
       cb({ ok: true, roomCode: res.room.roomCode, playerId: res.playerId });
-      io.to(res.room.roomCode).emit('room:state', res.room);
+      io.to(res.room.roomCode).emit('room:state', publicRoom(res.room));
     }
   );
 
@@ -327,7 +332,7 @@ io.on('connection', (socket) => {
     const res = rooms.overlandEnterTown(boundRoom, boundPlayerId);
     if (!res.ok) return cb?.({ ok: false, error: res.reason });
     cb?.({ ok: true });
-    io.to(res.room.roomCode).emit('room:state', res.room);
+    io.to(res.room.roomCode).emit('room:state', publicRoom(res.room));
   });
 
   socket.on('overland:leaveTown', (cb?: (r: { ok: boolean; error?: string }) => void) => {
@@ -335,7 +340,7 @@ io.on('connection', (socket) => {
     const res = rooms.overlandLeaveTown(boundRoom, boundPlayerId);
     if (!res.ok) return cb?.({ ok: false, error: res.reason });
     cb?.({ ok: true });
-    io.to(res.room.roomCode).emit('room:state', res.room);
+    io.to(res.room.roomCode).emit('room:state', publicRoom(res.room));
   });
 
   socket.on('overland:enterDungeon', (cb?: (r: { ok: boolean; error?: string }) => void) => {
@@ -343,7 +348,7 @@ io.on('connection', (socket) => {
     const res = rooms.overlandEnterDungeon(boundRoom, boundPlayerId);
     if (!res.ok) return cb?.({ ok: false, error: res.reason });
     cb?.({ ok: true });
-    io.to(res.room.roomCode).emit('room:state', res.room);
+    io.to(res.room.roomCode).emit('room:state', publicRoom(res.room));
   });
 
   socket.on(
@@ -353,7 +358,7 @@ io.on('connection', (socket) => {
       const res = rooms.overlandResolveEvent(boundRoom, boundPlayerId, payload.choiceId);
       if (!res.ok) return cb?.({ ok: false, error: res.reason });
       cb?.({ ok: true });
-      io.to(res.room.roomCode).emit('room:state', res.room);
+      io.to(res.room.roomCode).emit('room:state', publicRoom(res.room));
     }
   );
 
@@ -372,7 +377,7 @@ io.on('connection', (socket) => {
       );
       if (!res.ok) return cb?.({ ok: false, error: res.reason });
       cb?.({ ok: true });
-      io.to(res.room.roomCode).emit('room:state', res.room);
+      io.to(res.room.roomCode).emit('room:state', publicRoom(res.room));
     }
   );
 
@@ -381,7 +386,7 @@ io.on('connection', (socket) => {
     const res = rooms.overlandDismissEvent(boundRoom, boundPlayerId);
     if (!res.ok) return cb?.({ ok: false, error: res.reason });
     cb?.({ ok: true });
-    io.to(res.room.roomCode).emit('room:state', res.room);
+    io.to(res.room.roomCode).emit('room:state', publicRoom(res.room));
   });
 
   socket.on('overland:scout', (cb?: (r: { ok: boolean; error?: string }) => void) => {
@@ -389,7 +394,7 @@ io.on('connection', (socket) => {
     const res = rooms.overlandScout(boundRoom, boundPlayerId);
     if (!res.ok) return cb?.({ ok: false, error: res.reason });
     cb?.({ ok: true });
-    io.to(res.room.roomCode).emit('room:state', res.room);
+    io.to(res.room.roomCode).emit('room:state', publicRoom(res.room));
   });
 
   socket.on('overland:camp', (cb?: (r: { ok: boolean; error?: string }) => void) => {
@@ -430,7 +435,7 @@ io.on('connection', (socket) => {
       );
       if (!res.ok) return cb?.({ ok: false, error: res.reason });
       cb?.({ ok: true });
-      io.to(res.room.roomCode).emit('room:state', res.room);
+      io.to(res.room.roomCode).emit('room:state', publicRoom(res.room));
     }
   );
 
@@ -454,7 +459,7 @@ io.on('connection', (socket) => {
       );
       if (!res.ok) return cb?.({ ok: false, error: res.reason });
       cb?.({ ok: true });
-      io.to(res.room.roomCode).emit('room:state', res.room);
+      io.to(res.room.roomCode).emit('room:state', publicRoom(res.room));
     }
   );
 
@@ -474,7 +479,7 @@ io.on('connection', (socket) => {
       );
       if (!res.ok) return cb?.({ ok: false, error: res.reason });
       cb?.({ ok: true });
-      io.to(res.room.roomCode).emit('room:state', res.room);
+      io.to(res.room.roomCode).emit('room:state', publicRoom(res.room));
     }
   );
 
@@ -485,7 +490,7 @@ io.on('connection', (socket) => {
       const res = rooms.innAcceptQuest(boundRoom, boundPlayerId, payload.questId);
       if (!res.ok) return cb?.({ ok: false, error: res.reason });
       cb?.({ ok: true });
-      io.to(res.room.roomCode).emit('room:state', res.room);
+      io.to(res.room.roomCode).emit('room:state', publicRoom(res.room));
     }
   );
 
@@ -499,7 +504,7 @@ io.on('connection', (socket) => {
       const res = rooms.innTurnInQuest(boundRoom, boundPlayerId, payload.questId, payload.heroId);
       if (!res.ok) return cb?.({ ok: false, error: res.reason });
       cb?.({ ok: true });
-      io.to(res.room.roomCode).emit('room:state', res.room);
+      io.to(res.room.roomCode).emit('room:state', publicRoom(res.room));
     }
   );
 
@@ -508,7 +513,7 @@ io.on('connection', (socket) => {
     const res = rooms.innBuyGhostRound(boundRoom, boundPlayerId);
     if (!res.ok) return cb?.({ ok: false, error: res.reason });
     cb?.({ ok: true });
-    io.to(res.room.roomCode).emit('room:state', res.room);
+    io.to(res.room.roomCode).emit('room:state', publicRoom(res.room));
   });
 
   socket.on(
@@ -518,7 +523,7 @@ io.on('connection', (socket) => {
       const res = rooms.bountyAccept(boundRoom, boundPlayerId, payload.bountyId);
       if (!res.ok) return cb?.({ ok: false, error: res.reason });
       cb?.({ ok: true });
-      io.to(res.room.roomCode).emit('room:state', res.room);
+      io.to(res.room.roomCode).emit('room:state', publicRoom(res.room));
     }
   );
 
@@ -529,7 +534,7 @@ io.on('connection', (socket) => {
       const res = rooms.bountyTurnIn(boundRoom, boundPlayerId, payload.bountyId);
       if (!res.ok) return cb?.({ ok: false, error: res.reason });
       cb?.({ ok: true });
-      io.to(res.room.roomCode).emit('room:state', res.room);
+      io.to(res.room.roomCode).emit('room:state', publicRoom(res.room));
     }
   );
 
@@ -538,7 +543,7 @@ io.on('connection', (socket) => {
     const res = rooms.leaveDungeonToOverland(boundRoom, boundPlayerId);
     if (!res.ok) return cb?.({ ok: false, error: res.reason });
     cb?.({ ok: true });
-    io.to(res.room.roomCode).emit('room:state', res.room);
+    io.to(res.room.roomCode).emit('room:state', publicRoom(res.room));
   });
 
   socket.on(
@@ -548,7 +553,7 @@ io.on('connection', (socket) => {
       const res = rooms.heroEquipItem(boundRoom, boundPlayerId, payload.heroId, payload.backpackIndex);
       if (!res.ok) return cb?.({ ok: false, error: res.reason });
       cb?.({ ok: true });
-      io.to(res.room.roomCode).emit('room:state', res.room);
+      io.to(res.room.roomCode).emit('room:state', publicRoom(res.room));
     }
   );
 
@@ -559,7 +564,7 @@ io.on('connection', (socket) => {
       const res = rooms.heroUnequipItem(boundRoom, boundPlayerId, payload.heroId, payload.equippedIndex);
       if (!res.ok) return cb?.({ ok: false, error: res.reason });
       cb?.({ ok: true });
-      io.to(res.room.roomCode).emit('room:state', res.room);
+      io.to(res.room.roomCode).emit('room:state', publicRoom(res.room));
     }
   );
 
@@ -585,7 +590,7 @@ io.on('connection', (socket) => {
       );
       if (!res.ok) return cb?.({ ok: false, error: res.reason });
       cb?.({ ok: true });
-      io.to(res.room.roomCode).emit('room:state', res.room);
+      io.to(res.room.roomCode).emit('room:state', publicRoom(res.room));
     }
   );
 
@@ -596,7 +601,7 @@ io.on('connection', (socket) => {
       const res = rooms.heroOptimizeLoadout(boundRoom, boundPlayerId, payload.heroId);
       if (!res.ok) return cb?.({ ok: false, error: res.reason });
       cb?.({ ok: true });
-      io.to(res.room.roomCode).emit('room:state', res.room);
+      io.to(res.room.roomCode).emit('room:state', publicRoom(res.room));
     }
   );
 
@@ -613,7 +618,7 @@ io.on('connection', (socket) => {
       });
       if (!res.ok) return cb?.({ ok: false, error: res.reason });
       cb?.({ ok: true });
-      io.to(res.room.roomCode).emit('room:state', res.room);
+      io.to(res.room.roomCode).emit('room:state', publicRoom(res.room));
     }
   );
 
@@ -624,7 +629,7 @@ io.on('connection', (socket) => {
       const res = rooms.townSellItem(boundRoom, boundPlayerId, payload.heroId, payload.backpackIndex);
       if (!res.ok) return cb?.({ ok: false, error: res.reason });
       cb?.({ ok: true });
-      io.to(res.room.roomCode).emit('room:state', res.room);
+      io.to(res.room.roomCode).emit('room:state', publicRoom(res.room));
     }
   );
 
@@ -635,7 +640,7 @@ io.on('connection', (socket) => {
       const res = rooms.claimAiHero(boundRoom, boundPlayerId, payload.heroId);
       if (!res.ok) return cb?.({ ok: false, error: res.reason });
       cb?.({ ok: true });
-      io.to(res.room.roomCode).emit('room:state', res.room);
+      io.to(res.room.roomCode).emit('room:state', publicRoom(res.room));
     }
   );
 
@@ -654,7 +659,7 @@ io.on('connection', (socket) => {
       );
       if (!res.ok) return cb?.({ ok: false, error: res.reason });
       cb?.({ ok: true });
-      io.to(res.room.roomCode).emit('room:state', res.room);
+      io.to(res.room.roomCode).emit('room:state', publicRoom(res.room));
     }
   );
 
@@ -665,7 +670,7 @@ io.on('connection', (socket) => {
       const res = rooms.passLeadership(boundRoom, boundPlayerId, payload.targetPlayerId);
       if (!res.ok) return cb?.({ ok: false, error: res.reason });
       cb?.({ ok: true });
-      io.to(res.room.roomCode).emit('room:state', res.room);
+      io.to(res.room.roomCode).emit('room:state', publicRoom(res.room));
     }
   );
 
@@ -696,7 +701,7 @@ io.on('connection', (socket) => {
       );
       if (!res.ok) return cb?.({ ok: false, error: res.reason });
       cb?.({ ok: true });
-      io.to(res.room.roomCode).emit('room:state', res.room);
+      io.to(res.room.roomCode).emit('room:state', publicRoom(res.room));
     }
   );
 
@@ -710,7 +715,7 @@ io.on('connection', (socket) => {
       const res = rooms.tradePropose(boundRoom, boundPlayerId, payload.fromHeroId, payload.toHeroId);
       if (!res.ok) return cb?.({ ok: false, error: res.reason });
       cb?.({ ok: true });
-      io.to(res.room.roomCode).emit('room:state', res.room);
+      io.to(res.room.roomCode).emit('room:state', publicRoom(res.room));
     }
   );
 
@@ -724,7 +729,7 @@ io.on('connection', (socket) => {
       const res = rooms.tradeUpdateOffer(boundRoom, boundPlayerId, payload.gold, payload.backpackIndices);
       if (!res.ok) return cb?.({ ok: false, error: res.reason });
       cb?.({ ok: true });
-      io.to(res.room.roomCode).emit('room:state', res.room);
+      io.to(res.room.roomCode).emit('room:state', publicRoom(res.room));
     }
   );
 
@@ -733,7 +738,7 @@ io.on('connection', (socket) => {
     const res = rooms.tradeToggleAccept(boundRoom, boundPlayerId);
     if (!res.ok) return cb?.({ ok: false, error: res.reason });
     cb?.({ ok: true });
-    io.to(res.room.roomCode).emit('room:state', res.room);
+    io.to(res.room.roomCode).emit('room:state', publicRoom(res.room));
   });
 
   socket.on('trade:cancel', (cb?: (r: { ok: boolean; error?: string }) => void) => {
@@ -741,7 +746,7 @@ io.on('connection', (socket) => {
     const res = rooms.tradeCancel(boundRoom, boundPlayerId);
     if (!res.ok) return cb?.({ ok: false, error: res.reason });
     cb?.({ ok: true });
-    io.to(res.room.roomCode).emit('room:state', res.room);
+    io.to(res.room.roomCode).emit('room:state', publicRoom(res.room));
   });
 
   socket.on(

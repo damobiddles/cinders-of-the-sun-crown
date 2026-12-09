@@ -1,42 +1,42 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url>
-    <loc>https://cindersofthesuncrown.example/</loc>
+    <loc>https://cindersofthesuncrown.netlify.app/</loc>
     <changefreq>weekly</changefreq>
     <priority>1.0</priority>
   </url>
   <url>
-    <loc>https://cindersofthesuncrown.example/how-to-play</loc>
+    <loc>https://cindersofthesuncrown.netlify.app/how-to-play</loc>
     <changefreq>monthly</changefreq>
     <priority>0.9</priority>
   </url>
   <url>
-    <loc>https://cindersofthesuncrown.example/lore-and-world</loc>
+    <loc>https://cindersofthesuncrown.netlify.app/lore-and-world</loc>
     <changefreq>monthly</changefreq>
     <priority>0.9</priority>
   </url>
   <url>
-    <loc>https://cindersofthesuncrown.example/updates</loc>
+    <loc>https://cindersofthesuncrown.netlify.app/updates</loc>
     <changefreq>weekly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://cindersofthesuncrown.example/about</loc>
+    <loc>https://cindersofthesuncrown.netlify.app/about</loc>
     <changefreq>monthly</changefreq>
     <priority>0.7</priority>
   </url>
   <url>
-    <loc>https://cindersofthesuncrown.example/privacy-policy</loc>
+    <loc>https://cindersofthesuncrown.netlify.app/privacy-policy</loc>
     <changefreq>monthly</changefreq>
     <priority>0.4</priority>
   </url>
   <url>
-    <loc>https://cindersofthesuncrown.example/cookie-policy</loc>
+    <loc>https://cindersofthesuncrown.netlify.app/cookie-policy</loc>
     <changefreq>monthly</changefreq>
     <priority>0.4</priority>
   </url>
   <url>
-    <loc>https://cindersofthesuncrown.example/terms-and-conditions</loc>
+    <loc>https://cindersofthesuncrown.netlify.app/terms-and-conditions</loc>
     <changefreq>monthly</changefreq>
     <priority>0.4</priority>
   </url>

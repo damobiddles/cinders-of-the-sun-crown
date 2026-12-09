@@ -111,16 +111,22 @@ export class RoomManager {
     return this.rooms.get(roomCode.toUpperCase());
   }
 
-  createRoom(playerName: string, mode: GameMode): { room: GameRoomState; playerId: string } {
+  createRoom(
+    playerName: string,
+    mode: GameMode,
+    rawHero?: unknown
+  ): { room: GameRoomState; playerId: string; hostToken: string } {
     let code = generateRoomCode();
     while (this.rooms.has(code)) {
       code = generateRoomCode();
     }
     const playerId = uid('plr');
+    const hostToken = `${uid('htok')}_${uid('sec')}`;
     const encounter = buildRoomEncounter(0, mode === 'DUNGEON' ? 3 : 1, 1);
 
     const room: GameRoomState = {
       roomCode: code,
+      hostToken,
       mode,
       phase: 'LOBBY',
       players: [
@@ -148,14 +154,18 @@ export class RoomManager {
       lootDraft: null,
     };
     this.rooms.set(code, room);
-    return { room, playerId };
+    if (rawHero) {
+      this.importSavedHero(code, playerId, rawHero);
+    }
+    return { room, playerId, hostToken };
   }
 
   quickStartRoom(
     playerName: string,
-    classId: HeroClassId
-  ): { ok: true; room: GameRoomState; playerId: string } | { ok: false; reason: string } {
-    const { room, playerId } = this.createRoom(playerName, 'CAMPAIGN');
+    classId: HeroClassId,
+    rawHero?: unknown
+  ): { ok: true; room: GameRoomState; playerId: string; hostToken: string } | { ok: false; reason: string } {
+    const { room, playerId, hostToken } = this.createRoom(playerName, 'CAMPAIGN');
     const presets: Record<HeroClassId, Omit<HeroDraftInput, 'isAiCompanion'>> = {
       WARRIOR: {
         name: playerName.trim() || 'Kaelen',
@@ -191,11 +201,20 @@ export class RoomManager {
       },
     };
 
-    const chosenDraft = presets[classId] ?? presets.WARRIOR;
-    this.addHero(room.roomCode, playerId, {
-      ...chosenDraft,
-      isAiCompanion: false,
-    });
+    let activeClass: HeroClassId = classId;
+    if (rawHero) {
+      const imp = this.importSavedHero(room.roomCode, playerId, rawHero);
+      if (imp.ok && room.heroes[0]) {
+        activeClass = room.heroes[0].classId;
+      }
+    }
+    if (room.heroes.length === 0) {
+      const chosenDraft = presets[classId] ?? presets.WARRIOR;
+      this.addHero(room.roomCode, playerId, {
+        ...chosenDraft,
+        isAiCompanion: false,
+      });
+    }
 
     const aiFallbacks: Record<HeroClassId, { name: string; portraitId: string }> = {
       WARRIOR: { name: 'Toren', portraitId: 'warrior-2' },
@@ -205,7 +224,7 @@ export class RoomManager {
     };
 
     const otherClasses: HeroClassId[] = (['WARRIOR', 'RANGER', 'MAGE', 'CLERIC'] as HeroClassId[]).filter(
-      (c) => c !== classId
+      (c) => c !== activeClass
     );
     for (const c of otherClasses) {
       this.addHero(room.roomCode, playerId, {
@@ -218,12 +237,13 @@ export class RoomManager {
 
     const startRes = this.startGame(room.roomCode, playerId);
     if (!startRes.ok) return startRes;
-    return { ok: true, room: startRes.room, playerId };
+    return { ok: true, room: startRes.room, playerId, hostToken };
   }
 
   joinRoom(
     roomCode: string,
-    playerName: string
+    playerName: string,
+    rawHero?: unknown
   ): { ok: true; room: GameRoomState; playerId: string } | { ok: false; reason: string } {
     const room = this.getRoom(roomCode);
     if (!room) return { ok: false, reason: 'Room not found.' };
@@ -236,6 +256,23 @@ export class RoomManager {
       connected: true,
       isHost: false,
     });
+
+    // If the joining player brought one of their personal characters, seat them immediately!
+    if (rawHero) {
+      if (room.phase === 'LOBBY') {
+        this.importSavedHero(room.roomCode, playerId, rawHero);
+      } else {
+        // Prefer replacing the AI companion of the same class (or first available AI companion)
+        const check = sanitizeImportedHero(rawHero, playerId);
+        if (check.ok) {
+          const sameClassAi = room.heroes.find(
+            (h) => h.isAiCompanion && h.classId === check.hero.classId
+          );
+          this.dropInWithSavedHero(room.roomCode, playerId, rawHero, sameClassAi?.id);
+        }
+      }
+    }
+
     return { ok: true, room, playerId };
   }
 
@@ -302,15 +339,20 @@ export class RoomManager {
 
   loadSavedCampaign(
     roomCode: string,
-    playerName: string
+    playerName: string,
+    hostToken?: string
   ): { ok: true; room: GameRoomState; playerId: string } | { ok: false; reason: string } {
     let room = this.getRoom(roomCode);
     if (!room) {
       const loaded = loadCampaignFromDisk(roomCode);
       if (!loaded) return { ok: false, reason: 'Saved campaign not found.' };
       room = loaded;
-      this.rooms.set(room.roomCode, room);
     }
+    // Security: require the creator's private hostToken so strangers cannot hijack saved campaigns
+    if (!room.hostToken || !hostToken || room.hostToken !== hostToken) {
+      return { ok: false, reason: 'Only the campaign creator can resume this saved campaign.' };
+    }
+    this.rooms.set(room.roomCode, room);
     room.awaitingClashAck = false;
     room.activeVote = null;
     room.pendingTrade = null;

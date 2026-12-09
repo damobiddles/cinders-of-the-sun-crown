@@ -2,7 +2,7 @@ export const SITE_CONFIG = {
   siteName: 'Cinders of the Sun-Crown',
   creatorName: 'Dungeon Jukebox',
   kofiUrl: 'https://ko-fi.com/dungeonjukebox',
-  siteUrl: 'https://cindersofthesuncrown.example',
+  siteUrl: 'https://cindersofthesuncrown.netlify.app',
   companyName: 'Cinders Studio Ltd',
   companyNumber: '00000000',
   jurisdiction: 'Registered in England & Wales',

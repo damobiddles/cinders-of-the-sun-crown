@@ -560,6 +560,8 @@ export interface ChatMessage {
 
 export interface GameRoomState {
   roomCode: string;
+  /** Secret creator token stored on disk; stripped before broadcasting room:state */
+  hostToken?: string;
   mode: GameMode;
   phase: RoomPhase;
   players: PlayerSession[];
