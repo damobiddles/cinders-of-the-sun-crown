@@ -55,28 +55,28 @@ h1, h2, h3, .font-display {
 }
 
 .parchment-card {
-  background: linear-gradient(155deg, rgba(24, 28, 44, 0.82) 0%, rgba(14, 17, 29, 0.88) 100%);
-  backdrop-filter: blur(16px) saturate(140%);
-  -webkit-backdrop-filter: blur(16px) saturate(140%);
+  background: linear-gradient(155deg, rgba(28, 32, 48, 0.88) 0%, rgba(14, 17, 28, 0.94) 100%);
+  backdrop-filter: blur(14px) saturate(135%);
+  -webkit-backdrop-filter: blur(14px) saturate(135%);
   color: var(--parchment-ink);
-  border: 1px solid rgba(250, 204, 21, 0.28);
+  border: 1px solid rgba(250, 204, 21, 0.34);
   box-shadow:
-    0 12px 34px rgba(0, 0, 0, 0.58),
-    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 14px 38px rgba(0, 0, 0, 0.64),
+    inset 0 1px 0 rgba(254, 240, 138, 0.24),
     inset 0 0 0 1px rgba(250, 204, 21, 0.08);
-  border-radius: 13px;
+  border-radius: 14px;
 }
 
 .stone-panel {
-  background: linear-gradient(180deg, rgba(18, 22, 35, 0.80) 0%, rgba(11, 14, 24, 0.88) 100%);
-  backdrop-filter: blur(16px) saturate(140%);
-  -webkit-backdrop-filter: blur(16px) saturate(140%);
-  border: 1px solid var(--glass-border);
+  background: linear-gradient(180deg, rgba(21, 25, 39, 0.86) 0%, rgba(11, 14, 23, 0.94) 100%);
+  backdrop-filter: blur(14px) saturate(135%);
+  -webkit-backdrop-filter: blur(14px) saturate(135%);
+  border: 1px solid rgba(250, 204, 21, 0.22);
   box-shadow:
-    0 14px 36px rgba(0, 0, 0, 0.58),
-    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 16px 42px rgba(0, 0, 0, 0.65),
+    inset 0 1px 0 rgba(254, 240, 138, 0.16),
     inset 0 0 0 1px rgba(196, 181, 253, 0.06);
-  border-radius: 13px;
+  border-radius: 14px;
 }
 
 .btn {
@@ -123,15 +123,16 @@ select:focus-visible {
 }
 
 .btn-gold {
-  background: linear-gradient(180deg, #eab308 0%, #b47c18 100%);
+  background: linear-gradient(180deg, #f5c542 0%, #c98a12 62%, #9a6309 100%);
   border-color: #fef08a;
   color: #161006;
-  box-shadow: 0 4px 14px rgba(234, 179, 8, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  font-weight: 700;
+  box-shadow: 0 5px 16px rgba(234, 179, 8, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.48);
 }
 
 .btn-gold:hover:not(:disabled) {
-  background: linear-gradient(180deg, #facc15 0%, #ca8a04 100%);
-  box-shadow: 0 6px 20px rgba(250, 204, 21, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+  background: linear-gradient(180deg, #fde047 0%, #eab308 65%, #b47c18 100%);
+  box-shadow: 0 7px 22px rgba(250, 204, 21, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.58);
 }
 
 /* Custom sleek dark-gold scrollbars */
@@ -203,13 +204,14 @@ select:focus-visible {
 }
 
 .token-card {
-  border-radius: 9px;
-  padding: 8px 10px;
-  transition: transform 0.15s, box-shadow 0.15s;
+  border-radius: 11px;
+  padding: 9px 11px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  transition: transform 0.12s ease, box-shadow 0.14s ease, border-color 0.14s ease;
 }
 
 .token-card.active-turn {
-  box-shadow: 0 0 0 2px var(--gold-bright), 0 0 18px rgba(242, 207, 120, 0.45);
+  box-shadow: 0 0 0 2px var(--gold-bright), 0 0 24px rgba(242, 207, 120, 0.52), 0 10px 26px rgba(0, 0, 0, 0.65);
 }
 
 .token-card.valid-target {

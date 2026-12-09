@@ -157,13 +157,13 @@ export const CharacterSheetModal: React.FC<Props> = ({
                   <button
                     type="button"
                     className="btn"
-                    style={{ padding: '2px 8px', fontSize: '0.72rem' }}
+                    style={{ padding: '3px 9px', fontSize: '0.72rem', whiteSpace: 'nowrap', flexShrink: 0 }}
                     onClick={() => {
                       setDraftName(hero.name);
                       setEditingProfile((v) => !v);
                     }}
                   >
-                    <Pencil size={12} /> {editingProfile ? 'Hide' : 'Rename / Portrait'}
+                    <Pencil size={12} /> {editingProfile ? 'Hide' : 'Edit'}
                   </button>
                 )}
               </h2>
@@ -190,23 +190,32 @@ export const CharacterSheetModal: React.FC<Props> = ({
             </div>
           </div>
 
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', gap: 6, flexShrink: 0, alignItems: 'center' }}>
             {canManage && !hero.isAiCompanion && (
               <button
                 type="button"
                 className="btn"
+                style={{ padding: '7px 11px', fontSize: '0.78rem', whiteSpace: 'nowrap' }}
                 title="Download portable .hero.json character card"
                 onClick={() => downloadHeroJson(hero)}
               >
-                <Download size={14} /> Save Hero Card
+                <Download size={14} /> Save Card
               </button>
             )}
             {canManage && !inCombat && (
-              <button className="btn btn-gold" onClick={() => onOptimize(hero.id)}>
+              <button
+                className="btn btn-gold"
+                style={{ padding: '7px 11px', fontSize: '0.78rem', whiteSpace: 'nowrap' }}
+                onClick={() => onOptimize(hero.id)}
+              >
                 <Wand2 size={14} /> Auto-Optimize
               </button>
             )}
-            <button className="btn" onClick={onClose}>
+            <button
+              className="btn"
+              style={{ padding: '7px 11px', fontSize: '0.78rem', whiteSpace: 'nowrap' }}
+              onClick={onClose}
+            >
               <X size={14} /> Close
             </button>
           </div>
