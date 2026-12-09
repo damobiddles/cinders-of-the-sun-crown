@@ -196,7 +196,8 @@ export type EnemyFamily =
   | 'GREENSKIN'
   | 'CRAWLER'
   | 'CONSTRUCT_CULT'
-  | 'FELL_KIN';
+  | 'FELL_KIN'
+  | 'WITCHCRAFT';
 
 export type EnemyTrait =
   | 'BLEED'
@@ -335,7 +336,29 @@ export type TerrainType =
   | 'SEA'
   | 'SWAMP'
   | 'BARREN'
-  | 'VOLCANO';
+  | 'VOLCANO'
+  | 'WITCHMOOR';
+
+export type BleakmoorNpcId = 'alden_grime' | 'morwenna_blackshoe';
+export type BleakmoorSiteKey = 'CRACKED_PIT' | 'BLOOD_ALTAR' | 'WITCH_WELL';
+export type BleakmoorStoryStage = 0 | 1 | 2 | 3 | 4;
+
+export interface BleakmoorState {
+  storyStage: BleakmoorStoryStage;
+  metAlden: boolean;
+  metMorwenna: boolean;
+  pitCleared: boolean;
+  altarCleared: boolean;
+  griseldaBound: boolean;
+  activeNpcId: BleakmoorNpcId | null;
+  npcHexes: Record<BleakmoorNpcId, string>;
+  siteHexes: {
+    crackedPit: string;
+    bloodAltar: string;
+    witchWell: string;
+  };
+  pendingBleakmoorSite?: BleakmoorSiteKey | null;
+}
 
 export interface SettlementNode {
   id: string;
@@ -487,6 +510,7 @@ export interface OverlandState {
   bounties: BountyState[];
   unlockedCodexIds: string[];
   bestiaryKills?: Record<string, number>;
+  bleakmoor?: BleakmoorState;
   turnCount: number;
   timeOfDay: TimeOfDay;
   weather: WeatherType;

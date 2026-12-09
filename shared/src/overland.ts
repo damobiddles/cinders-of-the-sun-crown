@@ -26,9 +26,23 @@ import { buildInitialBounties } from './bounties.js';
 import { unlockCodex } from './lore.js';
 import { buildInitialPathLairs } from './paths.js';
 import { buildThemedOverlandPack } from './bestiary.js';
+import {
+  BLEAKMOOR_NPCS,
+  buildBloodAltarEncounter,
+  buildCrackedPitEncounter,
+  buildInitialBleakmoorState,
+  buildWitchWellBossEncounter,
+  partyHasWitchHunterGear,
+} from './bleakmoor.js';
 
 export const OVERLAND_COLS = 24;
-export const OVERLAND_ROWS = 16;
+export const OVERLAND_ROWS = 20;
+export const NORTH_OFFSET = 4;
+
+function shiftHexSouth(id: string, deltaRow = NORTH_OFFSET): string {
+  const [cStr, rStr] = id.split(',');
+  return hexId(Number(cStr), Number(rStr) + deltaRow);
+}
 
 export function hexId(col: number, row: number): string {
   return `${col},${row}`;
@@ -71,45 +85,62 @@ export function getHexNeighbors(
 }
 
 function terrainAt(col: number, row: number): TerrainType {
-  // Matched directly to world-map.jpg (24x16)
+  // === NORTHERN FRONTIER: THE BLEAKMOOR (WITCH-FELLS), rows 0..3 ===
+  if (row < NORTH_OFFSET) {
+    if (col <= 2) return 'SEA';
+    if (col >= 18) return 'BARREN';
+    // Winding Witch-Pass Road linking Stonehelm Hold north into the Bleakmoor
+    if (col === 8 && row === 3) return 'ROAD';
+    if (row === 2 && col >= 7 && col <= 11) return 'ROAD';
+    // Craggy borders around the Witch-Fells
+    if (row === 0 && (col === 4 || col === 5 || col === 16 || col === 17)) return 'MOUNTAIN';
+    if (row === 1 && col === 17) return 'MOUNTAIN';
+    return 'WITCHMOOR';
+  }
+
+  // Mountain Pass Road climbing north out of Stonehelm Hold (8,6) into Bleakmoor (8,3)
+  if (col === 8 && (row === 4 || row === 5)) return 'ROAD';
+
+  const baseRow = row - NORTH_OFFSET;
+  // Matched directly to world-map.jpg (24x16) shifted south by NORTH_OFFSET
   // Western Sundering Sea & Bays
   if (col <= 1) return 'SEA';
-  if (col === 2 && (row <= 4 || row === 8 || row >= 11)) return 'SEA';
-  if (col === 3 && (row <= 2 || row >= 13)) return 'SEA';
-  if (col === 4 && row >= 14) return 'SEA';
+  if (col === 2 && (baseRow <= 4 || baseRow === 8 || baseRow >= 11)) return 'SEA';
+  if (col === 3 && (baseRow <= 2 || baseRow >= 13)) return 'SEA';
+  if (col === 4 && baseRow >= 14) return 'SEA';
 
   // Northeastern Volcano
-  if (col >= 18 && col <= 22 && row >= 1 && row <= 4) return 'VOLCANO';
+  if (col >= 18 && col <= 22 && baseRow >= 1 && baseRow <= 4) return 'VOLCANO';
 
   // Northern Mountain Range
-  if (row <= 2 && col >= 5 && col <= 16) return 'MOUNTAIN';
-  if (row === 3 && col >= 8 && col <= 15) return 'MOUNTAIN';
+  if (baseRow <= 2 && col >= 5 && col <= 16) return 'MOUNTAIN';
+  if (baseRow === 3 && col >= 8 && col <= 15) return 'MOUNTAIN';
 
   // Central Lake
-  if (col >= 9 && col <= 13 && row >= 8 && row <= 10) {
-    if (!(col === 9 && row === 10) && !(col === 13 && row === 8)) {
+  if (col >= 9 && col <= 13 && baseRow >= 8 && baseRow <= 10) {
+    if (!(col === 9 && baseRow === 10) && !(col === 13 && baseRow === 8)) {
       return 'LAKE';
     }
   }
 
   // Central Silverflow River (mountains -> lake -> south sea)
-  if ((col === 11 || col === 12) && row >= 3 && row <= 7) return 'RIVER';
-  if ((col === 12 || col === 13) && row >= 11 && row <= 15) return 'RIVER';
+  if ((col === 11 || col === 12) && baseRow >= 3 && baseRow <= 7) return 'RIVER';
+  if ((col === 12 || col === 13) && baseRow >= 11 && baseRow <= 15) return 'RIVER';
 
   // Winding Roads
-  if (row === 2 && col >= 3 && col <= 5) return 'ROAD';
-  if (row === 7 && col >= 5 && col <= 9) return 'ROAD';
-  if (row === 10 && col >= 6 && col <= 13) return 'ROAD';
-  if (row === 6 && col >= 13 && col <= 18) return 'ROAD';
-  if (col === 5 && row >= 5 && row <= 13) return 'ROAD';
+  if (baseRow === 2 && col >= 3 && col <= 5) return 'ROAD';
+  if (baseRow === 7 && col >= 5 && col <= 9) return 'ROAD';
+  if (baseRow === 10 && col >= 6 && col <= 13) return 'ROAD';
+  if (baseRow === 6 && col >= 13 && col <= 18) return 'ROAD';
+  if (col === 5 && baseRow >= 5 && baseRow <= 13) return 'ROAD';
 
   // Southern Swamp
-  if (row >= 12 && row <= 15 && col >= 8 && col <= 16) return 'SWAMP';
+  if (baseRow >= 12 && baseRow <= 15 && col >= 8 && col <= 16) return 'SWAMP';
 
   // Western-Central Forests & Pine Groves
-  if (col >= 4 && col <= 9 && row >= 4 && row <= 10) return 'FOREST';
-  if (col >= 5 && col <= 8 && row === 3) return 'FOREST';
-  if (col >= 14 && col <= 16 && row >= 4 && row <= 5) return 'FOREST';
+  if (col >= 4 && col <= 9 && baseRow >= 4 && baseRow <= 10) return 'FOREST';
+  if (col >= 5 && col <= 8 && baseRow === 3) return 'FOREST';
+  if (col >= 14 && col <= 16 && baseRow >= 4 && baseRow <= 5) return 'FOREST';
 
   // Eastern Barren Badlands
   if (col >= 17) return 'BARREN';
@@ -277,6 +308,7 @@ export function buildOverlandState(): OverlandState {
 
   const settlements: Record<string, SettlementNode> = {};
   for (const s of settlementsList) {
+    s.hexId = shiftHexSouth(s.hexId);
     settlements[s.id] = s;
     if (hexes[s.hexId]) {
       hexes[s.hexId].settlementId = s.id;
@@ -322,6 +354,7 @@ export function buildOverlandState(): OverlandState {
 
   const dungeons: Record<string, DungeonLocationNode> = {};
   for (const d of dungeonsList) {
+    d.hexId = shiftHexSouth(d.hexId);
     dungeons[d.id] = d;
     if (hexes[d.hexId]) {
       hexes[d.hexId].dungeonId = d.id;
@@ -329,24 +362,26 @@ export function buildOverlandState(): OverlandState {
     }
   }
 
-  const startHexId = hexId(9, 10); // Alderhold Hub Town
+  const startHexId = shiftHexSouth(hexId(9, 10)); // Alderhold Hub Town
   revealAroundHex({ cols, rows, hexes }, startHexId, 2);
 
   const landmarks = buildInitialLandmarks();
   for (const lm of Object.values(landmarks)) {
+    lm.hexId = shiftHexSouth(lm.hexId);
     if (hexes[lm.hexId]) {
       hexes[lm.hexId].landmarkId = lm.id;
       hexes[lm.hexId].passable = true;
     }
   }
 
-  const crookedRavenHexId = hexId(8, 7);
+  const crookedRavenHexId = shiftHexSouth(hexId(8, 7));
   if (hexes[crookedRavenHexId]) {
     hexes[crookedRavenHexId].passable = true;
   }
 
   const roamingBosses = buildInitialRoamingBosses();
   for (const boss of Object.values(roamingBosses)) {
+    boss.hexId = shiftHexSouth(boss.hexId);
     if (hexes[boss.hexId]) {
       hexes[boss.hexId].passable = true;
     }
@@ -354,9 +389,21 @@ export function buildOverlandState(): OverlandState {
 
   const pathLairs = buildInitialPathLairs();
   for (const lair of Object.values(pathLairs)) {
+    lair.hexId = shiftHexSouth(lair.hexId);
     if (hexes[lair.hexId]) {
       hexes[lair.hexId].passable = true;
     }
+  }
+
+  const bleakmoor = buildInitialBleakmoorState();
+  for (const id of [
+    bleakmoor.npcHexes.alden_grime,
+    bleakmoor.npcHexes.morwenna_blackshoe,
+    bleakmoor.siteHexes.crackedPit,
+    bleakmoor.siteHexes.bloodAltar,
+    bleakmoor.siteHexes.witchWell,
+  ]) {
+    if (hexes[id]) hexes[id].passable = true;
   }
 
   return {
@@ -375,7 +422,7 @@ export function buildOverlandState(): OverlandState {
     activeRoamingBossId: null,
     seenEventIds: [],
     overlandLog: [
-      'Your party gathers in Alderhold, the walled hub town of the realm. Only the local countryside is visible—march outward across the 24×16 realm to chart the wilds!',
+      'Your party gathers in Alderhold, the walled hub town of the realm. March outward to chart the wilds — or head north past Stonehelm Hold into the haunted Witch-Fells of The Bleakmoor!',
     ],
     activeSettlementId: null,
     pendingEvent: null,
@@ -386,6 +433,8 @@ export function buildOverlandState(): OverlandState {
     quests: buildInitialGhostQuests(),
     bounties: buildInitialBounties(),
     unlockedCodexIds: ['history_sundering', 'settlement_alderhold'],
+    bestiaryKills: {},
+    bleakmoor,
     turnCount: 0,
     timeOfDay: 'DAWN',
     weather: 'CLEAR',
@@ -568,6 +617,144 @@ export function movePartyToHex(params: {
           actorName: lm.name,
           actorSide: 'GM',
           summary: disc.logSummary,
+        },
+      };
+    }
+  }
+
+  // === THE BLEAKMOOR (NORTHERN WITCH-FELLS) NPCs & 3-ACT STORY SITES ===
+  if (overland.bleakmoor) {
+    const bm = overland.bleakmoor;
+    if (target.terrain === 'WITCHMOOR') {
+      unlockCodex(overland, 'bleakmoor_fells');
+    }
+
+    // Friendly NPC 1: Master Alden Grime (Rowan-Hedge Cottage)
+    if (target.id === bm.npcHexes.alden_grime) {
+      const firstTime = !bm.metAlden;
+      bm.metAlden = true;
+      bm.activeNpcId = 'alden_grime';
+      if (bm.storyStage === 0) {
+        bm.storyStage = 1;
+        revealAroundHex(overland, bm.siteHexes.crackedPit, 1);
+      }
+      unlockCodex(overland, 'alden_grime');
+      unlockCodex(overland, 'bleakmoor_fells');
+      unlockCodex(overland, 'thirteen_pits');
+      const npc = BLEAKMOOR_NPCS.alden_grime;
+      const msg = firstTime
+        ? `SANCTUARY: You step inside the warded ${npc.locationName} and meet ${npc.name} (${npc.title}).`
+        : `${npc.name} nods from beneath his black hood as you enter ${npc.locationName}.`;
+      overland.overlandLog.push(msg);
+      return {
+        ok: true,
+        xpGain: firstTime ? 30 : 0,
+        goldGain: 0,
+        ambush: null,
+        event: {
+          id: uid('evt', rng),
+          timestamp: Date.now(),
+          round: 1,
+          actorName: npc.name,
+          actorSide: 'GM',
+          summary: msg,
+        },
+      };
+    }
+
+    // Friendly NPC 2: Morwenna Blackshoe (Malkin Standing Stones)
+    if (target.id === bm.npcHexes.morwenna_blackshoe) {
+      const firstTime = !bm.metMorwenna;
+      bm.metMorwenna = true;
+      bm.activeNpcId = 'morwenna_blackshoe';
+      unlockCodex(overland, 'morwenna_blackshoe');
+      unlockCodex(overland, 'bleakmoor_fells');
+      const npc = BLEAKMOOR_NPCS.morwenna_blackshoe;
+      const msg = firstTime
+        ? `ALLY MET: Beside the ${npc.locationName}, ${npc.name} (${npc.title}) steps out of the moor-mist.`
+        : `${npc.name} watches the northern ridge from the ${npc.locationName}.`;
+      overland.overlandLog.push(msg);
+      return {
+        ok: true,
+        xpGain: firstTime ? 30 : 0,
+        goldGain: 0,
+        ambush: null,
+        event: {
+          id: uid('evt', rng),
+          timestamp: Date.now(),
+          round: 1,
+          actorName: npc.name,
+          actorSide: 'GM',
+          summary: msg,
+        },
+      };
+    }
+
+    // Act I: The Cracked Witch-Pit
+    if (target.id === bm.siteHexes.crackedPit && !bm.pitCleared) {
+      bm.pendingBleakmoorSite = 'CRACKED_PIT';
+      const gearScore = getAverageGearScore(heroes);
+      const msg = 'THE CRACKED WITCH-PIT! The thirteenth iron lid lies shattered — a Stone-Ripper Boggart and Blood-Jar Witch lunges from the pit!';
+      overland.overlandLog.push(msg);
+      return {
+        ok: true,
+        xpGain: 0,
+        goldGain: 0,
+        ambush: buildCrackedPitEncounter(partyLevel, heroes.length, gearScore, rng),
+        event: {
+          id: uid('evt', rng),
+          timestamp: Date.now(),
+          round: 1,
+          actorName: 'The Cracked Witch-Pit',
+          actorSide: 'GM',
+          summary: msg,
+        },
+      };
+    }
+
+    // Act II: The Malkin Blood-Altar
+    if (target.id === bm.siteHexes.bloodAltar && !bm.altarCleared) {
+      bm.pendingBleakmoorSite = 'BLOOD_ALTAR';
+      const gearScore = getAverageGearScore(heroes);
+      const msg = 'THE MALKIN BLOOD-ALTAR! The Shear-Sister drops from the standing stones while Malkin Crones weave binding hexes!';
+      overland.overlandLog.push(msg);
+      return {
+        ok: true,
+        xpGain: 0,
+        goldGain: 0,
+        ambush: buildBloodAltarEncounter(partyLevel, heroes.length, gearScore, rng),
+        event: {
+          id: uid('evt', rng),
+          timestamp: Date.now(),
+          round: 1,
+          actorName: 'Malkin Blood-Altar',
+          actorSide: 'GM',
+          summary: msg,
+        },
+      };
+    }
+
+    // Act III: The Pendle Witch-Well (Mother Griselda Boss)
+    if (target.id === bm.siteHexes.witchWell && !bm.griseldaBound) {
+      bm.pendingBleakmoorSite = 'WITCH_WELL';
+      const gearScore = getAverageGearScore(heroes);
+      const saltWeakened = partyHasWitchHunterGear(heroes);
+      const msg = saltWeakened
+        ? 'THE PENDLE WITCH-WELL! Your Salt, Rowan & Silver wards sear Mother Griselda (-6 HP) as she rises in rusted chains!'
+        : 'THE PENDLE WITCH-WELL! Mother Griselda of the Thirteen Pits rises from the black water in rattling iron chains!';
+      overland.overlandLog.push(msg);
+      return {
+        ok: true,
+        xpGain: 0,
+        goldGain: 0,
+        ambush: buildWitchWellBossEncounter(partyLevel, heroes.length, gearScore, saltWeakened, rng),
+        event: {
+          id: uid('evt', rng),
+          timestamp: Date.now(),
+          round: 1,
+          actorName: 'Mother Griselda',
+          actorSide: 'GM',
+          summary: msg,
         },
       };
     }

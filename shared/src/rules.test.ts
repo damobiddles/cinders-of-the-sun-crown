@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   ALL_PATH_IDS,
   BESTIARY,
+  BLEAKMOOR_NPCS,
   BLUE_FEATHER_GHOSTS,
   CURATED_SIGNATURE_LOOT,
   PATH_CATALOG,
@@ -15,10 +16,13 @@ import {
   attemptFleeCombat,
   autoOptimizeLoadout,
   awardHeroXp,
+  buildBloodAltarEncounter,
+  buildCrackedPitEncounter,
   buildDungeonFloorplan,
   buildEncounterForDungeonRoom,
   buildOverlandState,
   buildThemedOverlandPack,
+  buildWitchWellBossEncounter,
   buyShopItemForHero,
   canHeroUseAbility,
   canMoveToDungeonRoom,
@@ -511,17 +515,17 @@ describe('Four Zones & ICRPG Rules Engine', () => {
     assert.ok(party4Lv12.enemies[0].maxHp > soloLv1.enemies[0].maxHp * 3);
     assert.ok(party4Lv12.targetNumber > soloLv1.targetNumber);
 
-    // Overland Realm: 384 hexes (24x16), 11 settlements (1 Hub + 10 regional) & 4 dungeons
+    // Overland Realm: 480 hexes (24x20 including northern Bleakmoor), 11 settlements & 4 dungeons
     const overland = buildOverlandState();
-    assert.equal(Object.keys(overland.hexes).length, 384);
+    assert.equal(Object.keys(overland.hexes).length, 480);
     assert.equal(Object.keys(overland.settlements).length, 11);
     assert.equal(Object.keys(overland.dungeons).length, 4);
     assert.equal(canMoveToHex(overland, '0,0').ok, false); // Sea / non-adjacent blocked
 
-    // Move from Alderhold (9,10) to adjacent hex (10,10) & roll d12 = 12 -> Ambush!
+    // Move from Alderhold (9,14) to adjacent hex (10,14) & roll d12 = 12 -> Ambush!
     const mv = movePartyToHex({
       overland,
-      targetHexId: '10,10',
+      targetHexId: '10,14',
       heroes: [mage],
       rng: seqRng([0.95]), // d12 = 12
     });
@@ -685,7 +689,7 @@ describe('Four Zones & ICRPG Rules Engine', () => {
     // Realm Codex initialization & deduplicated unlocking
     const overland = buildOverlandState();
     assert.equal(overland.unlockedCodexIds.includes('history_sundering'), true);
-    assert.equal(REALM_CODEX.length, 15);
+    assert.equal(REALM_CODEX.length, 20);
     const firstUnlock = unlockCodex(overland, 'warden_valkor');
     assert.ok(firstUnlock !== null);
     const dupUnlock = unlockCodex(overland, 'warden_valkor');
@@ -700,7 +704,7 @@ describe('Four Zones & ICRPG Rules Engine', () => {
 
     // Overland Realm Clock & Dynamic Weather
     assert.equal(overland.timeOfDay, 'DAWN');
-    movePartyToHex({ overland, targetHexId: '10,10', heroes: [warrior], rng: seqRng([0.1]) });
+    movePartyToHex({ overland, targetHexId: '10,14', heroes: [warrior], rng: seqRng([0.1]) });
     assert.equal(overland.timeOfDay, 'DAY');
 
     // Tactical Flee: blocked in Boss fights; EASY -3 TN from Ranged
@@ -810,7 +814,7 @@ describe('Four Zones & ICRPG Rules Engine', () => {
   it('keeps The Crooked Raven hidden until stepped on and applies/cleanses Wild Ailments', () => {
     const overland = buildOverlandState();
     assert.equal(overland.crookedRavenDiscovered, false);
-    assert.equal(overland.crookedRavenHexId, '8,7');
+    assert.equal(overland.crookedRavenHexId, '8,11');
     assert.equal(overland.settlements['alderhold'].localStory.includes('Gilded Tankard'), true);
 
     const warrior = createHeroFromDraft(
@@ -825,16 +829,16 @@ describe('Four Zones & ICRPG Rules Engine', () => {
       'p1'
     );
 
-    // Step from Alderhold (9,10) -> (9,9) -> (8,9) -> (8,8) -> (8,7)
-    const m1 = movePartyToHex({ overland, targetHexId: '9,9', heroes: [warrior], rng: () => 0.1 });
+    // Step from Alderhold (9,14) -> (9,13) -> (8,13) -> (8,12) -> (8,11)
+    const m1 = movePartyToHex({ overland, targetHexId: '9,13', heroes: [warrior], rng: () => 0.1 });
     assert.equal(m1.ok, true);
-    const m2 = movePartyToHex({ overland, targetHexId: '8,9', heroes: [warrior], rng: () => 0.1 });
+    const m2 = movePartyToHex({ overland, targetHexId: '8,13', heroes: [warrior], rng: () => 0.1 });
     assert.equal(m2.ok, true);
-    const m3 = movePartyToHex({ overland, targetHexId: '8,8', heroes: [warrior], rng: () => 0.1 });
+    const m3 = movePartyToHex({ overland, targetHexId: '8,12', heroes: [warrior], rng: () => 0.1 });
     assert.equal(m3.ok, true);
     assert.equal(overland.crookedRavenDiscovered, false);
 
-    const m4 = movePartyToHex({ overland, targetHexId: '8,7', heroes: [warrior], rng: () => 0.1 });
+    const m4 = movePartyToHex({ overland, targetHexId: '8,11', heroes: [warrior], rng: () => 0.1 });
     assert.equal(m4.ok, true);
     assert.equal(overland.crookedRavenDiscovered, true);
     assert.equal(overland.inCrookedRaven, true);
@@ -876,7 +880,7 @@ describe('Four Zones & ICRPG Rules Engine', () => {
   it('places 8 permanent Landmarks and runs the d100 travel table (Story Beat, Travelling Merchant, Ambush)', () => {
     const overland = buildOverlandState();
     assert.equal(Object.keys(overland.landmarks).length, 8);
-    assert.equal(overland.hexes['6,6'].landmarkId, 'weeping_colossus');
+    assert.equal(overland.hexes['6,10'].landmarkId, 'weeping_colossus');
 
     const hero = createHeroFromDraft(
       {
@@ -1117,8 +1121,8 @@ describe('Four Zones & ICRPG Rules Engine', () => {
     assert.equal(sanitizeImportedHero({ classId: 'BOGUS' }, 'p1').ok, false);
   });
 
-  it('provides 24 Bestiary foes, nocturnal ambushes, and all 7 Signature Monster Traits', () => {
-    assert.equal(BESTIARY.length, 24);
+  it('provides 29 Bestiary foes, nocturnal ambushes, and all 7 Signature Monster Traits', () => {
+    assert.equal(BESTIARY.length, 29);
     for (const entry of BESTIARY) {
       const e = createEnemyFromBestiary(entry.id);
       assert.equal(e.bestiaryId, entry.id);
@@ -1218,5 +1222,41 @@ describe('Four Zones & ICRPG Rules Engine', () => {
     assert.equal(h1.bleedRounds, 0);
     assert.equal(h1.poisonRounds, 0);
     assert.equal(h1.webbedRounds, 0);
+  });
+
+  it('supports The Bleakmoor northern Witch-Fells: 24x20 map, 2 friendly NPCs, 5 witchcraft foes & 3-Act encounters', () => {
+    const overland = buildOverlandState();
+    assert.equal(overland.rows, 20);
+    assert.ok(overland.bleakmoor);
+    assert.equal(overland.hexes['6,1']?.terrain, 'WITCHMOOR');
+    assert.equal(overland.hexes['8,4']?.terrain, 'ROAD'); // northern pass out of Stonehelm Hold
+
+    // WITCHMOOR biome pack spawns Bleakmoor witchcraft foes
+    const witchPack = buildThemedOverlandPack('WITCHMOOR', 'DAY', () => 0.2);
+    assert.ok(witchPack.enemies.every((e) => e.family === 'WITCHCRAFT'));
+
+    // Stepping onto Master Alden Grime opens his sanctuary & advances storyStage 0 -> 1
+    const hero = makeWarrior();
+    overland.currentHexId = '7,2';
+    const meetAlden = movePartyToHex({
+      overland,
+      targetHexId: '6,2',
+      heroes: [hero],
+      rng: () => 0.5,
+    });
+    assert.equal(meetAlden.ok, true);
+    assert.equal(overland.bleakmoor!.activeNpcId, 'alden_grime');
+    assert.equal(overland.bleakmoor!.storyStage, 1);
+    assert.equal(BLEAKMOOR_NPCS.alden_grime.shopOffers.length, 3);
+    assert.equal(BLEAKMOOR_NPCS.morwenna_blackshoe.shopOffers.length, 2);
+
+    // 3-Act Encounters + Salt-Weakened Mother Griselda
+    const act1 = buildCrackedPitEncounter(3, 2);
+    const act2 = buildBloodAltarEncounter(4, 2);
+    const act3Normal = buildWitchWellBossEncounter(5, 2, 0, false);
+    const act3Weakened = buildWitchWellBossEncounter(5, 2, 0, true);
+    assert.ok(act1.enemies.some((e) => e.bestiaryId === 'stone_ripper_boggart'));
+    assert.ok(act2.enemies.some((e) => e.bestiaryId === 'shear_sister'));
+    assert.ok(act3Weakened.enemies[0].maxHp < act3Normal.enemies[0].maxHp);
   });
 });

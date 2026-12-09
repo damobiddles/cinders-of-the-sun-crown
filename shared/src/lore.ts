@@ -91,6 +91,36 @@ export const REALM_CODEX: CodexEntry[] = [
     title: 'Banjo & Liblo’s Wager',
     text: 'Banjo Bobbynocker’s botched resurrection spell bound half the Inn’s regulars in spectral form—and Liblo still owes everyone gold.',
   },
+  {
+    id: 'bleakmoor_fells',
+    category: 'HISTORY',
+    title: 'The Bleakmoor (Witch-Fells)',
+    text: 'North of Stonehelm Pass lie the wind-scoured moors of the Bleakmoor, where hill-covens keep the old dark alive and travellers carry salt and cold iron.',
+  },
+  {
+    id: 'alden_grime',
+    category: 'SETTLEMENT',
+    title: 'Master Alden Grime',
+    text: 'The grim Ward-Master of Rowan-Hedge Cottage. For forty winters he has bound boggarts and witches into thirteen iron-lidded pits in his moorland orchard.',
+  },
+  {
+    id: 'morwenna_blackshoe',
+    category: 'SETTLEMENT',
+    title: 'Morwenna Blackshoe',
+    text: 'A sharp-tongued young half-witch who haunts the Malkin Standing Stones. Though Alden distrusts her pointed shoes, she risks her neck to warn travellers of coven traps.',
+  },
+  {
+    id: 'thirteen_pits',
+    category: 'HISTORY',
+    title: 'The Thirteen Iron-Bound Pits',
+    text: 'Beneath the heather of Bleakmoor lie thirteen stone-lined pits sealed with salt, rowan ash, and iron bars. When the First Seal cracked, the thirteenth lid split open.',
+  },
+  {
+    id: 'mother_griselda',
+    category: 'WARDEN',
+    title: 'Mother Griselda of the Thirteen Pits',
+    text: 'An ancient coven matriarch who ruled the northern hills before the Sun-Crown fell. Only salt, silver chain, and iron can bind her back inside the Pendle Witch-Well.',
+  },
 ];
 
 export function unlockCodex(

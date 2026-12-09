@@ -30,6 +30,7 @@ import { TurnOrderRibbon } from './components/TurnOrderRibbon.tsx';
 import { DuelClashOverlay } from './components/DuelClashOverlay.tsx';
 import { CombatVictoryModal } from './components/CombatVictoryModal.tsx';
 import { OverlandEventModal } from './components/OverlandEventModal.tsx';
+import { BleakmoorNpcModal } from './components/BleakmoorNpcModal.tsx';
 import { OverlandMap } from './components/OverlandMap.tsx';
 import { PartyPresenceBar } from './components/PartyPresenceBar.tsx';
 import { PathDiscoveryModal } from './components/PathDiscoveryModal.tsx';
@@ -1383,6 +1384,32 @@ export default function App() {
             }
             onLeave={() =>
               getSocket().emit('overland:leaveTown', (r: { ok: boolean; error?: string }) =>
+                showError(r?.error)
+              )
+            }
+          />
+        )}
+        {room.overland?.bleakmoor?.activeNpcId && (
+          <BleakmoorNpcModal
+            npcId={room.overland.bleakmoor.activeNpcId}
+            bleakmoor={room.overland.bleakmoor}
+            heroes={room.heroes}
+            playerId={playerId}
+            isHost={isHost}
+            onBuyOffer={(heroId, offerId) =>
+              getSocket().emit(
+                'bleakmoor:buyOffer',
+                { heroId, offerId },
+                (r: { ok: boolean; error?: string }) => showError(r?.error)
+              )
+            }
+            onRevealSites={() =>
+              getSocket().emit('bleakmoor:revealSites', (r: { ok: boolean; error?: string }) =>
+                showError(r?.error)
+              )
+            }
+            onClose={() =>
+              getSocket().emit('bleakmoor:closeNpc', (r: { ok: boolean; error?: string }) =>
                 showError(r?.error)
               )
             }

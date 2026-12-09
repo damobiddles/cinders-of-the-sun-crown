@@ -767,6 +767,33 @@ io.on('connection', (socket) => {
     }
   );
 
+  socket.on('bleakmoor:closeNpc', (cb?: (r: { ok: boolean; error?: string }) => void) => {
+    if (!boundRoom || !boundPlayerId) return;
+    const res = rooms.closeBleakmoorNpc(boundRoom, boundPlayerId);
+    if (!res.ok) return cb?.({ ok: false, error: res.reason });
+    cb?.({ ok: true });
+    io.to(res.room.roomCode).emit('room:state', publicRoom(res.room));
+  });
+
+  socket.on(
+    'bleakmoor:buyOffer',
+    (payload: { heroId: string; offerId: string }, cb?: (r: { ok: boolean; error?: string }) => void) => {
+      if (!boundRoom || !boundPlayerId) return;
+      const res = rooms.buyBleakmoorOffer(boundRoom, boundPlayerId, payload.heroId, payload.offerId);
+      if (!res.ok) return cb?.({ ok: false, error: res.reason });
+      cb?.({ ok: true });
+      io.to(res.room.roomCode).emit('room:state', publicRoom(res.room));
+    }
+  );
+
+  socket.on('bleakmoor:revealSites', (cb?: (r: { ok: boolean; error?: string }) => void) => {
+    if (!boundRoom || !boundPlayerId) return;
+    const res = rooms.morwennaRevealWitchSites(boundRoom, boundPlayerId);
+    if (!res.ok) return cb?.({ ok: false, error: res.reason });
+    cb?.({ ok: true });
+    io.to(res.room.roomCode).emit('room:state', publicRoom(res.room));
+  });
+
   socket.on('room:leave', (cb?: (res: { ok: boolean }) => void) => {
     if (boundRoom && boundPlayerId) {
       const code = boundRoom;

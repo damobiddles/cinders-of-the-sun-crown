@@ -251,6 +251,28 @@ export const TerrainInkSketch: React.FC<{
     );
   }
 
+  if (terrain === 'WITCHMOOR') {
+    return (
+      <g
+        transform={`translate(${cx + jx}, ${cy + jy})`}
+        stroke={INK_BLACK}
+        fill="none"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        opacity={opacity}
+        style={{ pointerEvents: 'none' }}
+      >
+        {/* Tilted standing witch-stone */}
+        <path d="M -18 10 L -15 -11 L -9 -14 L -6 10 Z" strokeWidth="1.4" fill="#d9cfb8" fillOpacity="0.82" />
+        {/* Twisted bare rowan bough */}
+        <path d="M 8 12 L 10 -4 M 10 -4 L 3 -12 M 10 -4 L 18 -10 M 10 2 L 17 -2" strokeWidth="1.25" />
+        {/* Drifting moor-mist & crimson salt-ward rune */}
+        <path d="M -24 14 Q -4 10 22 14" stroke={INK_SEPIA} strokeWidth="0.95" strokeDasharray="4 3" />
+        <circle cx="-12" cy="-2" r="2.2" stroke={INK_CRIMSON} strokeWidth="1.1" />
+      </g>
+    );
+  }
+
   // GRASSLAND: gentle Tolkien rolling hills & tiny grass ticks
   return (
     <g

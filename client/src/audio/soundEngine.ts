@@ -337,6 +337,15 @@ class SoundEngine {
 
   private getMonsterSfxUrl(name: string): string {
     const lower = name.toLowerCase();
+    if (lower.includes('griselda') || lower.includes('blood-jar') || lower.includes('crone')) {
+      return '/assets/audio/sfx-witch-laugh.mp3';
+    }
+    if (lower.includes('boggart')) {
+      return '/assets/audio/sfx-boggart-screech.mp3';
+    }
+    if (lower.includes('shear-sister')) {
+      return '/assets/audio/sfx-witch-whisper.mp3';
+    }
     if (lower.includes('valkor') || lower.includes('skarr') || lower.includes('kragos') || lower.includes('ignis')) {
       return '/assets/audio/sfx-boss-roar.mp3';
     }

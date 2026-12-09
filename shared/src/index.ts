@@ -13,3 +13,4 @@ export * from './bounties.js';
 export * from './lootGenerator.js';
 export * from './paths.js';
 export * from './bestiary.js';
+export * from './bleakmoor.js';

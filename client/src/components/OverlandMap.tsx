@@ -60,7 +60,6 @@ const Y_STEP = Math.sqrt(3) * HEX_R;
 const OFFSET_X = 72;
 const OFFSET_Y = 72;
 const WORLD_W = 2080;
-const WORLD_H = 1660;
 const VIEWPORT_H = 540;
 
 function hexCenter(col: number, row: number): { cx: number; cy: number } {
@@ -127,10 +126,11 @@ export const OverlandMap: React.FC<Props> = ({
 
   const avgLevel = getAveragePartyLevel(heroes);
   const currentHex = overland.hexes[overland.currentHexId];
+  const worldH = Math.max(1660, Math.round(OFFSET_Y * 2 + overland.rows * Y_STEP + Y_STEP * 0.5));
   const { cx: partyCx, cy: partyCy } = hexCenter(currentHex.col, currentHex.row);
 
   const camX = Math.max(0, Math.min(WORLD_W - viewportW, partyCx - viewportW / 2));
-  const camY = Math.max(0, Math.min(WORLD_H - VIEWPORT_H, partyCy - VIEWPORT_H / 2));
+  const camY = Math.max(0, Math.min(worldH - VIEWPORT_H, partyCy - VIEWPORT_H / 2));
 
   const settlement = currentHex?.settlementId
     ? overland.settlements[currentHex.settlementId]
@@ -301,31 +301,48 @@ export const OverlandMap: React.FC<Props> = ({
             style={{
               position: 'relative',
               width: WORLD_W,
-              height: WORLD_H,
+              height: worldH,
               transform: `translate3d(-${camX}px, -${camY}px, 0)`,
               transition: 'transform 0.45s cubic-bezier(0.22, 1, 0.36, 1)',
             }}
           >
             <svg
-              viewBox={`0 0 ${WORLD_W} ${WORLD_H}`}
-              style={{ position: 'absolute', inset: 0, width: WORLD_W, height: WORLD_H, display: 'block' }}
+              viewBox={`0 0 ${WORLD_W} ${worldH}`}
+              style={{ position: 'absolute', inset: 0, width: WORLD_W, height: worldH, display: 'block' }}
             >
               <ParchmentDefs />
 
               {/* Warm Pale Parchment Base with Subtle Grain & Cartographic Frame */}
-              <rect x="0" y="0" width={WORLD_W} height={WORLD_H} fill="url(#parchment-paper)" filter="url(#parchment-grain)" />
+              <rect x="0" y="0" width={WORLD_W} height={worldH} fill="url(#parchment-paper)" filter="url(#parchment-grain)" />
               <rect
                 x="14"
                 y="14"
                 width={WORLD_W - 28}
-                height={WORLD_H - 28}
+                height={worldH - 28}
                 fill="none"
                 stroke={INK_SEPIA}
                 strokeWidth="1.5"
                 opacity="0.35"
               />
               <ParchmentCompassRose x={150} y={180} />
-              <ParchmentCompassRose x={WORLD_W - 160} y={WORLD_H - 160} />
+              <ParchmentCompassRose x={WORLD_W - 160} y={worldH - 160} />
+
+              {/* Northern Frontier Cartographic Banner: The Bleakmoor */}
+              {overland.bleakmoor && (
+                <text
+                  x={920}
+                  y={52}
+                  textAnchor="middle"
+                  fontSize="22"
+                  fontFamily="var(--font-display)"
+                  letterSpacing="6"
+                  fill={INK_CRIMSON}
+                  opacity="0.45"
+                  style={{ pointerEvents: 'none' }}
+                >
+                  THE BLEAKMOOR • WITCH-FELLS
+                </text>
+              )}
 
               {Object.values(overland.hexes).map((h) => {
                 const { cx, cy } = hexCenter(h.col, h.row);
@@ -719,6 +736,87 @@ export const OverlandMap: React.FC<Props> = ({
                       </g>
                     )}
 
+                    {/* Bleakmoor Friendly NPCs & 3-Act Witch-Hunt Sites */}
+                    {h.visited && overland.bleakmoor && (() => {
+                      const bm = overland.bleakmoor;
+                      let label: string | null = null;
+                      let glyph = '✦';
+                      let badgeFill = '#2d1b4e';
+                      let textColor = '#fde68a';
+                      let cleared = false;
+                      if (h.id === bm.npcHexes.alden_grime) {
+                        label = 'Alden Grime';
+                        glyph = '⛨';
+                        badgeFill = '#78350f';
+                      } else if (h.id === bm.npcHexes.morwenna_blackshoe) {
+                        label = 'Morwenna';
+                        glyph = '☾';
+                        badgeFill = '#4c1d95';
+                      } else if (h.id === bm.siteHexes.crackedPit) {
+                        label = 'Cracked Pit';
+                        cleared = bm.pitCleared;
+                        glyph = cleared ? '✓' : '☠';
+                        badgeFill = cleared ? PARCHMENT_BG : INK_CRIMSON;
+                        textColor = cleared ? INK_BLACK : '#fdf6e7';
+                      } else if (h.id === bm.siteHexes.bloodAltar) {
+                        label = 'Blood-Altar';
+                        cleared = bm.altarCleared;
+                        glyph = cleared ? '✓' : '☠';
+                        badgeFill = cleared ? PARCHMENT_BG : INK_CRIMSON;
+                        textColor = cleared ? INK_BLACK : '#fdf6e7';
+                      } else if (h.id === bm.siteHexes.witchWell) {
+                        label = 'Witch-Well';
+                        cleared = bm.griseldaBound;
+                        glyph = cleared ? '✓' : '♛';
+                        badgeFill = cleared ? PARCHMENT_BG : '#7f1d1d';
+                        textColor = cleared ? INK_BLACK : '#fde047';
+                      }
+                      if (!label) return null;
+                      return (
+                        <g style={{ pointerEvents: 'none' }}>
+                          <circle
+                            cx={cx}
+                            cy={cy - 10}
+                            r="14"
+                            fill={badgeFill}
+                            stroke={INK_BLACK}
+                            strokeWidth="1.6"
+                          />
+                          <text
+                            x={cx}
+                            y={cy - 5.5}
+                            textAnchor="middle"
+                            fontSize="13"
+                            fill={textColor}
+                            fontWeight="bold"
+                          >
+                            {glyph}
+                          </text>
+                          <rect
+                            x={cx - 46}
+                            y={cy + 8}
+                            width="92"
+                            height="15"
+                            rx="3"
+                            fill="rgba(248, 242, 226, 0.95)"
+                            stroke={INK_BLACK}
+                            strokeWidth="0.9"
+                          />
+                          <text
+                            x={cx}
+                            y={cy + 18.5}
+                            textAnchor="middle"
+                            fontSize="9"
+                            fontFamily="var(--font-serif)"
+                            fill={INK_BLACK}
+                            fontWeight="bold"
+                          >
+                            {label}
+                          </text>
+                        </g>
+                      );
+                    })()}
+
                     {/* Party Crimson Pennant */}
                     {isCurrent && (
                       <g style={{ pointerEvents: 'none' }}>
@@ -836,7 +934,7 @@ export const OverlandMap: React.FC<Props> = ({
                 boxShadow: '0 8px 24px rgba(0,0,0,0.45)',
               }}
             >
-              <svg viewBox={`0 0 ${WORLD_W} ${WORLD_H}`} style={{ width: '100%', height: '100%' }}>
+              <svg viewBox={`0 0 ${WORLD_W} ${worldH}`} style={{ width: '100%', height: '100%' }}>
                 {Object.values(overland.hexes).map((h) => {
                   if (!h.visited) return null;
                   const { cx, cy } = hexCenter(h.col, h.row);

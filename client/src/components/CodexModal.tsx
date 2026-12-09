@@ -30,6 +30,7 @@ const FAMILIES: EnemyFamily[] = [
   'CRAWLER',
   'CONSTRUCT_CULT',
   'FELL_KIN',
+  'WITCHCRAFT',
 ];
 
 export const CodexModal: React.FC<Props> = ({ unlockedIds, bestiaryKills = {}, onClose }) => {

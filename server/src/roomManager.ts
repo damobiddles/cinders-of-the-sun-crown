@@ -1,6 +1,8 @@
 import {
+  BLEAKMOOR_NPCS,
   DUNGEON_LOOT_DECK,
   PATH_CATALOG,
+  WARD_MASTER_SIGNET,
   advanceBountiesOnDungeonClear,
   advanceBountiesOnKills,
   advanceQuestsOnDungeonClear,
@@ -798,6 +800,45 @@ export class RoomManager {
             if (Math.random() < 0.6) {
               this.triggerPathDiscovery(room, boss.name);
             }
+          }
+        }
+
+        // Bleakmoor 3-Act Witch-Hunt Story Progression!
+        if (room.overland.bleakmoor?.pendingBleakmoorSite) {
+          const bm = room.overland.bleakmoor;
+          const site = bm.pendingBleakmoorSite;
+          bm.pendingBleakmoorSite = null;
+          if (site === 'CRACKED_PIT' && !bm.pitCleared) {
+            bm.pitCleared = true;
+            if (bm.storyStage < 2) bm.storyStage = 2;
+            xpGain += 45;
+            goldGain += 35;
+            revealAroundHex(room.overland, bm.npcHexes.morwenna_blackshoe, 1);
+            bMsgs.push(
+              'ACT I COMPLETE — THE CRACKED WITCH-PIT CLEARED! Speak with Morwenna Blackshoe at the Malkin Standing Stones to locate the coven’s Blood-Altar.'
+            );
+          } else if (site === 'BLOOD_ALTAR' && !bm.altarCleared) {
+            bm.altarCleared = true;
+            if (bm.storyStage < 3) bm.storyStage = 3;
+            xpGain += 65;
+            goldGain += 55;
+            revealAroundHex(room.overland, bm.siteHexes.witchWell, 1);
+            bMsgs.push(
+              'ACT II COMPLETE — MALKIN BLOOD-ALTAR SHATTERED! Mother Griselda has fled north into the Pendle Witch-Well!'
+            );
+          } else if (site === 'WITCH_WELL' && !bm.griseldaBound) {
+            bm.griseldaBound = true;
+            bm.storyStage = 4;
+            xpGain += 120;
+            goldGain += 150;
+            unlockCodex(room.overland, 'mother_griselda');
+            const recipient = room.heroes[0];
+            if (recipient) {
+              applyLootToHero(recipient, { ...WARD_MASTER_SIGNET });
+            }
+            bMsgs.push(
+              `ACT III COMPLETE — MOTHER GRISELDA BOUND IN IRON! +150g, +120 XP & ${WARD_MASTER_SIGNET.name} awarded to ${recipient?.name ?? 'the party'}!`
+            );
           }
         }
 
@@ -2895,6 +2936,86 @@ export class RoomManager {
       actorSide: 'GM',
       summary: `${player.name} rode into the realm with their veteran hero ${hero.name} (Lv ${hero.level} ${hero.classId}${hero.pathTitle ? ` • ${hero.pathTitle}` : ''})!`,
     });
+    saveCampaignToDisk(room);
+    return { ok: true, room };
+  }
+
+  closeBleakmoorNpc(
+    roomCode: string,
+    playerId: string
+  ): { ok: true; room: GameRoomState } | { ok: false; reason: string } {
+    const room = this.getRoom(roomCode);
+    if (!room || !room.overland?.bleakmoor) return { ok: false, reason: 'Bleakmoor not active.' };
+    if (!room.players.some((p) => p.playerId === playerId)) {
+      return { ok: false, reason: 'Player not in room.' };
+    }
+    room.overland.bleakmoor.activeNpcId = null;
+    return { ok: true, room };
+  }
+
+  buyBleakmoorOffer(
+    roomCode: string,
+    playerId: string,
+    heroId: string,
+    offerId: string
+  ): { ok: true; room: GameRoomState } | { ok: false; reason: string } {
+    const room = this.getRoom(roomCode);
+    if (!room || !room.overland?.bleakmoor) return { ok: false, reason: 'Bleakmoor not active.' };
+    const npcId = room.overland.bleakmoor.activeNpcId;
+    if (!npcId) return { ok: false, reason: 'No Bleakmoor NPC is currently open.' };
+    const npc = BLEAKMOOR_NPCS[npcId];
+    const offer = npc.shopOffers.find((o) => o.id === offerId);
+    if (!offer) return { ok: false, reason: 'Offer not found.' };
+    const hero = room.heroes.find((h) => h.id === heroId);
+    if (!hero) return { ok: false, reason: 'Hero not found.' };
+    const isHost = room.players.some((p) => p.playerId === playerId && p.isHost);
+    if (hero.ownerPlayerId !== playerId && !(isHost && hero.isAiCompanion)) {
+      return { ok: false, reason: 'You can only spend gold for your own hero.' };
+    }
+    if ((hero.gold ?? 0) < offer.cost) {
+      return { ok: false, reason: `${hero.name} needs ${offer.cost}g (has ${hero.gold ?? 0}g).` };
+    }
+    hero.gold -= offer.cost;
+    room.partyGold = syncPartyGoldTotal(room.heroes);
+
+    if (offer.kind === 'TONIC') {
+      hero.hp = hero.maxHp;
+      hero.dyingTimer = null;
+      hero.ailments = [];
+      hero.heroCoins = Math.min(3, (hero.heroCoins ?? 0) + 1);
+      room.overland.overlandLog.push(
+        `${hero.name} drank ${offer.name} from ${npc.name} (-${offer.cost}g): Full HP, ailments cleansed & +1 Hero Coin!`
+      );
+    } else if (offer.loot) {
+      const slotDest = applyLootToHero(hero, { ...offer.loot });
+      room.overland.overlandLog.push(
+        `${hero.name} bought ${offer.name} from ${npc.name} (-${offer.cost}g) [${slotDest === 'EQUIPPED' ? 'Equipped' : 'Backpack'}].`
+      );
+    }
+    saveCampaignToDisk(room);
+    return { ok: true, room };
+  }
+
+  morwennaRevealWitchSites(
+    roomCode: string,
+    playerId: string
+  ): { ok: true; room: GameRoomState } | { ok: false; reason: string } {
+    const room = this.getRoom(roomCode);
+    if (!room || !room.overland?.bleakmoor) return { ok: false, reason: 'Bleakmoor not active.' };
+    if (!room.players.some((p) => p.playerId === playerId)) {
+      return { ok: false, reason: 'Player not in room.' };
+    }
+    const bm = room.overland.bleakmoor;
+    revealAroundHex(room.overland, bm.npcHexes.alden_grime, 1);
+    revealAroundHex(room.overland, bm.siteHexes.crackedPit, 1);
+    revealAroundHex(room.overland, bm.siteHexes.bloodAltar, 1);
+    revealAroundHex(room.overland, bm.siteHexes.witchWell, 1);
+    if (bm.storyStage === 0) bm.storyStage = 1;
+    unlockCodex(room.overland, 'thirteen_pits');
+    unlockCodex(room.overland, 'mother_griselda');
+    room.overland.overlandLog.push(
+      'Morwenna Blackshoe traces ash across your map, revealing the Cracked Witch-Pit, Malkin Blood-Altar, and Pendle Witch-Well!'
+    );
     saveCampaignToDisk(room);
     return { ok: true, room };
   }
