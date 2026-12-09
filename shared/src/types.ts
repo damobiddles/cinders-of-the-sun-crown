@@ -61,6 +61,62 @@ export interface Ability {
 
 export type LootRarity = 'WHITE' | 'GREEN' | 'BLUE' | 'PURPLE' | 'GOLD';
 export type EliteAffix = 'ARMORED' | 'ENRAGED' | 'THORNS';
+export type PathId =
+  | 'DRUID'
+  | 'NECROMANCER'
+  | 'BARBARIAN'
+  | 'SORCERER'
+  | 'PALADIN'
+  | 'SHADOWBLADE';
+
+export interface PathItem {
+  id: string;
+  pathId: PathId;
+  pieceIndex: number; // 1..6
+  name: string;
+  description: string;
+  lore: string;
+  acBonus?: number;
+  maxHpBonus?: number;
+  statBonus?: Partial<Stats>;
+  meleeAttackBonus?: number;
+  ballisticAttackBonus?: number;
+  magicAttackBonus?: number;
+  effortBonus?: number;
+  healBonus?: number;
+  critThreshold?: number;
+  lifestealOnHit?: number;
+  grantedAbility?: Ability;
+}
+
+export interface PathDefinition {
+  id: PathId;
+  name: string;
+  title: string; // Earned at 6/6
+  accentColor: string;
+  tagline: string;
+  masterySummary: string;
+  lairId: string;
+  items: PathItem[];
+}
+
+export interface PathLairNode {
+  id: string;
+  pathId: PathId;
+  name: string;
+  guardianName: string;
+  guardianTitle: string;
+  hexId: string;
+  rumorHint: string;
+  cleared: boolean;
+}
+
+export interface PendingPathDiscovery {
+  id: string;
+  item: PathItem;
+  finderHeroId: string;
+  sourceLabel: string;
+}
 
 export interface LootCard {
   id: string;
@@ -124,6 +180,9 @@ export interface Hero {
   abilities: Ability[];
   loot: LootCard[]; // Equipped loadout: max 1 WEAPON, 1 ARMOR, 2 TRINKET
   backpack: LootCard[];
+  activePathId?: PathId | null;
+  pathItems?: PathItem[]; // Dedicated 6-Slot Path Altar
+  pathTitle?: string | null; // Earned at 6/6 Path Mastery
   ailments: AilmentType[];
   lastAttempt: LastAttemptInfo | null;
 }
@@ -387,6 +446,8 @@ export interface OverlandState {
   dungeons: Record<string, DungeonLocationNode>;
   landmarks: Record<string, LandmarkNode>;
   roamingBosses: Record<string, RoamingBossNode>;
+  pathLairs?: Record<string, PathLairNode>;
+  activePathLairId?: string | null;
   treasureHexIds: string[];
   scoutedHexId?: string | null;
   activeRoamingBossId?: string | null;
@@ -460,6 +521,7 @@ export type VoteKind =
   | 'ENTER_TOWN'
   | 'LEAVE_TOWN'
   | 'ENTER_DUNGEON'
+  | 'ENTER_PATH_LAIR'
   | 'DUNGEON_ROOM'
   | 'OVERLAND_EVENT_CHOICE';
 
@@ -514,6 +576,7 @@ export interface GameRoomState {
   awaitingClashAck?: boolean;
   activeVote?: PartyVoteState | null;
   pendingTrade?: PendingTradeState | null;
+  pendingPathDiscovery?: PendingPathDiscovery | null;
   chatMessages?: ChatMessage[];
   combatLog: CombatEvent[];
   lootDraft: LootDraftState | null;
@@ -528,4 +591,11 @@ export interface HeroDraftInput {
   bonusStat1: StatKey;
   bonusStat2: StatKey;
   startingLootId: string;
+}
+
+export interface SavedHeroRecord {
+  version: 1;
+  hero: Hero;
+  savedAt: string;
+  lastRoomCode?: string;
 }

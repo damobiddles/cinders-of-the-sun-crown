@@ -1,0 +1,187 @@
+:root {
+  --bg: #0b0d14;
+  --panel: rgba(18, 22, 35, 0.84);
+  --border: rgba(255, 255, 255, 0.14);
+  --gold: #eab308;
+  --gold-bright: #fde68a;
+  --ink: #f8fafc;
+  --muted: #cbd5e1;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background:
+    radial-gradient(ellipse at 50% 0%, rgba(168, 85, 247, 0.14), transparent 52%),
+    radial-gradient(circle at 82% 16%, rgba(234, 179, 8, 0.10), transparent 44%),
+    radial-gradient(circle at 18% 85%, rgba(185, 28, 28, 0.08), transparent 48%),
+    var(--bg);
+  color: var(--ink);
+  font-family: 'Source Sans 3', system-ui, sans-serif;
+  line-height: 1.62;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1, h2, h3 {
+  font-family: 'Libre Baskerville', Georgia, serif;
+  color: var(--gold-bright);
+  letter-spacing: 0.01em;
+}
+
+a { color: var(--gold-bright); }
+a:focus-visible, button:focus-visible { outline: 2px solid var(--gold-bright); outline-offset: 2px; }
+
+.skip-link {
+  position: absolute;
+  left: -9999px;
+  top: 10px;
+  z-index: 200;
+  padding: 10px 16px;
+  border-radius: 8px;
+  background: #facc15;
+  color: #0b0d14;
+  font-weight: 800;
+  text-decoration: none;
+}
+.skip-link:focus { left: 14px; }
+
+.site-header {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  background: rgba(11, 14, 24, 0.88);
+  backdrop-filter: blur(14px) saturate(140%);
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
+  border-bottom: 1px solid rgba(250, 204, 21, 0.22);
+}
+
+.site-header-inner {
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 10px 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.brand-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  text-decoration: none;
+  color: var(--gold-bright);
+  font-family: 'Libre Baskerville', Georgia, serif;
+  font-weight: 700;
+  font-size: 0.96rem;
+}
+
+.primary-nav {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  flex-wrap: wrap;
+  font-size: 0.92rem;
+}
+
+.primary-nav a {
+  color: #e2e8f0;
+  text-decoration: none;
+  font-weight: 600;
+}
+.primary-nav a:hover, .primary-nav a[aria-current="page"] {
+  color: var(--gold-bright);
+}
+
+.kofi-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 14px;
+  border-radius: 9px;
+  text-decoration: none;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #1a1207;
+  background: linear-gradient(180deg, #fde047 0%, #eab308 100%);
+  border: 1px solid #fef08a;
+  box-shadow: 0 4px 14px rgba(234, 179, 8, 0.25);
+  min-height: 36px;
+}
+.kofi-btn:hover { filter: brightness(1.06); }
+
+.page-wrap {
+  max-width: 900px;
+  margin: 0 auto;
+  padding: 36px 20px 60px;
+}
+
+.glass-card {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 13px;
+  padding: 24px;
+  margin-bottom: 20px;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.52);
+}
+
+.grid-2 {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 14px;
+}
+
+.sub-card {
+  background: rgba(11, 14, 24, 0.72);
+  border: 1px solid rgba(250, 204, 21, 0.22);
+  border-radius: 10px;
+  padding: 14px 16px;
+}
+
+.cta-row {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 16px;
+}
+
+.play-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 18px;
+  border-radius: 9px;
+  text-decoration: none;
+  font-weight: 700;
+  color: #1a1207;
+  background: linear-gradient(180deg, #fde047 0%, #eab308 100%);
+  border: 1px solid #fef08a;
+}
+
+table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+th, td { border: 1px solid rgba(255, 255, 255, 0.16); padding: 8px 10px; text-align: left; font-size: 0.9rem; }
+th { color: var(--gold-bright); background: rgba(255, 255, 255, 0.05); }
+
+.site-footer {
+  margin-top: 32px;
+  padding: 20px 22px;
+  border-radius: 13px;
+  background: rgba(11, 14, 24, 0.86);
+  border: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 0.8rem;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.footer-nav {
+  display: flex;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding-bottom: 10px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}

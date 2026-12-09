@@ -4,6 +4,8 @@ import {
   getVisibleRoomIds,
   type DungeonFloorplanState,
   type Hero,
+  type PartyVoteState,
+  type PlayerSession,
 } from '@four-zones/shared';
 import { getHeroPortrait, getRoomBackdrop } from '../assets/artMap.ts';
 import {
@@ -23,9 +25,13 @@ interface Props {
   heroes: Hero[];
   playerId: string | null;
   isHost: boolean;
+  isLeader?: boolean;
+  players?: PlayerSession[];
+  activeVote?: PartyVoteState | null;
   canLeaveToOverland?: boolean;
   onMoveToRoom: (targetRoomId: string) => void;
   onChooseOption: (choiceId: string, heroId: string) => void;
+  onLeaderForceVote?: (optionId?: string) => void;
   onLeaveToOverland?: () => void;
 }
 
@@ -34,9 +40,13 @@ export const DungeonFloorplan: React.FC<Props> = ({
   heroes,
   playerId,
   isHost,
+  isLeader = false,
+  players = [],
+  activeVote,
   canLeaveToOverland,
   onMoveToRoom,
   onChooseOption,
+  onLeaderForceVote,
   onLeaveToOverland,
 }) => {
   const controllableHeroes = heroes.filter(
@@ -64,14 +74,14 @@ export const DungeonFloorplan: React.FC<Props> = ({
   }
 
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: 'minmax(420px, 1.35fr) minmax(320px, 1fr)', gap: 16, alignItems: 'stretch' }}>
+    <div className="dungeon-layout-grid">
       {/* Left: Architectural Dungeon Floorplan */}
       <div className="stone-panel" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 10 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <Compass size={18} color="var(--gold-bright)" />
             <span className="font-display" style={{ fontSize: '1.05rem', color: 'var(--gold-bright)', fontWeight: 700 }}>
-              Watchtower Ashenfell — Floorplan
+              {dungeon.title} — Floorplan
             </span>
           </div>
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
@@ -96,6 +106,48 @@ export const DungeonFloorplan: React.FC<Props> = ({
             )}
           </div>
         </div>
+
+        {/* Active Co-Op Room Vote Banner */}
+        {activeVote?.kind === 'DUNGEON_ROOM' && (
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              flexWrap: 'wrap',
+              gap: 8,
+              padding: '8px 12px',
+              borderRadius: 8,
+              background: 'rgba(250, 204, 21, 0.14)',
+              border: '1px solid rgba(250, 204, 21, 0.48)',
+              fontSize: 'var(--text-xs)',
+              color: '#fef08a',
+            }}
+          >
+            <div>
+              <strong>Next Room Vote:</strong>{' '}
+              {Object.entries(activeVote.optionLabels).map(([optId, label]) => {
+                const count = Object.values(activeVote.votesByPlayerId).filter((v) => v === optId).length;
+                if (count === 0) return null;
+                return (
+                  <span key={optId} style={{ marginRight: 10 }}>
+                    {label} ({count}/{players.filter((p) => p.connected).length})
+                  </span>
+                );
+              })}
+            </div>
+            {isLeader && onLeaderForceVote && (
+              <button
+                type="button"
+                className="btn btn-gold"
+                style={{ padding: '4px 10px', fontSize: 'var(--text-xs)' }}
+                onClick={() => onLeaderForceVote()}
+              >
+                <Crown size={12} /> Force Advance (Leader)
+              </button>
+            )}
+          </div>
+        )}
 
         <div
           style={{

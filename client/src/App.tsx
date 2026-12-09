@@ -31,8 +31,17 @@ import { CombatVictoryModal } from './components/CombatVictoryModal.tsx';
 import { OverlandEventModal } from './components/OverlandEventModal.tsx';
 import { OverlandMap } from './components/OverlandMap.tsx';
 import { PartyPresenceBar } from './components/PartyPresenceBar.tsx';
+import { PathDiscoveryModal } from './components/PathDiscoveryModal.tsx';
 import { TableChatDrawer } from './components/TableChatDrawer.tsx';
 import { TradeOfferModal } from './components/TradeOfferModal.tsx';
+import { CookieConsentBanner } from './components/CookieConsentBanner.tsx';
+import { SiteHeader } from './components/SiteHeader.tsx';
+import {
+  getCookieConsent,
+  setCookieConsent,
+  type CookieConsentValue,
+} from './config/siteConfig.ts';
+import { upsertMyHero } from './utils/heroRoster.ts';
 const TownHubModal = lazy(() =>
   import('./components/TownHubModal.tsx').then((m) => ({ default: m.TownHubModal }))
 );
@@ -82,6 +91,8 @@ export default function App() {
   const [showCodex, setShowCodex] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
   const [lastReadChatCount, setLastReadChatCount] = useState(0);
+  const [cookieConsent, setCookieConsentState] = useState<CookieConsentValue>(() => getCookieConsent());
+  const [cookieSettingsOpen, setCookieSettingsOpen] = useState(false);
   const [netStats, setNetStats] = useState<NetStats>({ status: 'offline', rttMs: null, clockOffsetMs: 0 });
   const [sheetHeroId, setSheetHeroId] = useState<string | null>(null);
   const [diceEvent, setDiceEvent] = useState<CombatEvent | null>(null);
@@ -128,6 +139,16 @@ export default function App() {
       unsubNet();
     };
   }, []);
+
+  // Auto-save any human hero owned by this player into their browser's "My Heroes" roster
+  useEffect(() => {
+    if (!room || !playerId || room.phase === 'LOBBY') return;
+    for (const h of room.heroes) {
+      if (h.ownerPlayerId === playerId && !h.isAiCompanion) {
+        upsertMyHero(h, room.roomCode);
+      }
+    }
+  }, [room, playerId]);
 
   useEffect(() => {
     const socket = getSocket();
@@ -463,10 +484,26 @@ export default function App() {
     );
   };
 
+  const handleAcceptCookies = () => {
+    setCookieConsent('accepted');
+    setCookieConsentState('accepted');
+    setCookieSettingsOpen(false);
+  };
+
+  const handleRejectCookies = () => {
+    setCookieConsent('rejected');
+    setCookieConsentState('rejected');
+    setCookieSettingsOpen(false);
+  };
+
+  const showCookieBanner = cookieConsent === null || cookieSettingsOpen;
+
   if (!room || room.phase === 'LOBBY') {
     return (
       <>
+        <a href="#main-content" className="skip-link">Skip to main content</a>
         <AtmosphereLayer isDanger={false} banner={null} />
+        <SiteHeader />
         <div style={{ position: 'relative', zIndex: 5 }}>
           <LobbyScreen
             room={room}
@@ -486,6 +523,11 @@ export default function App() {
                 showError(r?.error)
               )
             }
+            onImportHero={(hero) =>
+              getSocket().emit('lobby:importHero', { hero }, (r: { ok: boolean; error?: string }) =>
+                showError(r?.error)
+              )
+            }
             onRemoveHero={(heroId: string) =>
               getSocket().emit('lobby:removeHero', { heroId }, (r: { ok: boolean; error?: string }) =>
                 showError(r?.error)
@@ -496,8 +538,15 @@ export default function App() {
                 showError(r?.error)
               )
             }
+            onOpenCookieSettings={() => setCookieSettingsOpen(true)}
           />
         </div>
+        <CookieConsentBanner
+          visible={showCookieBanner}
+          currentConsent={cookieConsent}
+          onAccept={handleAcceptCookies}
+          onReject={handleRejectCookies}
+        />
       </>
     );
   }
@@ -592,6 +641,7 @@ export default function App() {
 
   return (
     <>
+      <a href="#main-content" className="skip-link">Skip to main content</a>
       <AtmosphereLayer
         isDanger={isDanger}
         weather={room.overland?.weather ?? 'CLEAR'}
@@ -680,7 +730,7 @@ export default function App() {
         }}
       >
         {/* Room Header */}
-        <div
+        <header
           className="stone-panel"
           style={{
             padding: '12px 18px',
@@ -790,7 +840,7 @@ export default function App() {
               className="btn"
               style={{ padding: '6px 10px', fontSize: '0.78rem' }}
               onClick={() => setShowRules(true)}
-              title="Four Zones & ICRPG Rules Guide"
+              title="Cinders of the Sun-Crown — Rules & Combat Guide"
             >
               <HelpCircle size={14} /> Rules
             </button>
@@ -829,11 +879,14 @@ export default function App() {
                 setAmbienceOn(soundEngine.isAmbienceOn());
               }}
               title={muted ? 'Unmute All Audio' : 'Mute All Audio'}
+              aria-label={muted ? 'Unmute All Audio' : 'Mute All Audio'}
             >
               {muted ? <VolumeX size={14} /> : <Volume2 size={14} />}
             </button>
           </div>
-        </div>
+        </header>
+
+        <main id="main-content" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
 
         {error && (
           <div style={{ background: '#7f1d1d', border: '1px solid #ef4444', padding: 10, borderRadius: 8 }}>
@@ -857,6 +910,11 @@ export default function App() {
           }}
           onClaimHero={(heroId) =>
             getSocket().emit('coop:claimHero', { heroId }, (r: { ok: boolean; error?: string }) =>
+              showError(r?.error)
+            )
+          }
+          onDropInHero={(hero) =>
+            getSocket().emit('coop:dropInHero', { hero }, (r: { ok: boolean; error?: string }) =>
               showError(r?.error)
             )
           }
@@ -940,6 +998,11 @@ export default function App() {
                 showError(r?.error)
               )
             }
+            onEnterPathLair={() =>
+              getSocket().emit('overland:enterPathLair', (r: { ok: boolean; error?: string }) =>
+                showError(r?.error)
+              )
+            }
             onScout={() =>
               getSocket().emit('overland:scout', (r: { ok: boolean; error?: string }) =>
                 showError(r?.error)
@@ -964,7 +1027,17 @@ export default function App() {
             heroes={room.heroes}
             playerId={playerId}
             isHost={isHost}
+            isLeader={isLeader}
+            players={room.players}
+            activeVote={room.activeVote}
             canLeaveToOverland={room.mode === 'CAMPAIGN'}
+            onLeaderForceVote={(optionId) =>
+              getSocket().emit(
+                'coop:leaderForceVote',
+                { optionId },
+                (r: { ok: boolean; error?: string }) => showError(r?.error)
+              )
+            }
             onMoveToRoom={(targetRoomId) =>
               getSocket().emit(
                 'dungeon:moveToRoom',
@@ -1071,7 +1144,11 @@ export default function App() {
               >
                 <img
                   src={getHeroPortrait(h.classId, h.portraitId)}
-                  alt={h.classId}
+                  alt={`${h.name} portrait`}
+                  width={48}
+                  height={48}
+                  loading="lazy"
+                  decoding="async"
                   style={{
                     width: 48,
                     height: 48,
@@ -1109,6 +1186,7 @@ export default function App() {
 
         {/* Dice Tray & Combat Log */}
         <DiceTrayAndLog log={room.combatLog} />
+        </main>
 
         {/* Loot Draft Modal (waits until Final Blow & Battle Victory modal finish) */}
         {duelQueue.length === 0 && !pendingVictory && (
@@ -1272,6 +1350,20 @@ export default function App() {
         })()}
         </Suspense>
 
+        {duelQueue.length === 0 && !pendingVictory && room.pendingPathDiscovery && (
+          <PathDiscoveryModal
+            discovery={room.pendingPathDiscovery}
+            heroes={room.heroes}
+            onResolve={(action, targetHeroId) =>
+              getSocket().emit(
+                'path:resolveDiscovery',
+                { action, targetHeroId },
+                (r: { ok: boolean; error?: string }) => showError(r?.error)
+              )
+            }
+          />
+        )}
+
         {chatOpen && (
           <TableChatDrawer
             messages={room.chatMessages ?? []}
@@ -1312,6 +1404,12 @@ export default function App() {
             }
           />
         )}
+        <CookieConsentBanner
+          visible={showCookieBanner}
+          currentConsent={cookieConsent}
+          onAccept={handleAcceptCookies}
+          onReject={handleRejectCookies}
+        />
       </div>
     </>
   );

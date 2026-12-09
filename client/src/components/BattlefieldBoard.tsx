@@ -1,5 +1,6 @@
 import React from 'react';
 import {
+  PATH_CATALOG,
   PLAYER_ZONE_ORDER,
   ZONE_META,
   canMoveHeroToZone,
@@ -120,7 +121,11 @@ export const BattlefieldBoard: React.FC<Props> = ({
           <span style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
             <img
               src={getHeroPortrait(h.classId, h.portraitId)}
-              alt={h.classId}
+              alt={`${h.name} portrait`}
+              width={52}
+              height={52}
+              loading="lazy"
+              decoding="async"
               style={{
                 width: 52,
                 height: 52,
@@ -205,6 +210,20 @@ export const BattlefieldBoard: React.FC<Props> = ({
             ✦ {getActiveZoneSynergy(h)}
           </div>
         )}
+        {h.activePathId && (
+          <div
+            style={{
+              marginTop: 2,
+              fontSize: 'var(--text-xs)',
+              fontWeight: 700,
+              color: PATH_CATALOG[h.activePathId].accentColor,
+            }}
+          >
+            {h.pathTitle
+              ? `★ ${h.pathTitle}`
+              : `❖ ${PATH_CATALOG[h.activePathId].name} (${h.pathItems?.length ?? 0}/6)`}
+          </div>
+        )}
         {lastStand && (
           <div style={{ marginTop: 2, fontSize: 'var(--text-xs)', fontWeight: 700, color: '#fca5a5' }}>
             🔥 LAST STAND
@@ -257,7 +276,11 @@ export const BattlefieldBoard: React.FC<Props> = ({
                   <span style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
                     <img
                       src={getEnemyPortrait(e)}
-                      alt={e.name}
+                      alt={`${e.name} portrait`}
+                      width={52}
+                      height={52}
+                      loading="lazy"
+                      decoding="async"
                       style={{
                         width: 52,
                         height: 52,

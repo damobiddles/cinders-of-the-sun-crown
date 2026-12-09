@@ -678,3 +678,75 @@ select:focus-visible {
   65% { transform: scale(0.96); }
   100% { transform: scale(1); }
 }
+
+/* ===== Responsive Layout Grids ===== */
+.overland-layout-grid {
+  display: grid;
+  grid-template-columns: minmax(480px, 1.55fr) minmax(300px, 1fr);
+  gap: 16px;
+  align-items: stretch;
+}
+
+.dungeon-layout-grid {
+  display: grid;
+  grid-template-columns: minmax(420px, 1.35fr) minmax(320px, 1fr);
+  gap: 16px;
+  align-items: stretch;
+}
+
+@media (max-width: 1024px) {
+  .overland-layout-grid,
+  .dungeon-layout-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ===== Translucent Obsidian-Gold Scrollbars & Accessible Focus ===== */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(212, 168, 75, 0.36) rgba(11, 14, 24, 0.45);
+}
+
+*::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+*::-webkit-scrollbar-track {
+  background: rgba(11, 14, 24, 0.45);
+  border-radius: 999px;
+}
+
+*::-webkit-scrollbar-thumb {
+  background: rgba(212, 168, 75, 0.36);
+  border-radius: 999px;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background: rgba(250, 204, 21, 0.6);
+}
+
+button:focus-visible,
+select:focus-visible,
+input:focus-visible,
+a:focus-visible {
+  outline: 2px solid var(--gold-bright);
+  outline-offset: 2px;
+}
+
+.skip-link {
+  position: absolute;
+  left: -9999px;
+  top: 12px;
+  z-index: 200;
+  padding: 10px 16px;
+  border-radius: 8px;
+  background: #facc15;
+  color: #0b0d14;
+  font-weight: 800;
+  text-decoration: none;
+}
+
+.skip-link:focus {
+  left: 14px;
+}

@@ -11,7 +11,7 @@ const CATEGORIES: Array<{ id: CodexCategory; label: string }> = [
   { id: 'HISTORY', label: 'Realm History' },
   { id: 'WARDEN', label: 'The Four Wardens' },
   { id: 'SETTLEMENT', label: 'Settlements' },
-  { id: 'GHOST', label: 'The Blue Feather Ghosts' },
+  { id: 'GHOST', label: 'The Crooked Raven Ghosts' },
 ];
 
 export const CodexModal: React.FC<Props> = ({ unlockedIds, onClose }) => {
@@ -44,7 +44,7 @@ export const CodexModal: React.FC<Props> = ({ unlockedIds, onClose }) => {
         </div>
 
         <p style={{ margin: '0 0 16px', fontSize: '0.86rem', color: '#cbd5e1' }}>
-          Explore settlements, dungeons, and speak with the Blue Feather Inn ghosts to uncover the history of the Sundering.
+          Explore settlements, dungeons, and speak with the ghosts of The Crooked Raven to uncover the history of the Sundering.
         </p>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>

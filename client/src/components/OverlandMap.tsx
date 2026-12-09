@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  PATH_CATALOG,
   canMoveToHex,
   getAveragePartyLevel,
   type Hero,
@@ -8,6 +9,18 @@ import {
   type PlayerSession,
 } from '@four-zones/shared';
 import { getHeroPortrait } from '../assets/artMap.ts';
+import {
+  INK_BLACK,
+  INK_CRIMSON,
+  INK_CRIMSON_BRIGHT,
+  INK_SEPIA,
+  PARCHMENT_BG,
+  PARCHMENT_VEIL,
+  ParchmentCompassRose,
+  ParchmentDefs,
+  TerrainInkSketch,
+  UnchartedVeilSketch,
+} from './ParchmentCartography.tsx';
 import {
   Castle,
   Coins,
@@ -35,6 +48,7 @@ interface Props {
   onMoveHex: (targetHexId: string) => void;
   onEnterTown: () => void;
   onEnterDungeon: () => void;
+  onEnterPathLair: () => void;
   onScout: () => void;
   onCamp: () => void;
   onLeaderForceVote?: (optionId?: string) => void;
@@ -86,6 +100,7 @@ export const OverlandMap: React.FC<Props> = ({
   onMoveHex,
   onEnterTown,
   onEnterDungeon,
+  onEnterPathLair,
   onScout,
   onCamp,
   onLeaderForceVote,
@@ -94,6 +109,11 @@ export const OverlandMap: React.FC<Props> = ({
   const [viewportW, setViewportW] = useState(760);
   const [showMinimap, setShowMinimap] = useState(true);
   const [showTableModal, setShowTableModal] = useState(false);
+  const [hoveredHexId, setHoveredHexId] = useState<string | null>(null);
+
+  useEffect(() => {
+    setHoveredHexId(null);
+  }, [overland.currentHexId]);
 
   useEffect(() => {
     const el = viewportRef.current;
@@ -118,6 +138,9 @@ export const OverlandMap: React.FC<Props> = ({
   const dungeonLoc = currentHex?.dungeonId
     ? overland.dungeons[currentHex.dungeonId]
     : null;
+  const pathLairLoc = Object.values(overland.pathLairs ?? {}).find(
+    (l) => l.hexId === currentHex.id
+  ) ?? null;
   const clearedCount = Object.values(overland.dungeons).filter((d) => d.cleared).length;
 
   // Local Compass calculations
@@ -139,7 +162,7 @@ export const OverlandMap: React.FC<Props> = ({
     .sort((a, b) => a.dist - b.dist)[0];
 
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: 'minmax(480px, 1.5fr) minmax(300px, 1fr)', gap: 16, alignItems: 'stretch' }}>
+    <div className="overland-layout-grid">
       {/* Left: Local Area Camera Viewport over 24x16 Realm */}
       <div className="stone-panel" style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
@@ -218,7 +241,8 @@ export const OverlandMap: React.FC<Props> = ({
         {activeVote &&
           (activeVote.kind === 'OVERLAND_HEX' ||
             activeVote.kind === 'ENTER_TOWN' ||
-            activeVote.kind === 'ENTER_DUNGEON') && (
+            activeVote.kind === 'ENTER_DUNGEON' ||
+            activeVote.kind === 'ENTER_PATH_LAIR') && (
             <div
               style={{
                 display: 'flex',
@@ -259,7 +283,7 @@ export const OverlandMap: React.FC<Props> = ({
             </div>
           )}
 
-        {/* Zoomed Local Viewport */}
+        {/* Zoomed Local Viewport — Pale Parchment Cartography */}
         <div
           ref={viewportRef}
           style={{
@@ -268,8 +292,9 @@ export const OverlandMap: React.FC<Props> = ({
             height: VIEWPORT_H,
             borderRadius: 12,
             overflow: 'hidden',
-            border: '2px solid rgba(250, 204, 21, 0.35)',
-            background: '#0d0f14',
+            border: '2px solid rgba(184, 134, 32, 0.55)',
+            background: PARCHMENT_BG,
+            boxShadow: 'inset 0 0 38px rgba(92, 68, 32, 0.28)',
           }}
         >
           <div
@@ -281,26 +306,32 @@ export const OverlandMap: React.FC<Props> = ({
               transition: 'transform 0.45s cubic-bezier(0.22, 1, 0.36, 1)',
             }}
           >
-            <img
-              src="/assets/art/world-map.webp"
-              alt="Realm Map"
-              style={{
-                width: WORLD_W,
-                height: WORLD_H,
-                objectFit: 'cover',
-                display: 'block',
-                opacity: 0.9,
-              }}
-            />
-
             <svg
               viewBox={`0 0 ${WORLD_W} ${WORLD_H}`}
-              style={{ position: 'absolute', inset: 0, width: WORLD_W, height: WORLD_H }}
+              style={{ position: 'absolute', inset: 0, width: WORLD_W, height: WORLD_H, display: 'block' }}
             >
+              <ParchmentDefs />
+
+              {/* Warm Pale Parchment Base with Subtle Grain & Cartographic Frame */}
+              <rect x="0" y="0" width={WORLD_W} height={WORLD_H} fill="url(#parchment-paper)" filter="url(#parchment-grain)" />
+              <rect
+                x="14"
+                y="14"
+                width={WORLD_W - 28}
+                height={WORLD_H - 28}
+                fill="none"
+                stroke={INK_SEPIA}
+                strokeWidth="1.5"
+                opacity="0.35"
+              />
+              <ParchmentCompassRose x={150} y={180} />
+              <ParchmentCompassRose x={WORLD_W - 160} y={WORLD_H - 160} />
+
               {Object.values(overland.hexes).map((h) => {
                 const { cx, cy } = hexCenter(h.col, h.row);
                 const isCurrent = h.id === overland.currentHexId;
                 const moveCheck = canMoveToHex(overland, h.id);
+                const isHovered = moveCheck.ok && hoveredHexId === h.id;
                 const dNode = h.dungeonId ? overland.dungeons[h.dungeonId] : null;
                 const sNode = h.settlementId ? overland.settlements[h.settlementId] : null;
                 const isTreasure = (overland.treasureHexIds ?? []).includes(h.id);
@@ -309,176 +340,391 @@ export const OverlandMap: React.FC<Props> = ({
                       (b) => !b.defeated && b.hexId === h.id
                     ) ?? null
                   : null;
+                const pathLair = overland.pathLairs
+                  ? Object.values(overland.pathLairs).find((l) => l.hexId === h.id) ?? null
+                  : null;
+                const hasMajorSite = Boolean(
+                  sNode ||
+                    dNode ||
+                    pathLair ||
+                    roamingBoss ||
+                    isTreasure ||
+                    (h.landmarkId && overland.landmarks?.[h.landmarkId]) ||
+                    (overland.crookedRavenDiscovered && h.id === overland.crookedRavenHexId)
+                );
 
                 return (
                   <g
                     key={h.id}
+                    onMouseEnter={() => {
+                      if (moveCheck.ok) setHoveredHexId(h.id);
+                    }}
+                    onMouseLeave={() => {
+                      if (hoveredHexId === h.id) setHoveredHexId(null);
+                    }}
                     onClick={() => {
                       if (moveCheck.ok) onMoveHex(h.id);
                     }}
                     style={{ cursor: moveCheck.ok ? 'pointer' : 'default' }}
                   >
+                    {/* Hex Fill & Subtle Thin Gold Grid Lines */}
                     <polygon
                       points={hexPoints(cx, cy)}
                       fill={
                         !h.visited
-                          ? 'rgba(10, 12, 16, 0.92)'
-                          : isCurrent
-                            ? 'rgba(250, 204, 21, 0.22)'
-                            : moveCheck.ok
-                              ? 'rgba(212, 168, 75, 0.14)'
-                              : 'rgba(0, 0, 0, 0.04)'
+                          ? PARCHMENT_VEIL
+                          : isHovered
+                            ? 'url(#parchment-hover-glow)'
+                            : isCurrent
+                              ? 'rgba(163, 27, 27, 0.08)'
+                              : moveCheck.ok
+                                ? 'rgba(212, 162, 42, 0.06)'
+                                : h.terrain === 'SEA'
+                                  ? 'rgba(148, 170, 178, 0.14)'
+                                  : 'transparent'
                       }
                       stroke={
-                        isCurrent
-                          ? '#facc15'
-                          : moveCheck.ok
-                            ? 'rgba(242, 207, 120, 0.92)'
-                            : h.visited
-                              ? 'rgba(74, 59, 42, 0.48)'
-                              : 'rgba(30, 35, 45, 0.5)'
+                        isHovered
+                          ? '#b57f14'
+                          : isCurrent
+                            ? INK_CRIMSON
+                            : moveCheck.ok
+                              ? 'rgba(184, 134, 32, 0.65)'
+                              : h.visited
+                                ? 'rgba(176, 134, 48, 0.34)'
+                                : 'rgba(176, 134, 48, 0.18)'
                       }
-                      strokeWidth={isCurrent ? 3.5 : moveCheck.ok ? 2.5 : 1}
+                      strokeWidth={isHovered ? 2.4 : isCurrent ? 2 : moveCheck.ok ? 1.35 : 0.85}
                     />
 
-                    {h.visited && (
+                    {/* Aged Parchment Veil vs Hand-Drawn Ink Terrain Sketches */}
+                    {!h.visited ? (
+                      <UnchartedVeilSketch cx={cx} cy={cy} col={h.col} row={h.row} />
+                    ) : (
+                      <TerrainInkSketch
+                        terrain={h.terrain}
+                        cx={cx}
+                        cy={cy}
+                        col={h.col}
+                        row={h.row}
+                        hasMajorSite={hasMajorSite}
+                      />
+                    )}
+
+                    {/* Subtle Terrain Label on Visited Empty Hexes */}
+                    {h.visited && !hasMajorSite && h.terrain !== 'SEA' && (
                       <text
                         x={cx}
                         y={cy + 34}
                         textAnchor="middle"
-                        fontSize="10"
-                        fill={moveCheck.ok ? '#fef08a' : 'rgba(248,250,252,0.68)'}
-                        fontWeight="600"
-                        style={{ pointerEvents: 'none', textShadow: '0 1px 3px #000' }}
+                        fontSize="8.5"
+                        fontFamily="var(--font-serif)"
+                        letterSpacing="0.06em"
+                        fill={isHovered ? INK_CRIMSON : INK_SEPIA}
+                        fontWeight={isHovered ? '700' : '600'}
+                        opacity={isHovered ? 1 : 0.72}
+                        style={{ pointerEvents: 'none' }}
                       >
                         {h.terrain}
                       </text>
                     )}
 
+                    {/* Charcoal-Black Ink: Settlements & Hub Town */}
                     {h.visited && sNode && (
                       <g style={{ pointerEvents: 'none' }}>
                         <circle
                           cx={cx}
                           cy={cy - 10}
-                          r="15"
-                          fill={sNode.isHub ? '#92400e' : '#1e293b'}
-                          stroke="#fde68a"
-                          strokeWidth="2"
+                          r="14"
+                          fill={PARCHMENT_BG}
+                          stroke={INK_BLACK}
+                          strokeWidth={sNode.isHub ? '2.2' : '1.6'}
                         />
-                        <text x={cx} y={cy - 5} textAnchor="middle" fontSize="14" fill="#fef9c3" fontWeight="bold">
+                        {sNode.isHub && (
+                          <circle
+                            cx={cx}
+                            cy={cy - 10}
+                            r="17"
+                            fill="none"
+                            stroke={INK_CRIMSON}
+                            strokeWidth="1"
+                            strokeDasharray="3 2"
+                          />
+                        )}
+                        <text x={cx} y={cy - 5} textAnchor="middle" fontSize="13.5" fill={INK_BLACK} fontWeight="bold">
                           {sNode.isHub ? '★' : '⌂'}
                         </text>
-                        <rect x={cx - 50} y={cy + 8} width="100" height="16" rx="4" fill="rgba(16,18,24,0.85)" />
-                        <text x={cx} y={cy + 19} textAnchor="middle" fontSize="10" fill="#fde68a" fontWeight="bold">
+                        <rect
+                          x={cx - 50}
+                          y={cy + 8}
+                          width="100"
+                          height="15"
+                          rx="3"
+                          fill="rgba(248, 242, 226, 0.92)"
+                          stroke="rgba(33, 25, 18, 0.25)"
+                          strokeWidth="0.8"
+                        />
+                        <text
+                          x={cx}
+                          y={cy + 18.5}
+                          textAnchor="middle"
+                          fontSize="9.5"
+                          fontFamily="var(--font-serif)"
+                          fill={INK_BLACK}
+                          fontWeight="bold"
+                        >
                           {sNode.name.replace(' (Hub Town)', '')}
                         </text>
                       </g>
                     )}
 
+                    {/* Charcoal-Black & Crimson Ink: The Crooked Raven */}
                     {h.visited && overland.crookedRavenDiscovered && h.id === overland.crookedRavenHexId && (
                       <g style={{ pointerEvents: 'none' }}>
                         <circle
                           cx={cx}
                           cy={cy - 10}
-                          r="16"
-                          fill="#0c4a6e"
-                          stroke="#7dd3fc"
-                          strokeWidth="2.5"
+                          r="15"
+                          fill={PARCHMENT_BG}
+                          stroke={INK_BLACK}
+                          strokeWidth="2"
                         />
-                        <text x={cx} y={cy - 5} textAnchor="middle" fontSize="14" fill="#e0f2fe" fontWeight="bold">
+                        <text x={cx} y={cy - 5} textAnchor="middle" fontSize="13" fill={INK_CRIMSON} fontWeight="bold">
                           🕯
                         </text>
-                        <rect x={cx - 56} y={cy + 8} width="112" height="16" rx="4" fill="rgba(12, 24, 38, 0.9)" />
-                        <text x={cx} y={cy + 19} textAnchor="middle" fontSize="9.5" fill="#7dd3fc" fontWeight="bold">
+                        <rect
+                          x={cx - 56}
+                          y={cy + 8}
+                          width="112"
+                          height="15"
+                          rx="3"
+                          fill="rgba(248, 242, 226, 0.94)"
+                          stroke={INK_BLACK}
+                          strokeWidth="0.8"
+                        />
+                        <text
+                          x={cx}
+                          y={cy + 18.5}
+                          textAnchor="middle"
+                          fontSize="9.2"
+                          fontFamily="var(--font-serif)"
+                          fill={INK_BLACK}
+                          fontWeight="bold"
+                        >
                           The Crooked Raven
                         </text>
                       </g>
                     )}
 
+                    {/* Charcoal-Black Ink: Ancient Landmarks */}
                     {h.visited && h.landmarkId && overland.landmarks?.[h.landmarkId] && (
                       <g style={{ pointerEvents: 'none' }}>
                         <circle
                           cx={cx}
                           cy={cy - 10}
-                          r="13"
-                          fill={overland.landmarks[h.landmarkId].discovered ? '#312e81' : '#78350f'}
-                          stroke="#fde68a"
-                          strokeWidth="2"
+                          r="12.5"
+                          fill={PARCHMENT_BG}
+                          stroke={INK_BLACK}
+                          strokeWidth="1.5"
                         />
-                        <text x={cx} y={cy - 5} textAnchor="middle" fontSize="13" fill="#fef08a" fontWeight="bold">
+                        <text x={cx} y={cy - 5.5} textAnchor="middle" fontSize="12.5" fill={INK_BLACK} fontWeight="bold">
                           ✦
                         </text>
-                        <rect x={cx - 54} y={cy + 7} width="108" height="15" rx="4" fill="rgba(16,18,24,0.88)" />
-                        <text x={cx} y={cy + 18} textAnchor="middle" fontSize="9.2" fill="#fde68a" fontWeight="bold">
+                        <rect
+                          x={cx - 54}
+                          y={cy + 7}
+                          width="108"
+                          height="14.5"
+                          rx="3"
+                          fill="rgba(248, 242, 226, 0.9)"
+                          stroke="rgba(33, 25, 18, 0.22)"
+                          strokeWidth="0.7"
+                        />
+                        <text
+                          x={cx}
+                          y={cy + 17.5}
+                          textAnchor="middle"
+                          fontSize="8.8"
+                          fontFamily="var(--font-serif)"
+                          fill={INK_SEPIA}
+                          fontWeight="bold"
+                        >
                           {overland.landmarks[h.landmarkId].name}
                         </text>
                       </g>
                     )}
 
+                    {/* Crimson-Red Ink: Dungeons */}
                     {h.visited && dNode && (
                       <g style={{ pointerEvents: 'none' }}>
                         <circle
                           cx={cx}
                           cy={cy - 10}
                           r="15"
-                          fill={dNode.cleared ? '#6ee7b7' : '#7f1d1d'}
-                          stroke="#fca5a5"
-                          strokeWidth="2"
+                          fill={dNode.cleared ? PARCHMENT_BG : INK_CRIMSON}
+                          stroke={INK_BLACK}
+                          strokeWidth="1.8"
                         />
-                        <text x={cx} y={cy - 5} textAnchor="middle" fontSize="14" fill="#fff" fontWeight="bold">
+                        <text
+                          x={cx}
+                          y={cy - 5}
+                          textAnchor="middle"
+                          fontSize="14"
+                          fill={dNode.cleared ? INK_BLACK : '#fdf6e7'}
+                          fontWeight="bold"
+                        >
                           {dNode.cleared ? '✓' : '☠'}
                         </text>
-                        <rect x={cx - 56} y={cy + 8} width="112" height="16" rx="4" fill="rgba(28,12,16,0.9)" />
-                        <text x={cx} y={cy + 19} textAnchor="middle" fontSize="9.5" fill="#fecaca" fontWeight="bold">
+                        <rect
+                          x={cx - 56}
+                          y={cy + 8}
+                          width="112"
+                          height="15"
+                          rx="3"
+                          fill="rgba(248, 242, 226, 0.94)"
+                          stroke={INK_CRIMSON}
+                          strokeWidth="0.9"
+                        />
+                        <text
+                          x={cx}
+                          y={cy + 18.5}
+                          textAnchor="middle"
+                          fontSize="9.2"
+                          fontFamily="var(--font-serif)"
+                          fill={INK_CRIMSON}
+                          fontWeight="bold"
+                        >
                           {dNode.name}
                         </text>
                       </g>
                     )}
 
+                    {/* Crimson-Red Ink: Buried Treasure X */}
                     {h.visited && isTreasure && (
                       <g style={{ pointerEvents: 'none' }}>
                         <circle
                           cx={cx}
                           cy={cy - 10}
-                          r="15"
-                          fill="#713f12"
-                          stroke="#facc15"
-                          strokeWidth="2.5"
+                          r="14"
+                          fill={PARCHMENT_BG}
+                          stroke={INK_CRIMSON}
+                          strokeWidth="2"
+                          strokeDasharray="4 2"
                         />
-                        <text x={cx} y={cy - 4} textAnchor="middle" fontSize="16" fill="#fef08a" fontWeight="bold">
+                        <text x={cx} y={cy - 4} textAnchor="middle" fontSize="16" fill={INK_CRIMSON_BRIGHT} fontWeight="bold">
                           ✕
                         </text>
-                        <rect x={cx - 50} y={cy + 8} width="100" height="16" rx="4" fill="rgba(28, 20, 8, 0.92)" />
-                        <text x={cx} y={cy + 19} textAnchor="middle" fontSize="9.5" fill="#fde047" fontWeight="bold">
+                        <rect
+                          x={cx - 48}
+                          y={cy + 8}
+                          width="96"
+                          height="15"
+                          rx="3"
+                          fill="rgba(248, 242, 226, 0.94)"
+                          stroke={INK_CRIMSON}
+                          strokeWidth="0.8"
+                        />
+                        <text
+                          x={cx}
+                          y={cy + 18.5}
+                          textAnchor="middle"
+                          fontSize="9"
+                          fontFamily="var(--font-serif)"
+                          fill={INK_CRIMSON}
+                          fontWeight="bold"
+                        >
                           Buried Treasure
                         </text>
                       </g>
                     )}
 
+                    {/* Crimson-Red Ink: Roaming Terrors */}
                     {h.visited && roamingBoss && (
                       <g style={{ pointerEvents: 'none' }}>
                         <circle
                           cx={cx}
                           cy={cy - 10}
-                          r="16"
-                          fill="#991b1b"
-                          stroke="#fca5a5"
-                          strokeWidth="2.5"
+                          r="15.5"
+                          fill={INK_CRIMSON_BRIGHT}
+                          stroke={INK_BLACK}
+                          strokeWidth="2"
                         />
-                        <text x={cx} y={cy - 4} textAnchor="middle" fontSize="15" fill="#fff" fontWeight="bold">
+                        <text x={cx} y={cy - 4.5} textAnchor="middle" fontSize="14.5" fill="#fdf6e7" fontWeight="bold">
                           ☠
                         </text>
-                        <rect x={cx - 56} y={cy + 8} width="112" height="16" rx="4" fill="rgba(45, 10, 14, 0.94)" />
-                        <text x={cx} y={cy + 19} textAnchor="middle" fontSize="9.5" fill="#fecaca" fontWeight="bold">
+                        <rect
+                          x={cx - 54}
+                          y={cy + 8}
+                          width="108"
+                          height="15"
+                          rx="3"
+                          fill="rgba(248, 242, 226, 0.95)"
+                          stroke={INK_CRIMSON_BRIGHT}
+                          strokeWidth="1"
+                        />
+                        <text
+                          x={cx}
+                          y={cy + 18.5}
+                          textAnchor="middle"
+                          fontSize="9.2"
+                          fontFamily="var(--font-serif)"
+                          fill={INK_CRIMSON_BRIGHT}
+                          fontWeight="bold"
+                        >
                           {roamingBoss.name}
                         </text>
                       </g>
                     )}
 
+                    {/* Crimson-Red Ink: Path Lairs */}
+                    {h.visited && pathLair && (
+                      <g style={{ pointerEvents: 'none' }}>
+                        <polygon
+                          points={`${cx},${cy - 25} ${cx + 14},${cy - 10} ${cx},${cy + 5} ${cx - 14},${cy - 10}`}
+                          fill={pathLair.cleared ? PARCHMENT_BG : INK_CRIMSON}
+                          stroke={INK_BLACK}
+                          strokeWidth="1.6"
+                        />
+                        <text
+                          x={cx}
+                          y={cy - 5.5}
+                          textAnchor="middle"
+                          fontSize="12.5"
+                          fill={pathLair.cleared ? INK_BLACK : '#fdf6e7'}
+                          fontWeight="bold"
+                        >
+                          {pathLair.cleared ? '✓' : '❖'}
+                        </text>
+                        <rect
+                          x={cx - 54}
+                          y={cy + 8}
+                          width="108"
+                          height="15"
+                          rx="3"
+                          fill="rgba(248, 242, 226, 0.94)"
+                          stroke={INK_CRIMSON}
+                          strokeWidth="0.85"
+                        />
+                        <text
+                          x={cx}
+                          y={cy + 18.5}
+                          textAnchor="middle"
+                          fontSize="9"
+                          fontFamily="var(--font-serif)"
+                          fill={INK_CRIMSON}
+                          fontWeight="bold"
+                        >
+                          {PATH_CATALOG[pathLair.pathId].name} Lair
+                        </text>
+                      </g>
+                    )}
+
+                    {/* Party Crimson Pennant */}
                     {isCurrent && (
                       <g style={{ pointerEvents: 'none' }}>
-                        <circle cx={cx} cy={cy} r="13" fill="#facc15" stroke="#1a1207" strokeWidth="2.5" />
-                        <text x={cx} y={cy + 4} textAnchor="middle" fontSize="11" fill="#1a1207" fontWeight="bold">
+                        <circle cx={cx} cy={cy} r="13.5" fill={INK_CRIMSON_BRIGHT} stroke="#f8f2e2" strokeWidth="2.5" />
+                        <circle cx={cx} cy={cy} r="15.5" fill="none" stroke={INK_BLACK} strokeWidth="1.2" />
+                        <text x={cx} y={cy + 4} textAnchor="middle" fontSize="11.5" fill="#fdf6e7" fontWeight="bold">
                           ★
                         </text>
                       </g>
@@ -493,16 +739,16 @@ export const OverlandMap: React.FC<Props> = ({
                             width="56"
                             height="18"
                             rx="9"
-                            fill="#facc15"
-                            stroke="#1a1207"
+                            fill={INK_CRIMSON}
+                            stroke={PARCHMENT_BG}
                             strokeWidth="1.5"
                           />
                           <text
                             x={cx}
                             y={cy - 27}
                             textAnchor="middle"
-                            fontSize="10"
-                            fill="#1a1207"
+                            fontSize="9.5"
+                            fill="#fdf6e7"
                             fontWeight="800"
                           >
                             VOTE {Object.values(activeVote.votesByPlayerId).filter((v) => v === h.id).length}
@@ -512,10 +758,69 @@ export const OverlandMap: React.FC<Props> = ({
                   </g>
                 );
               })}
+
+              {/* Dashed Crimson Hover March Arrow + Floating Parchment Callout */}
+              {hoveredHexId && (() => {
+                const hHex = overland.hexes[hoveredHexId];
+                if (!hHex || !canMoveToHex(overland, hoveredHexId).ok) return null;
+                const { cx: hx, cy: hy } = hexCenter(hHex.col, hHex.row);
+                const dx = hx - partyCx;
+                const dy = hy - partyCy;
+                const dist = Math.hypot(dx, dy) || 1;
+                const startX = partyCx + (dx / dist) * 18;
+                const startY = partyCy + (dy / dist) * 18;
+                const endX = hx - (dx / dist) * 16;
+                const endY = hy - (dy / dist) * 16;
+
+                const sName = hHex.settlementId ? overland.settlements[hHex.settlementId]?.name.replace(' (Hub Town)', '') : null;
+                const dName = hHex.dungeonId ? overland.dungeons[hHex.dungeonId]?.name : null;
+                const lName = Object.values(overland.pathLairs ?? {}).find((l) => l.hexId === hHex.id)?.name ?? null;
+                const bName = Object.values(overland.roamingBosses ?? {}).find((b) => !b.defeated && b.hexId === hHex.id)?.name ?? null;
+                const tLabel = (overland.treasureHexIds ?? []).includes(hHex.id) ? 'Buried Treasure ✕' : null;
+                const destLabel = sName ?? dName ?? bName ?? lName ?? tLabel ?? `${hHex.terrain} Wilds`;
+                const calloutText = `March to ${destLabel} →`;
+                const boxW = Math.max(124, calloutText.length * 6.4 + 20);
+
+                return (
+                  <g style={{ pointerEvents: 'none' }}>
+                    <line
+                      x1={startX}
+                      y1={startY}
+                      x2={endX}
+                      y2={endY}
+                      stroke={INK_CRIMSON_BRIGHT}
+                      strokeWidth="2.6"
+                      strokeDasharray="6 4"
+                      markerEnd="url(#crimson-march-arrow)"
+                    />
+                    <rect
+                      x={hx - boxW / 2}
+                      y={hy - 46}
+                      width={boxW}
+                      height="22"
+                      rx="6"
+                      fill="#fbf6e8"
+                      stroke={INK_CRIMSON_BRIGHT}
+                      strokeWidth="1.5"
+                    />
+                    <text
+                      x={hx}
+                      y={hy - 31.5}
+                      textAnchor="middle"
+                      fontSize="10.5"
+                      fontFamily="var(--font-serif)"
+                      fontWeight="700"
+                      fill={INK_CRIMSON}
+                    >
+                      {calloutText}
+                    </text>
+                  </g>
+                );
+              })()}
             </svg>
           </div>
 
-          {/* Corner Discovered Minimap */}
+          {/* Corner Discovered Minimap — Matching Pale Parchment */}
           {showMinimap && (
             <div
               style={{
@@ -525,10 +830,10 @@ export const OverlandMap: React.FC<Props> = ({
                 width: 208,
                 height: 166,
                 borderRadius: 8,
-                background: 'rgba(12, 14, 20, 0.9)',
-                border: '1.5px solid var(--gold)',
+                background: 'rgba(244, 236, 214, 0.94)',
+                border: '1.5px solid #9a7428',
                 padding: 4,
-                boxShadow: '0 8px 24px rgba(0,0,0,0.75)',
+                boxShadow: '0 8px 24px rgba(0,0,0,0.45)',
               }}
             >
               <svg viewBox={`0 0 ${WORLD_W} ${WORLD_H}`} style={{ width: '100%', height: '100%' }}>
@@ -539,21 +844,18 @@ export const OverlandMap: React.FC<Props> = ({
                     ? Object.values(overland.roamingBosses).some((b) => !b.defeated && b.hexId === h.id)
                     : false;
                   const hasTreasure = (overland.treasureHexIds ?? []).includes(h.id);
+                  const hasLair = overland.pathLairs
+                    ? Object.values(overland.pathLairs).some((l) => !l.cleared && l.hexId === h.id)
+                    : false;
                   const fill = h.id === overland.currentHexId
-                    ? '#facc15'
-                    : hasBoss
-                      ? '#dc2626'
-                      : hasTreasure
-                        ? '#f59e0b'
-                        : overland.crookedRavenDiscovered && h.id === overland.crookedRavenHexId
-                          ? '#38bdf8'
-                          : h.dungeonId
-                            ? '#ef4444'
-                            : h.settlementId
-                              ? '#60a5fa'
-                              : h.terrain === 'SEA'
-                                ? '#1e3a8a'
-                                : '#475569';
+                    ? INK_CRIMSON_BRIGHT
+                    : hasBoss || h.dungeonId || hasLair || hasTreasure
+                      ? INK_CRIMSON
+                      : h.settlementId || (overland.crookedRavenDiscovered && h.id === overland.crookedRavenHexId)
+                        ? INK_BLACK
+                        : h.terrain === 'SEA' || h.terrain === 'LAKE'
+                          ? '#9db3bc'
+                          : '#cbb892';
                   return <circle key={h.id} cx={cx} cy={cy} r={28} fill={fill} />;
                 })}
               </svg>
@@ -561,13 +863,14 @@ export const OverlandMap: React.FC<Props> = ({
           )}
         </div>
 
-        <div style={{ fontSize: 'var(--text-xs)', color: '#cbd5e1', display: 'flex', gap: 14, flexWrap: 'wrap' }}>
+        <div style={{ fontSize: 'var(--text-xs)', color: '#cbd5e1', display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center' }}>
           <span>★ Hub Town</span>
           <span>⌂ Settlement (10)</span>
           <span>✦ Landmark (8)</span>
-          <span style={{ color: '#fde047' }}>✕ Treasure</span>
-          <span style={{ color: '#fca5a5' }}>☠ Dungeon / Roaming Terror</span>
-          <span style={{ color: 'var(--gold-bright)' }}>Click any glowing adjacent hex to march (rolls d100)</span>
+          <span style={{ color: '#fca5a5' }}>❖ Path Lair (6)</span>
+          <span style={{ color: '#fca5a5' }}>✕ Treasure</span>
+          <span style={{ color: '#fca5a5' }}>☠ Dungeon / Terror</span>
+          <span style={{ color: 'var(--gold-bright)' }}>Hover & click any adjacent hex to march (d100)</span>
         </div>
       </div>
 
@@ -582,7 +885,11 @@ export const OverlandMap: React.FC<Props> = ({
             <>
               <img
                 src="/assets/art/crooked-raven.webp"
-                alt="The Crooked Raven"
+                alt="The Crooked Raven haunted forest tavern"
+                width={320}
+                height={150}
+                loading="lazy"
+                decoding="async"
                 style={{
                   width: '100%',
                   height: 150,
@@ -627,6 +934,37 @@ export const OverlandMap: React.FC<Props> = ({
                 onClick={onEnterDungeon}
               >
                 <Skull size={16} /> {dungeonLoc.cleared ? 'Dungeon Cleared ✓' : `Enter ${dungeonLoc.name}`}
+              </button>
+            </>
+          ) : pathLairLoc ? (
+            <>
+              <div
+                style={{
+                  fontSize: '0.72rem',
+                  fontWeight: 800,
+                  color: PATH_CATALOG[pathLairLoc.pathId].accentColor,
+                  marginTop: 4,
+                }}
+              >
+                ❖ PATH OF THE {PATH_CATALOG[pathLairLoc.pathId].name.toUpperCase()} LAIR
+              </div>
+              <h2 style={{ margin: '2px 0 6px', fontSize: '1.22rem' }}>{pathLairLoc.name}</h2>
+              <p style={{ margin: '0 0 12px', fontFamily: 'var(--font-serif)', fontSize: '1rem', color: '#e2e8f0' }}>
+                Guarded by <strong>{pathLairLoc.guardianName}</strong> ({pathLairLoc.guardianTitle}).{' '}
+                {pathLairLoc.cleared
+                  ? 'You have already claimed this Lair’s sacred Path Relic!'
+                  : `Defeat the guardian to claim a guaranteed ${PATH_CATALOG[pathLairLoc.pathId].name} Path Relic!`}
+              </p>
+              <button
+                className="btn btn-gold"
+                style={{ width: '100%' }}
+                disabled={pathLairLoc.cleared}
+                onClick={onEnterPathLair}
+              >
+                <Sparkles size={16} />{' '}
+                {pathLairLoc.cleared
+                  ? 'Path Lair Cleared ✓'
+                  : `Challenge ${pathLairLoc.guardianName}`}
               </button>
             </>
           ) : (
@@ -680,6 +1018,10 @@ export const OverlandMap: React.FC<Props> = ({
                 <img
                   src={getHeroPortrait(h.classId, h.portraitId)}
                   alt={h.name}
+                  width={20}
+                  height={20}
+                  loading="lazy"
+                  decoding="async"
                   style={{ width: 20, height: 20, borderRadius: '50%', objectFit: 'cover' }}
                 />
                 <strong>{h.name}</strong>

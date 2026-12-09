@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  PATH_CATALOG,
   RARITY_META,
   getActiveZoneSynergy,
   getEffectiveAC,
@@ -9,7 +10,8 @@ import {
   type StatKey,
 } from '@four-zones/shared';
 import { HERO_PORTRAIT_GALLERY, getHeroPortrait } from '../assets/artMap.ts';
-import { ArrowRightLeft, Backpack, Pencil, Shield, Sparkles, Swords, Wand2, X } from 'lucide-react';
+import { downloadHeroJson } from '../utils/heroRoster.ts';
+import { ArrowRightLeft, Backpack, Download, Pencil, Shield, Sparkles, Swords, Wand2, X } from 'lucide-react';
 
 interface Props {
   hero: Hero;
@@ -77,7 +79,11 @@ export const CharacterSheetModal: React.FC<Props> = ({
           <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
             <img
               src={getHeroPortrait(hero.classId, hero.portraitId)}
-              alt={hero.name}
+              alt={`${hero.name} portrait`}
+              width={64}
+              height={64}
+              loading="lazy"
+              decoding="async"
               style={{ width: 64, height: 64, borderRadius: 10, objectFit: 'cover', border: '2px solid rgba(250, 204, 21, 0.35)' }}
             />
             <div>
@@ -107,10 +113,32 @@ export const CharacterSheetModal: React.FC<Props> = ({
                   ✦ Active Zone Synergy: {synergy}
                 </div>
               )}
+              {hero.pathTitle && hero.activePathId && (
+                <div
+                  style={{
+                    fontSize: '0.76rem',
+                    fontWeight: 800,
+                    color: PATH_CATALOG[hero.activePathId].accentColor,
+                    marginTop: 2,
+                  }}
+                >
+                  ★ {hero.pathTitle} (6/6 {PATH_CATALOG[hero.activePathId].name} Master • +2 Effort)
+                </div>
+              )}
             </div>
           </div>
 
-          <div style={{ display: 'flex', gap: 8 }}>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            {canManage && !hero.isAiCompanion && (
+              <button
+                type="button"
+                className="btn"
+                title="Download portable .hero.json character card"
+                onClick={() => downloadHeroJson(hero)}
+              >
+                <Download size={14} /> Save Hero Card
+              </button>
+            )}
             {canManage && !inCombat && (
               <button className="btn btn-gold" onClick={() => onOptimize(hero.id)}>
                 <Wand2 size={14} /> Auto-Optimize
@@ -247,6 +275,72 @@ export const CharacterSheetModal: React.FC<Props> = ({
             )}
           </div>
         )}
+
+        {/* Dedicated 6-Slot Path Altar */}
+        <div
+          style={{
+            marginBottom: 16,
+            padding: 12,
+            borderRadius: 10,
+            background: 'rgba(15, 20, 32, 0.72)',
+            border: hero.activePathId
+              ? `1.5px solid ${PATH_CATALOG[hero.activePathId].accentColor}66`
+              : '1px solid rgba(167, 139, 250, 0.25)',
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+            <strong
+              style={{
+                fontSize: '0.9rem',
+                color: hero.activePathId ? PATH_CATALOG[hero.activePathId].accentColor : '#fde68a',
+              }}
+            >
+              <Sparkles size={14} style={{ verticalAlign: 'middle', marginRight: 5 }} />
+              {hero.activePathId
+                ? `Path of the ${PATH_CATALOG[hero.activePathId].name} (${hero.pathItems?.length ?? 0}/6)`
+                : 'Path Altar (0/6 — No Path Chosen)'}
+            </strong>
+            <span style={{ fontSize: '0.72rem', color: '#cbd5e1' }}>
+              {hero.activePathId
+                ? hero.pathTitle
+                  ? `★ Title: ${hero.pathTitle}`
+                  : `6/6 unlocks "${PATH_CATALOG[hero.activePathId].title}"`
+                : 'Hunt Path Lairs (❖), Bosses & Treasure to begin a Path'}
+            </span>
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, 1fr)', gap: 8 }}>
+            {[1, 2, 3, 4, 5, 6].map((slotNum) => {
+              const relic = (hero.pathItems ?? []).find((p) => p.pieceIndex === slotNum);
+              const accent = hero.activePathId ? PATH_CATALOG[hero.activePathId].accentColor : '#64748b';
+              return (
+                <div
+                  key={slotNum}
+                  title={relic ? `${relic.name}: ${relic.description}` : `Unfound Path Relic #${slotNum}`}
+                  style={{
+                    padding: '8px 6px',
+                    borderRadius: 8,
+                    textAlign: 'center',
+                    background: relic ? `${accent}1e` : 'rgba(10, 12, 18, 0.65)',
+                    border: relic ? `1.5px solid ${accent}` : '1px dashed rgba(148, 163, 184, 0.28)',
+                    minHeight: 62,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    justifyContent: 'center',
+                    gap: 2,
+                  }}
+                >
+                  <div style={{ fontSize: '0.66rem', fontWeight: 800, color: relic ? accent : '#64748b' }}>
+                    {relic ? `❖ ${slotNum}/6` : `Slot ${slotNum}`}
+                  </div>
+                  <div style={{ fontSize: '0.68rem', fontWeight: 700, color: relic ? '#f8fafc' : '#475569', lineHeight: 1.2 }}>
+                    {relic ? relic.name : 'Empty'}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
 
         {/* Equipped Loadout & Backpack */}
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14, marginBottom: 16 }}>

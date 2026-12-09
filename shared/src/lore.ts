@@ -17,7 +17,7 @@ export const REALM_CODEX: CodexEntry[] = [
     id: 'history_humanity_alone',
     category: 'HISTORY',
     title: 'Humanity Stands Alone',
-    text: 'When the Four Seals cracked, the elder races—elves of the deep boughs, dwarves of the iron roots, and halflings of the river-mist—were bound by ancient oaths to the Wardens. Only mortal humanity refused the pacts, fighting tooth and steel from Alderhold.',
+    text: 'After the Sundering, the elder races—elves, dwarves, halflings, and older folk—were driven out into the far reaches of the realm: the deep boughs, high crags, and sunken mires. Though they rarely set foot near Alderhold, scouts and warbands are still encountered out in the wilds.',
   },
   {
     id: 'settlement_alderhold',
@@ -41,7 +41,7 @@ export const REALM_CODEX: CodexEntry[] = [
     id: 'settlement_stonehelm',
     category: 'SETTLEMENT',
     title: 'Stonehelm Hold',
-    text: 'Dwarven masons sealed their lower halls after Kragos awoke in Frostpeak, holding only the high gatehouse.',
+    text: 'A human mountain gatehouse watching the northern passes since the dwarven clans were pushed deep into the high crags around Frostpeak.',
   },
   {
     id: 'settlement_mirecross',
@@ -83,7 +83,7 @@ export const REALM_CODEX: CodexEntry[] = [
     id: 'ghost_stefan',
     category: 'GHOST',
     title: 'Stefan Strongblade & the Old Guard',
-    text: 'Stefan, Kagool, and Mellion held the western road during the Sundering. Though long dead, they still test new heroes at the Blue Feather Inn.',
+    text: 'Stefan, Kagool, and Mellion held the western road during the Sundering. Though long dead, they still test new heroes at The Crooked Raven.',
   },
   {
     id: 'ghost_banjo_liblo',

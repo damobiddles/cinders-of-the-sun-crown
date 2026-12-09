@@ -106,22 +106,28 @@ export function uid(prefix: string, rng: RngFn = defaultRng): string {
 }
 
 export function getHeroAllAbilities(hero: Hero): Ability[] {
-  const granted = hero.loot
+  const grantedLoot = hero.loot
     .map((item) => item.grantedAbility)
     .filter((ab): ab is Ability => Boolean(ab));
-  return [...hero.abilities, ...granted];
+  const grantedPath = (hero.pathItems ?? [])
+    .map((item) => item.grantedAbility)
+    .filter((ab): ab is Ability => Boolean(ab));
+  return [...hero.abilities, ...grantedLoot, ...grantedPath];
 }
 
 export function getHeroCritThreshold(hero: Hero): number {
-  return hero.loot.reduce((min, item) => Math.min(min, item.critThreshold ?? 20), 20);
+  const allGear = [...hero.loot, ...(hero.pathItems ?? [])];
+  return allGear.reduce((min, item) => Math.min(min, item.critThreshold ?? 20), 20);
 }
 
 export function getHeroLifesteal(hero: Hero): number {
-  return hero.loot.reduce((sum, item) => sum + (item.lifestealOnHit ?? 0), 0);
+  const allGear = [...hero.loot, ...(hero.pathItems ?? [])];
+  return allGear.reduce((sum, item) => sum + (item.lifestealOnHit ?? 0), 0);
 }
 
 export function getHeroStat(hero: Hero, stat: StatKey): number {
-  const lootBonus = hero.loot.reduce((sum, item) => sum + (item.statBonus?.[stat] ?? 0), 0);
+  const allGear = [...hero.loot, ...(hero.pathItems ?? [])];
+  const lootBonus = allGear.reduce((sum, item) => sum + (item.statBonus?.[stat] ?? 0), 0);
   return hero.stats[stat] + lootBonus;
 }
 
@@ -143,7 +149,8 @@ export function isLastStandActive(hero: Hero, heroes: Hero[]): boolean {
 }
 
 export function getEffectiveAC(hero: Hero, allHeroes?: Hero[]): number {
-  const lootAc = hero.loot.reduce((sum, item) => sum + (item.acBonus ?? 0), 0);
+  const allGear = [...hero.loot, ...(hero.pathItems ?? [])];
+  const lootAc = allGear.reduce((sum, item) => sum + (item.acBonus ?? 0), 0);
   const con = getHeroStat(hero, 'CON');
   const synergyAc = hero.classId === 'WARRIOR' && hero.zone === 'DEFENSIVE' ? 1 : 0;
   const lastStandAc = allHeroes && isLastStandActive(hero, allHeroes) ? 2 : 0;
@@ -275,7 +282,8 @@ export function moveHeroToZone(
 }
 
 function getAbilityGearAttackBonus(hero: Hero, kind: AbilityKind): number {
-  const gear = hero.loot.reduce((sum, item) => {
+  const allGear = [...hero.loot, ...(hero.pathItems ?? [])];
+  const gear = allGear.reduce((sum, item) => {
     if (kind === 'MELEE') return sum + (item.meleeAttackBonus ?? 0);
     if (kind === 'BALLISTIC') return sum + (item.ballisticAttackBonus ?? 0);
     if (kind === 'RANGED_SPELL' || kind === 'PRAYER' || kind === 'HEAL_PRAYER') {
@@ -289,11 +297,13 @@ function getAbilityGearAttackBonus(hero: Hero, kind: AbilityKind): number {
 }
 
 function getHeroEffortBonus(hero: Hero, kind: AbilityKind): number {
-  const lootSum = hero.loot.reduce((sum, item) => {
+  const allGear = [...hero.loot, ...(hero.pathItems ?? [])];
+  const lootSum = allGear.reduce((sum, item) => {
     let b = item.effortBonus ?? 0;
     if (kind === 'HEAL_PRAYER') b += item.healBonus ?? 0;
     return sum + b;
   }, 0);
+  const pathMastery = (hero.pathItems?.length ?? 0) >= 6 ? 2 : 0;
   const rangerSynergy = hero.classId === 'RANGER' && hero.zone === 'RANGED' && kind === 'BALLISTIC' ? 1 : 0;
   const clericSynergy =
     hero.classId === 'CLERIC' &&
@@ -302,7 +312,7 @@ function getHeroEffortBonus(hero: Hero, kind: AbilityKind): number {
       ? 1
       : 0;
   const frostPenalty = hero.ailments?.includes('FROST_CHILL') ? 1 : 0;
-  return lootSum + (hero.effortBonusLevel ?? 0) + rangerSynergy + clericSynergy - frostPenalty;
+  return lootSum + pathMastery + (hero.effortBonusLevel ?? 0) + rangerSynergy + clericSynergy - frostPenalty;
 }
 
 export function resolveHeroAbility(params: {
@@ -331,10 +341,31 @@ export function resolveHeroAbility(params: {
   const statBonus = getHeroStat(hero, ability.stat) + getAbilityGearAttackBonus(hero, ability.kind);
   const tn = roomTarget + ability.difficultyOffset;
 
-  // SELF SUPPORT (e.g., Brace / Guard)
+  // SELF SUPPORT / SELF HEAL (e.g., Brace / Guard / Iron Grit)
   if (ability.targetScope === 'SELF') {
     hero.actionRemaining -= 1;
     if (ability.cooldownMax > 0) ability.cooldownRemaining = ability.cooldownMax;
+    if (ability.kind === 'HEAL_PRAYER') {
+      const roll = rollDie(ability.effortDie, rng);
+      const healAmt = Math.max(1, roll + (ability.bonusDamage ?? 0) + getHeroEffortBonus(hero, 'HEAL_PRAYER'));
+      hero.hp = Math.min(hero.maxHp, hero.hp + healAmt);
+      events.push({
+        id: uid('evt', rng),
+        timestamp: Date.now(),
+        round,
+        actorId: hero.id,
+        actorName: hero.name,
+        actorSide: 'HERO',
+        targetId: hero.id,
+        vfxKind: 'HEAL_PRAYER',
+        effortRoll: roll,
+        effortDie: ability.effortDie,
+        finalValue: healAmt,
+        isHit: true,
+        summary: `${hero.name} uses ${ability.name}, recovering +${healAmt} HP!`,
+      });
+      return { ok: true, events };
+    }
     if (ability.tempAcSelf) hero.tempAcBonus += ability.tempAcSelf;
     events.push({
       id: uid('evt', rng),

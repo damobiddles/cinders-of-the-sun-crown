@@ -6,6 +6,12 @@ export const PUB_RUMORS: string[] = [
   '“Smugglers say the Sunken Vault of Mirehold hides an ancient Tide-Crown beneath the southern swamp.”',
   '“Miners fled Frostpeak Caverns in the north after waking the Crystal Wyrm.”',
   '“Only seasoned heroes (Lv 8+) survive the Caldera of the Ember Lord in the eastern volcano!”',
+  '“In the western pines near (5,8), the Thorn-Mother guards relics of the Druid Path.”',
+  '“Along the eastern lakeshore near (14,10), an undying knight tests seekers of the Paladin Path.”',
+  '“Deep in the southern mire near (14,13), Marrow-Lord Vex hoards relics of the Necromancer Path.”',
+  '“Up in the northern crags near (7,2), a fierce champion guards the Barbarian Path cairn.”',
+  '“Out in the eastern badlands near (19,10), blue lightning crowns the Sorcerer Path spire.”',
+  '“Near the western cliffs around (4,8), Mist-Hollow hides relics of the Shadowblade Path.”',
 ];
 
 export const SHOP_ITEMS: ShopItem[] = [

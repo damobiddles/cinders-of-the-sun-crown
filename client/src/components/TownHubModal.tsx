@@ -117,9 +117,31 @@ export const TownHubModal: React.FC<Props> = ({
             </h2>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-            <span className="badge" style={{ background: 'rgba(250,204,21,0.22)', color: '#fde047', padding: '6px 12px', fontSize: '0.86rem' }}>
-              <Coins size={14} /> {partyGold} Gold
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            {selectedHero && (
+              <span
+                className="badge"
+                style={{
+                  background: 'rgba(250,204,21,0.22)',
+                  border: '1px solid rgba(250,204,21,0.45)',
+                  color: '#fde047',
+                  padding: '6px 12px',
+                  fontSize: '0.82rem',
+                }}
+              >
+                <Coins size={14} /> {selectedHero.name}: {selectedHero.gold ?? 0}g
+              </span>
+            )}
+            <span
+              className="badge"
+              style={{
+                background: 'rgba(148,163,184,0.16)',
+                color: '#cbd5e1',
+                padding: '6px 10px',
+                fontSize: '0.78rem',
+              }}
+            >
+              Party Total: {partyGold}g
             </span>
             <button className="btn" onClick={onLeave}>
               <X size={15} /> {inCrookedRaven ? 'Leave Tavern' : 'Leave Town'}
@@ -158,7 +180,7 @@ export const TownHubModal: React.FC<Props> = ({
               style={{ padding: '5px 10px', fontSize: '0.78rem' }}
               onClick={() => setSelectedHeroId(h.id)}
             >
-              {h.name} ({h.classId} Lv{h.level}) — {h.hp}/{h.maxHp} HP
+              {h.name} ({h.classId} Lv{h.level}) — {h.hp}/{h.maxHp} HP • {h.gold ?? 0}g
             </button>
           ))}
         </div>
@@ -544,7 +566,7 @@ export const TownHubModal: React.FC<Props> = ({
                   </div>
                   <button
                     className="btn btn-gold"
-                    disabled={partyGold < item.cost || !selectedHero}
+                    disabled={(selectedHero?.gold ?? 0) < item.cost || !selectedHero}
                     onClick={() => onAction('BUY_ITEM', selectedHero?.id, item.id)}
                   >
                     Learn ({item.cost}g)
@@ -571,7 +593,7 @@ export const TownHubModal: React.FC<Props> = ({
                   </div>
                   <button
                     className="btn btn-gold"
-                    disabled={partyGold < item.cost || !selectedHero}
+                    disabled={(selectedHero?.gold ?? 0) < item.cost || !selectedHero}
                     onClick={() => onAction('BUY_ITEM', selectedHero?.id, item.id)}
                   >
                     <Shield size={14} /> Buy ({item.cost}g)

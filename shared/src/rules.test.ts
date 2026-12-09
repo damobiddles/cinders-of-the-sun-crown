@@ -1,8 +1,10 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  ALL_PATH_IDS,
   BLUE_FEATHER_GHOSTS,
   CURATED_SIGNATURE_LOOT,
+  PATH_CATALOG,
   REALM_CODEX,
   advanceBountiesOnDungeonClear,
   advanceBountiesOnKills,
@@ -51,10 +53,13 @@ import {
   resolveRoomChoice,
   rollExplodingRarity,
   rollLootDraftChoices,
+  sanitizeImportedHero,
   scaleEncounterForParty,
   sellBackpackItem,
+  socketPathItemOnHero,
   spendHeroCoin,
   splitGoldAcrossParty,
+  switchHeroPathAndShatter,
   syncPartyGoldTotal,
   tickDyingHero,
   transferGoldBetweenHeroes,
@@ -520,7 +525,7 @@ describe('Four Zones & ICRPG Rules Engine', () => {
     }
   });
 
-  it('handles Blue Feather Inn ghosts, 2d6 Tavern Dice (including Liblo tie-reroll), and Quest auto-tracking', () => {
+  it('handles The Crooked Raven ghosts, 2d6 Tavern Dice (including Liblo tie-reroll), and Quest auto-tracking', () => {
     assert.ok(BLUE_FEATHER_GHOSTS.some((g) => g.name === 'Stefan Strongblade'));
     assert.ok(BLUE_FEATHER_GHOSTS.some((g) => g.name === 'Banjo Bobbynocker'));
     assert.ok(BLUE_FEATHER_GHOSTS.some((g) => g.name === 'Mellion'));
@@ -1019,5 +1024,90 @@ describe('Four Zones & ICRPG Rules Engine', () => {
       ['item_c']
     );
     assert.equal(h2.backpack.length, 2);
+  });
+
+  it('supports Character Paths: 6 Paths x 6 Relics, 6-Slot Path Altar, 6/6 Mastery Title & Shatter-to-Ash switching', () => {
+    // 6 Paths x 6 unique relics = 36 total
+    assert.equal(ALL_PATH_IDS.length, 6);
+    for (const pid of ALL_PATH_IDS) {
+      assert.equal(PATH_CATALOG[pid].items.length, 6);
+    }
+
+    // 6 Path Lairs placed on passable hexes
+    const overland = buildOverlandState();
+    const lairs = Object.values(overland.pathLairs ?? {});
+    assert.equal(lairs.length, 6);
+    for (const l of lairs) {
+      assert.equal(overland.hexes[l.hexId]?.passable, true);
+    }
+
+    // Any base class (Warrior) can follow Paladin Path and unlock Lay on Hands + 6/6 Title
+    const hero = makeWarrior();
+    const baseAc = getEffectiveAC(hero);
+    const palItems = PATH_CATALOG.PALADIN.items;
+
+    const r1 = socketPathItemOnHero(hero, palItems[0]);
+    assert.equal(r1.ok, true);
+    assert.equal(hero.activePathId, 'PALADIN');
+    assert.ok(getHeroAllAbilities(hero).some((a) => a.id === 'path_lay_on_hands'));
+
+    // Rejects socketing a Druid item directly while on Paladin Path
+    const bad = socketPathItemOnHero(hero, PATH_CATALOG.DRUID.items[0]);
+    assert.equal(bad.ok, false);
+
+    // Socket remaining 5 Paladin pieces -> unlocks Title & AC bonuses
+    for (let i = 1; i < 6; i += 1) {
+      const res = socketPathItemOnHero(hero, palItems[i]);
+      assert.equal(res.ok, true);
+    }
+    assert.equal(hero.pathItems?.length, 6);
+    assert.equal(hero.pathTitle, 'Oath-Knight of Dawn');
+    assert.ok(getEffectiveAC(hero) > baseAc);
+
+    // Switch Path -> Shatter to Ash destroys all 6 old relics (+150 XP & +1 Hero Coin) & starts Druid 1/6
+    const hpBeforeSwitch = hero.maxHp;
+    const sw = switchHeroPathAndShatter(hero, PATH_CATALOG.DRUID.items[0]);
+    assert.equal(sw.ok, true);
+    assert.equal(sw.shatteredCount, 6);
+    assert.equal(sw.xpGain, 150);
+    assert.equal(hero.activePathId, 'DRUID');
+    assert.equal(hero.pathItems?.length, 1);
+    assert.equal(hero.pathTitle, null);
+    assert.ok(hero.maxHp <= hpBeforeSwitch + 10); // old Paladin +2 Max HP removed (level-up may add HP)
+    assert.ok(getHeroAllAbilities(hero).some((a) => a.id === 'path_thorn_lash'));
+  });
+
+  it('sanitizes imported persistent heroes while preserving XP, loot, gold & 6/6 Path Relics', () => {
+    const veteran = makeWarrior();
+    veteran.level = 7;
+    veteran.xp = 420;
+    veteran.gold = 350;
+    for (const item of PATH_CATALOG.PALADIN.items) {
+      socketPathItemOnHero(veteran, item);
+    }
+
+    // Tampered copy with out-of-bounds level & stats
+    const tampered = {
+      ...veteran,
+      level: 99,
+      stats: { ...veteran.stats, STR: 999 },
+      gold: 9999999,
+    };
+
+    const res = sanitizeImportedHero(tampered, 'new_player_99');
+    assert.equal(res.ok, true);
+    if (res.ok) {
+      assert.equal(res.hero.ownerPlayerId, 'new_player_99');
+      assert.equal(res.hero.isAiCompanion, false);
+      assert.equal(res.hero.level, 20); // clamped
+      assert.equal(res.hero.stats.STR, 12); // clamped
+      assert.equal(res.hero.gold, 99999); // clamped
+      assert.equal(res.hero.xp, 420); // preserved
+      assert.equal(res.hero.activePathId, 'PALADIN');
+      assert.equal(res.hero.pathItems?.length, 6);
+      assert.equal(res.hero.pathTitle, 'Oath-Knight of Dawn');
+    }
+
+    assert.equal(sanitizeImportedHero({ classId: 'BOGUS' }, 'p1').ok, false);
   });
 });

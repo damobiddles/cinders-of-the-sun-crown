@@ -1,6 +1,7 @@
 import React from 'react';
-import type { GameRoomState } from '@four-zones/shared';
+import type { GameRoomState, Hero } from '@four-zones/shared';
 import { getHeroPortrait } from '../assets/artMap.ts';
+import { loadMyHeroes } from '../utils/heroRoster.ts';
 import { Coins, Crown, MessageSquare, UserPlus } from 'lucide-react';
 
 interface Props {
@@ -11,6 +12,7 @@ interface Props {
   unreadChatCount: number;
   onToggleChat: () => void;
   onClaimHero: (heroId: string) => void;
+  onDropInHero?: (hero: Hero) => void;
   onPassLeadership: (targetPlayerId: string) => void;
 }
 
@@ -22,11 +24,14 @@ export const PartyPresenceBar: React.FC<Props> = ({
   unreadChatCount,
   onToggleChat,
   onClaimHero,
+  onDropInHero,
   onPassLeadership,
 }) => {
   const isLeader = room.leaderPlayerId === playerId;
   const myOwnedHeroes = room.heroes.filter((h) => h.ownerPlayerId === playerId && !h.isAiCompanion);
   const claimableAiHeroes = room.heroes.filter((h) => h.isAiCompanion);
+  const savedVeteranHeroes =
+    room.phase !== 'LOBBY' && myOwnedHeroes.length === 0 ? loadMyHeroes().slice(0, 3) : [];
   const otherConnectedPlayers = room.players.filter((p) => p.connected && p.playerId !== playerId);
 
   return (
@@ -61,11 +66,32 @@ export const PartyPresenceBar: React.FC<Props> = ({
                 <img
                   src={getHeroPortrait(h.classId, h.portraitId)}
                   alt={h.name}
+                  width={18}
+                  height={18}
+                  loading="lazy"
+                  decoding="async"
                   style={{ width: 18, height: 18, borderRadius: '50%', objectFit: 'cover' }}
                 />
                 Claim {h.name} ({h.classId})
               </button>
             ))}
+            {onDropInHero &&
+              savedVeteranHeroes.map((rec) => (
+                <button
+                  key={rec.hero.id}
+                  type="button"
+                  className="btn"
+                  style={{
+                    padding: '5px 12px',
+                    fontSize: 'var(--text-xs)',
+                    borderColor: 'var(--gold-bright)',
+                    color: '#fef08a',
+                  }}
+                  onClick={() => onDropInHero(rec.hero)}
+                >
+                  Bring Veteran {rec.hero.name} (Lv{rec.hero.level ?? 1})
+                </button>
+              ))}
           </div>
         </div>
       )}
@@ -120,6 +146,10 @@ export const PartyPresenceBar: React.FC<Props> = ({
                   <img
                     src={getHeroPortrait(hero.classId, hero.portraitId)}
                     alt={hero.name}
+                    width={18}
+                    height={18}
+                    loading="lazy"
+                    decoding="async"
                     style={{ width: 18, height: 18, borderRadius: '50%', objectFit: 'cover' }}
                   />
                 )}

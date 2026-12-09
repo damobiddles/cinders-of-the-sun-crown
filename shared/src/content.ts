@@ -364,6 +364,9 @@ export function createHeroFromDraft(
     abilities: tpl.abilities.map((a) => ({ ...a })),
     loot: [],
     backpack: [],
+    activePathId: null,
+    pathItems: [],
+    pathTitle: null,
     ailments: [],
     lastAttempt: null,
   };

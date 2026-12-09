@@ -24,6 +24,7 @@ import { getAverageGearScore, getAveragePartyLevel, scaleEncounterForParty } fro
 import { advanceQuestsOnHexMove, buildInitialGhostQuests } from './blueFeatherInn.js';
 import { buildInitialBounties } from './bounties.js';
 import { unlockCodex } from './lore.js';
+import { buildInitialPathLairs } from './paths.js';
 
 export const OVERLAND_COLS = 24;
 export const OVERLAND_ROWS = 16;
@@ -196,9 +197,9 @@ export function buildOverlandState(): OverlandState {
       name: 'Stonehelm Hold',
       isHub: false,
       hexId: hexId(8, 2),
-      description: 'A dwarven gatehouse guarding the northern peaks.',
+      description: 'A fortified human gatehouse guarding the northern passes.',
       localStory:
-        'Dwarven ale-keepers warn that Frostpeak’s ice-tunnels are thawing from within—ancient chains snap in the dark.',
+        'Ale-keepers here warn that Frostpeak’s ice-tunnels are thawing from within—and exiled dwarven clans from the far crags have been spotted patrolling the passes.',
       hasShrine: true,
     },
     {
@@ -350,6 +351,13 @@ export function buildOverlandState(): OverlandState {
     }
   }
 
+  const pathLairs = buildInitialPathLairs();
+  for (const lair of Object.values(pathLairs)) {
+    if (hexes[lair.hexId]) {
+      hexes[lair.hexId].passable = true;
+    }
+  }
+
   return {
     cols,
     rows,
@@ -359,6 +367,8 @@ export function buildOverlandState(): OverlandState {
     dungeons,
     landmarks,
     roamingBosses,
+    pathLairs,
+    activePathLairId: null,
     treasureHexIds: [],
     scoutedHexId: null,
     activeRoamingBossId: null,

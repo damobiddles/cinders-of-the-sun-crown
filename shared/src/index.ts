@@ -11,3 +11,4 @@ export * from './blueFeatherInn.js';
 export * from './lore.js';
 export * from './bounties.js';
 export * from './lootGenerator.js';
+export * from './paths.js';

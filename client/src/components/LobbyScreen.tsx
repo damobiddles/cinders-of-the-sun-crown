@@ -1,15 +1,25 @@
 import React, { useEffect, useState } from 'react';
 import {
   CLASS_TEMPLATES,
+  PATH_CATALOG,
   getEffectiveAC,
   type GameMode,
   type GameRoomState,
+  type Hero,
   type HeroClassId,
   type HeroDraftInput,
+  type SavedHeroRecord,
 } from '@four-zones/shared';
 import { HeroBuilderModal } from './HeroBuilderModal.tsx';
+import { SiteFooter } from './SiteFooter.tsx';
 import { apiUrl } from '../socket.ts';
-import { Shield, Swords, Users, Plus, Trash2, Play, Copy, Compass, Zap } from 'lucide-react';
+import {
+  deleteMyHero,
+  downloadHeroJson,
+  loadMyHeroes,
+  parseHeroJsonText,
+} from '../utils/heroRoster.ts';
+import { Shield, Swords, Users, Plus, Trash2, Play, Copy, Compass, Zap, Download, Upload } from 'lucide-react';
 
 interface SavedCampaignMeta {
   roomCode: string;
@@ -30,8 +40,10 @@ interface Props {
   onLoadCampaign: (roomCode: string, playerName: string) => void;
   onSetMode: (mode: GameMode) => void;
   onAddHero: (draft: HeroDraftInput) => void;
+  onImportHero: (hero: Hero) => void;
   onRemoveHero: (heroId: string) => void;
   onStartGame: () => void;
+  onOpenCookieSettings: () => void;
 }
 
 export const LobbyScreen: React.FC<Props> = ({
@@ -44,8 +56,10 @@ export const LobbyScreen: React.FC<Props> = ({
   onLoadCampaign,
   onSetMode,
   onAddHero,
+  onImportHero,
   onRemoveHero,
   onStartGame,
+  onOpenCookieSettings,
 }) => {
   const [playerName, setPlayerName] = useState('Damien');
   const [joinCode, setJoinCode] = useState('');
@@ -53,6 +67,19 @@ export const LobbyScreen: React.FC<Props> = ({
   const [quickClass, setQuickClass] = useState<HeroClassId>('WARRIOR');
   const [showBuilder, setShowBuilder] = useState(false);
   const [savedCampaigns, setSavedCampaigns] = useState<SavedCampaignMeta[]>([]);
+  const [myHeroes, setMyHeroes] = useState<SavedHeroRecord[]>(() => loadMyHeroes());
+  // UK GDPR: Form privacy consent checkbox MUST start unchecked by default
+  const [privacyAccepted, setPrivacyAccepted] = useState(false);
+  const [consentError, setConsentError] = useState<string | null>(null);
+
+  const requireConsent = (action: () => void) => {
+    if (!privacyAccepted) {
+      setConsentError('Please tick the privacy consent box above to enter a game room.');
+      return;
+    }
+    setConsentError(null);
+    action();
+  };
 
   useEffect(() => {
     if (room) return;
@@ -65,17 +92,61 @@ export const LobbyScreen: React.FC<Props> = ({
   if (!room) {
     return (
       <div style={{ maxWidth: 880, margin: '48px auto', padding: '0 20px' }}>
-        <div style={{ textAlign: 'center', marginBottom: 32 }}>
-          <div className="badge" style={{ background: 'rgba(212,168,75,0.18)', color: 'var(--gold-bright)', marginBottom: 10 }}>
-            Index Card RPG • Tactical Four-Zone Combat
+        <header style={{ textAlign: 'center', marginBottom: 32 }}>
+          {/* Shattered Sun-Crown Emblem */}
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 14, marginBottom: 10 }}>
+            <div style={{ width: 64, height: 1, background: 'linear-gradient(90deg, transparent, rgba(212, 168, 75, 0.7))' }} />
+            <svg width="44" height="36" viewBox="0 0 64 52" aria-hidden="true">
+              <path
+                d="M10 38 L15 16 L25 27 L32 8 L39 27 L49 16 L54 38 Z"
+                fill="rgba(250, 204, 21, 0.08)"
+                stroke="#facc15"
+                strokeWidth="2.4"
+                strokeLinejoin="round"
+              />
+              <line x1="12" y1="44" x2="52" y2="44" stroke="#d4a84b" strokeWidth="2" strokeLinecap="round" />
+              <polygon points="32,20 36.5,28 32,35 27.5,28" fill="#dc2626" stroke="#fde047" strokeWidth="1.2" />
+            </svg>
+            <div style={{ width: 64, height: 1, background: 'linear-gradient(90deg, rgba(212, 168, 75, 0.7), transparent)' }} />
           </div>
-          <h1 style={{ fontSize: '2.5rem', margin: '0 0 8px', color: 'var(--gold-bright)' }}>
-            FOUR ZONES
+
+          <div
+            className="badge"
+            style={{
+              background: 'rgba(212, 168, 75, 0.14)',
+              border: '1px solid rgba(250, 204, 21, 0.32)',
+              color: '#fde68a',
+              marginBottom: 10,
+            }}
+          >
+            1–4 Player Co-Op Tactical Fantasy RPG
+          </div>
+          <h1
+            className="font-display"
+            style={{
+              fontSize: '2.55rem',
+              margin: '0 0 8px',
+              color: 'var(--gold-bright)',
+              letterSpacing: '0.03em',
+              textShadow: '0 4px 24px rgba(220, 38, 38, 0.24)',
+            }}
+          >
+            Cinders of the Sun-Crown
           </h1>
-          <p style={{ margin: 0, color: '#b8b3a8', fontFamily: 'var(--font-serif)', fontSize: '1.15rem' }}>
-            Ranged • Defensive (+2 AC / -2 DMG) • Open • Forward (-2 AC / +2 DMG)
+          <p
+            style={{
+              margin: 0,
+              color: '#d6cfc2',
+              fontFamily: 'var(--font-serif)',
+              fontStyle: 'italic',
+              fontSize: '1.1rem',
+            }}
+          >
+            Four Seals Shattered • Humanity Stands Alone
           </p>
-        </div>
+        </header>
+
+        <main id="main-content">
 
         {error && (
           <div style={{ background: '#7f1d1d', border: '1px solid #ef4444', padding: 12, borderRadius: 8, marginBottom: 18 }}>
@@ -84,10 +155,11 @@ export const LobbyScreen: React.FC<Props> = ({
         )}
 
         <div className="stone-panel" style={{ padding: 24, marginBottom: 20 }}>
-          <label style={{ display: 'block', fontSize: '0.85rem', color: '#cbd5e1', marginBottom: 6 }}>
+          <label htmlFor="adventurer-handle" style={{ display: 'block', fontSize: '0.85rem', color: '#e2e8f0', marginBottom: 6 }}>
             Your Adventurer Handle
           </label>
           <input
+            id="adventurer-handle"
             value={playerName}
             onChange={(e) => setPlayerName(e.target.value)}
             placeholder="Enter your name"
@@ -101,6 +173,35 @@ export const LobbyScreen: React.FC<Props> = ({
               fontSize: '1rem',
             }}
           />
+
+          <div style={{ marginTop: 14, display: 'flex', alignItems: 'flex-start', gap: 10 }}>
+            <input
+              id="privacy-consent"
+              type="checkbox"
+              checked={privacyAccepted}
+              onChange={(e) => {
+                setPrivacyAccepted(e.target.checked);
+                if (e.target.checked) setConsentError(null);
+              }}
+              style={{ width: 18, height: 18, marginTop: 2, accentColor: '#eab308', cursor: 'pointer' }}
+            />
+            <label htmlFor="privacy-consent" style={{ fontSize: 'var(--text-xs)', color: '#e2e8f0', lineHeight: 1.45, cursor: 'pointer' }}>
+              I agree to the{' '}
+              <a href="/privacy-policy" style={{ color: '#fde68a', textDecoration: 'underline' }}>
+                Privacy Policy
+              </a>{' '}
+              and{' '}
+              <a href="/terms-and-conditions" style={{ color: '#fde68a', textDecoration: 'underline' }}>
+                Terms &amp; Conditions
+              </a>{' '}
+              for processing my adventurer handle and live multiplayer session data.
+            </label>
+          </div>
+          {consentError && (
+            <div role="alert" style={{ marginTop: 8, color: '#fca5a5', fontSize: 'var(--text-xs)', fontWeight: 700 }}>
+              {consentError}
+            </div>
+          )}
         </div>
 
         <div className="stone-panel" style={{ padding: 22, marginBottom: 20, borderColor: 'rgba(250, 204, 21, 0.4)' }}>
@@ -129,7 +230,7 @@ export const LobbyScreen: React.FC<Props> = ({
                 type="button"
                 className="btn btn-gold"
                 style={{ padding: '9px 18px', fontSize: '0.92rem', fontWeight: 800 }}
-                onClick={() => onQuickStart(playerName, quickClass)}
+                onClick={() => requireConsent(() => onQuickStart(playerName, quickClass))}
               >
                 <Play size={16} /> Start Quick Adventure
               </button>
@@ -171,7 +272,7 @@ export const LobbyScreen: React.FC<Props> = ({
             <button
               className="btn btn-gold"
               style={{ width: '100%' }}
-              onClick={() => onCreateRoom(playerName, createMode)}
+              onClick={() => requireConsent(() => onCreateRoom(playerName, createMode))}
             >
               <Swords size={16} /> Create Room
             </button>
@@ -206,7 +307,7 @@ export const LobbyScreen: React.FC<Props> = ({
               className="btn"
               style={{ width: '100%' }}
               disabled={joinCode.trim().length < 4}
-              onClick={() => onJoinRoom(joinCode.trim(), playerName)}
+              onClick={() => requireConsent(() => onJoinRoom(joinCode.trim(), playerName))}
             >
               <Users size={16} /> Join Room
             </button>
@@ -241,7 +342,7 @@ export const LobbyScreen: React.FC<Props> = ({
                   <button
                     className="btn btn-gold"
                     style={{ padding: '6px 12px', fontSize: '0.78rem' }}
-                    onClick={() => onLoadCampaign(c.roomCode, playerName)}
+                    onClick={() => requireConsent(() => onLoadCampaign(c.roomCode, playerName))}
                   >
                     Resume
                   </button>
@@ -250,6 +351,8 @@ export const LobbyScreen: React.FC<Props> = ({
             </div>
           </div>
         )}
+        </main>
+        <SiteFooter onOpenCookieSettings={onOpenCookieSettings} />
       </div>
     );
   }
@@ -414,6 +517,109 @@ export const LobbyScreen: React.FC<Props> = ({
               </button>
             </div>
           )}
+
+          {/* Persistent Personal Hero Roster ("My Heroes") + .hero.json Import */}
+          <div
+            style={{
+              marginTop: 20,
+              paddingTop: 16,
+              borderTop: '1px solid rgba(255,255,255,0.1)',
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 10 }}>
+              <div>
+                <strong style={{ color: 'var(--gold-bright)', fontSize: '0.92rem' }}>
+                  My Saved Heroes ({myHeroes.length})
+                </strong>
+                <div style={{ fontSize: '0.76rem', color: '#cbd5e1' }}>
+                  Your heroes auto-save here with all XP, loot, gold &amp; Path Relics so you can bring them to any table.
+                </div>
+              </div>
+              <label className="btn" style={{ padding: '5px 11px', fontSize: '0.76rem', cursor: 'pointer' }}>
+                <Upload size={13} /> Import .hero.json
+                <input
+                  type="file"
+                  accept=".json,application/json"
+                  style={{ display: 'none' }}
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    file.text().then((txt) => {
+                      const parsed = parseHeroJsonText(txt);
+                      if (parsed) onImportHero(parsed);
+                    });
+                    e.target.value = '';
+                  }}
+                />
+              </label>
+            </div>
+
+            {myHeroes.length > 0 && (
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 10 }}>
+                {myHeroes.map((rec) => {
+                  const sh = rec.hero;
+                  const pLabel = sh.activePathId
+                    ? `${PATH_CATALOG[sh.activePathId].name} ${sh.pathItems?.length ?? 0}/6`
+                    : null;
+                  return (
+                    <div
+                      key={sh.id}
+                      style={{
+                        padding: 10,
+                        borderRadius: 8,
+                        background: '#11141c',
+                        border: '1px solid rgba(250, 204, 21, 0.25)',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 6,
+                      }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                        <div>
+                          <strong style={{ color: '#fef08a', fontSize: '0.88rem' }}>{sh.name}</strong>
+                          <div style={{ fontSize: '0.72rem', color: '#cbd5e1' }}>
+                            Lv{sh.level ?? 1} {sh.classId} • {sh.gold ?? 0}g
+                            {pLabel ? ` • ${pLabel}` : ''}
+                          </div>
+                        </div>
+                        <div style={{ display: 'flex', gap: 4 }}>
+                          <button
+                            type="button"
+                            className="btn"
+                            style={{ padding: '4px 6px' }}
+                            title="Download .hero.json"
+                            aria-label={`Download ${sh.name}`}
+                            onClick={() => downloadHeroJson(sh)}
+                          >
+                            <Download size={12} />
+                          </button>
+                          <button
+                            type="button"
+                            className="btn"
+                            style={{ padding: '4px 6px', color: '#fca5a5' }}
+                            title="Remove from local roster"
+                            aria-label={`Delete ${sh.name}`}
+                            onClick={() => setMyHeroes(deleteMyHero(sh.id))}
+                          >
+                            <Trash2 size={12} />
+                          </button>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        className="btn btn-gold"
+                        disabled={room.heroes.length >= 4}
+                        style={{ padding: '5px 10px', fontSize: '0.74rem' }}
+                        onClick={() => onImportHero(sh)}
+                      >
+                        Bring to Table →
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
         </div>
       </div>
 

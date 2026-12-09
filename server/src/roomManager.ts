@@ -1,20 +1,27 @@
 import {
   DUNGEON_LOOT_DECK,
+  PATH_CATALOG,
   advanceBountiesOnDungeonClear,
   advanceBountiesOnKills,
   advanceQuestsOnDungeonClear,
   applyLootToHero,
   buildInitialLandmarks,
+  buildInitialPathLairs,
   buildInitialRoamingBosses,
   buildOverlandAmbush,
+  buildPathLairEncounter,
   buyMerchantOffer,
   cleanseHeroAilments,
   generateProceduralLoot,
+  getHeroAllAbilities,
   makeWildCamp,
   resolveOverlandChoice,
   revealAroundHex,
   rollExplodingRarity,
+  rollUnownedPathItem,
   scoutWildHex,
+  socketPathItemOnHero,
+  switchHeroPathAndShatter,
   attemptFleeCombat,
   attemptRecovery,
   autoOptimizeLoadout,
@@ -40,6 +47,7 @@ import {
   rollLootDraftChoices,
   runCompanionAiTurn,
   runEnemyAiTurn,
+  sanitizeImportedHero,
   sellBackpackItem,
   spendHeroCoin,
   splitGoldAcrossParty,
@@ -312,6 +320,9 @@ export class RoomManager {
       if (!h.ailments) h.ailments = [];
       if (!h.backpack) h.backpack = [];
       if (h.gold === undefined) h.gold = 0;
+      if (!h.pathItems) h.pathItems = [];
+      if (h.activePathId === undefined) h.activePathId = null;
+      if (h.pathTitle === undefined) h.pathTitle = null;
     }
     if (needsGoldMigration && (room.partyGold ?? 0) > 0) {
       splitGoldAcrossParty(room.heroes, room.partyGold);
@@ -335,6 +346,14 @@ export class RoomManager {
       }
       if (!room.overland.roamingBosses) {
         room.overland.roamingBosses = buildInitialRoamingBosses();
+      }
+      if (!room.overland.pathLairs) {
+        room.overland.pathLairs = buildInitialPathLairs();
+        for (const lair of Object.values(room.overland.pathLairs)) {
+          if (room.overland.hexes[lair.hexId]) {
+            room.overland.hexes[lair.hexId].passable = true;
+          }
+        }
       }
       if (!room.overland.treasureHexIds) {
         room.overland.treasureHexIds = [];
@@ -501,9 +520,47 @@ export class RoomManager {
     hero.actionRemaining = 1;
     hero.tempAcBonus = 0;
     hero.lastAttempt = null;
-    for (const ab of hero.abilities) {
+    for (const ab of getHeroAllAbilities(hero)) {
       if (ab.cooldownRemaining > 0) ab.cooldownRemaining -= 1;
     }
+  }
+
+  private applyPathMasteryCombatStart(room: GameRoomState): void {
+    for (const h of room.heroes) {
+      if ((h.pathItems?.length ?? 0) >= 6) {
+        h.heroCoins = Math.min(3, (h.heroCoins ?? 0) + 1);
+      }
+    }
+  }
+
+  private triggerPathDiscovery(
+    room: GameRoomState,
+    sourceLabel: string,
+    preferredPathId?: keyof typeof PATH_CATALOG
+  ): void {
+    if (room.pendingPathDiscovery) return;
+    const item = rollUnownedPathItem(room.heroes, preferredPathId);
+    if (!item) return;
+    const finder =
+      room.heroes.find((h) => !h.isAiCompanion && h.activePathId === item.pathId) ??
+      room.heroes.find((h) => !h.isAiCompanion) ??
+      room.heroes[0];
+    if (!finder) return;
+    room.pendingPathDiscovery = {
+      id: uid('pdisc'),
+      item,
+      finderHeroId: finder.id,
+      sourceLabel,
+    };
+    const def = PATH_CATALOG[item.pathId];
+    appendLog(room, {
+      id: uid('evt'),
+      timestamp: Date.now(),
+      round: room.room.round,
+      actorName: 'Path Relic',
+      actorSide: 'GM',
+      summary: `PATH RELIC DISCOVERED (${sourceLabel}): ${item.name} — Piece ${item.pieceIndex}/6 of the ${def.name} Path!`,
+    });
   }
 
   private canControlHero(room: GameRoomState, playerId: string, heroId: string): boolean {
@@ -654,6 +711,20 @@ export class RoomManager {
         let goldGain = 25 + lvl * 8;
         const bMsgs = advanceBountiesOnKills(room.overland, room.enemies);
 
+        // Path Lair Guardian Defeated -> Guaranteed Path Relic!
+        if (room.overland.activePathLairId && room.overland.pathLairs) {
+          const lair = room.overland.pathLairs[room.overland.activePathLairId];
+          room.overland.activePathLairId = null;
+          if (lair && !lair.cleared) {
+            lair.cleared = true;
+            xpGain += 55;
+            goldGain += 45;
+            const note = `PATH LAIR CLEARED: ${lair.name}! ${lair.guardianName} yields a sacred Path Relic!`;
+            bMsgs.push(note);
+            this.triggerPathDiscovery(room, lair.name, lair.pathId);
+          }
+        }
+
         // Roaming Mini-Boss Trophy Bonus!
         if (room.overland.activeRoamingBossId && room.overland.roamingBosses) {
           const boss = room.overland.roamingBosses[room.overland.activeRoamingBossId];
@@ -668,6 +739,9 @@ export class RoomManager {
             if (recipient) applyLootToHero(recipient, relic);
             const note = `ROAMING TERROR SLAIN: ${boss.name}! +50g Trophy Bounty & ${relic.name} (${relic.rarity ?? 'BLUE'}${exploded ? ' • EXPLODED!' : ''}) awarded to ${recipient?.name ?? 'the party'}!`;
             bMsgs.push(note);
+            if (Math.random() < 0.6) {
+              this.triggerPathDiscovery(room, boss.name);
+            }
           }
         }
 
@@ -724,6 +798,7 @@ export class RoomManager {
           if (room.mode === 'CAMPAIGN' && room.overland) {
             const loc = room.overland.dungeons[room.dungeon.dungeonId];
             if (loc) loc.cleared = true;
+            this.triggerPathDiscovery(room, loc?.name ?? 'Dungeon Boss');
             const qMsgs = advanceQuestsOnDungeonClear(room.overland, room.dungeon.dungeonId);
             const bDungeonMsgs = advanceBountiesOnDungeonClear(room.overland, room.dungeon.dungeonId);
             if (qMsgs.length > 0) {
@@ -1411,6 +1486,9 @@ export class RoomManager {
     if (res.xpGain > 0 || res.goldGain > 0) {
       this.grantVictoryRewards(room, res.xpGain, res.goldGain);
     }
+    if (res.event.actorName === 'Buried Treasure' && Math.random() < 0.5) {
+      this.triggerPathDiscovery(room, 'Buried Treasure');
+    }
 
     if (res.ambush) {
       room.overland.pendingCombatReturnPhase = 'OVERLAND';
@@ -1427,6 +1505,7 @@ export class RoomManager {
       room.phase = 'COMBAT';
       room.turnOrder = buildTurnOrder(room);
       room.activeTurnIndex = 0;
+      this.applyPathMasteryCombatStart(room);
       this.prepareActiveHeroTurn(room);
     }
 
@@ -2305,6 +2384,9 @@ export class RoomManager {
     if (vote.kind === 'ENTER_DUNGEON') {
       return this.overlandEnterDungeon(roomCode, playerId, true);
     }
+    if (vote.kind === 'ENTER_PATH_LAIR') {
+      return this.overlandEnterPathLair(roomCode, playerId, true);
+    }
     if (vote.kind === 'DUNGEON_ROOM') {
       return this.moveToDungeonRoom(roomCode, playerId, chosenOption, true);
     }
@@ -2546,6 +2628,217 @@ export class RoomManager {
     if (room.chatMessages.length > 50) {
       room.chatMessages = room.chatMessages.slice(-50);
     }
+    return { ok: true, room };
+  }
+
+  // ===== Character Paths & Path Lairs =====
+
+  overlandEnterPathLair(
+    roomCode: string,
+    playerId: string,
+    bypassVote = false
+  ): { ok: true; room: GameRoomState } | { ok: false; reason: string } {
+    const room = this.getRoom(roomCode);
+    if (!room || room.phase !== 'OVERLAND' || !room.overland) {
+      return { ok: false, reason: 'Not on the overland map.' };
+    }
+    if (!room.players.some((p) => p.playerId === playerId)) {
+      return { ok: false, reason: 'Player not in room.' };
+    }
+    const lair = Object.values(room.overland.pathLairs ?? {}).find(
+      (l) => l.hexId === room.overland!.currentHexId && !l.cleared
+    );
+    if (!lair) {
+      return { ok: false, reason: 'No active Path Lair on this hex.' };
+    }
+    if (!bypassVote) {
+      const voteRes = this.submitPartyVote(
+        room,
+        playerId,
+        'ENTER_PATH_LAIR',
+        lair.id,
+        `Challenge ${lair.name}`
+      );
+      if (voteRes === 'VOTED') return { ok: true, room };
+    } else {
+      room.activeVote = null;
+    }
+
+    const partyLevel = getAveragePartyLevel(room.heroes);
+    const enc = buildPathLairEncounter(lair, partyLevel, room.heroes.length);
+    room.overland.activePathLairId = lair.id;
+    room.overland.pendingCombatReturnPhase = 'OVERLAND';
+    room.room = {
+      roomIndex: 0,
+      totalRooms: 1,
+      name: enc.title,
+      subtitle: `${lair.guardianName} — ${lair.guardianTitle}`,
+      targetNumber: enc.targetNumber,
+      round: 1,
+      hazard: null,
+    };
+    room.enemies = enc.enemies;
+    room.phase = 'COMBAT';
+    room.turnOrder = buildTurnOrder(room);
+    room.activeTurnIndex = 0;
+    this.applyPathMasteryCombatStart(room);
+    this.prepareActiveHeroTurn(room);
+    appendLog(room, {
+      id: uid('evt'),
+      timestamp: Date.now(),
+      round: 1,
+      actorName: lair.guardianName,
+      actorSide: 'GM',
+      summary: `PATH LAIR CHALLENGE: ${lair.guardianName} steps forth to guard the ${PATH_CATALOG[lair.pathId].name} Path relic!`,
+    });
+    saveCampaignToDisk(room);
+    return { ok: true, room };
+  }
+
+  resolvePathDiscovery(
+    roomCode: string,
+    playerId: string,
+    action: 'FOLLOW_OR_SOCKET' | 'GIFT' | 'SWITCH_AND_SHATTER' | 'DECLINE',
+    targetHeroId?: string
+  ): { ok: true; room: GameRoomState } | { ok: false; reason: string } {
+    const room = this.getRoom(roomCode);
+    if (!room || !room.pendingPathDiscovery) {
+      return { ok: false, reason: 'No pending Path Relic discovery.' };
+    }
+    if (!room.players.some((p) => p.playerId === playerId)) {
+      return { ok: false, reason: 'Player not in room.' };
+    }
+
+    const disc = room.pendingPathDiscovery;
+    const finder = room.heroes.find((h) => h.id === disc.finderHeroId) ?? room.heroes[0];
+    if (!finder) {
+      room.pendingPathDiscovery = null;
+      return { ok: false, reason: 'Finder hero not found.' };
+    }
+
+    if (action === 'DECLINE') {
+      room.pendingPathDiscovery = null;
+      appendLog(room, {
+        id: uid('evt'),
+        timestamp: Date.now(),
+        round: room.room.round,
+        actorName: finder.name,
+        actorSide: 'HERO',
+        summary: `The party leaves ${disc.item.name} undisturbed for now.`,
+      });
+      saveCampaignToDisk(room);
+      return { ok: true, room };
+    }
+
+    const recipient =
+      action === 'GIFT' && targetHeroId
+        ? room.heroes.find((h) => h.id === targetHeroId) ?? finder
+        : finder;
+
+    let summary = '';
+    if (action === 'SWITCH_AND_SHATTER') {
+      const sw = switchHeroPathAndShatter(recipient, disc.item);
+      summary = sw.summary;
+    } else {
+      const sock = socketPathItemOnHero(recipient, disc.item);
+      if (!sock.ok) return sock;
+      summary = sock.summary;
+    }
+
+    room.pendingPathDiscovery = null;
+    if (room.overland) {
+      room.overland.overlandLog.push(summary);
+    }
+    appendLog(room, {
+      id: uid('evt'),
+      timestamp: Date.now(),
+      round: room.room.round,
+      actorId: recipient.id,
+      actorName: recipient.name,
+      actorSide: 'HERO',
+      vfxKind: 'HEAL_PRAYER',
+      summary,
+    });
+    saveCampaignToDisk(room);
+    return { ok: true, room };
+  }
+
+  // ===== Persistent Hero Roster Import & Live Drop-In =====
+
+  importSavedHero(
+    roomCode: string,
+    playerId: string,
+    rawHero: unknown
+  ): { ok: true; room: GameRoomState } | { ok: false; reason: string } {
+    const room = this.getRoom(roomCode);
+    if (!room) return { ok: false, reason: 'Room not found.' };
+    if (room.phase !== 'LOBBY') return { ok: false, reason: 'Use Drop-In to bring a saved hero into a live game.' };
+    if (!room.players.some((p) => p.playerId === playerId)) {
+      return { ok: false, reason: 'Player not in room.' };
+    }
+    if (room.heroes.length >= 4) return { ok: false, reason: 'Party is full (max 4 heroes).' };
+
+    const check = sanitizeImportedHero(rawHero, playerId);
+    if (!check.ok) return check;
+    const hero = check.hero;
+    if (room.heroes.some((h) => h.id === hero.id)) {
+      hero.id = uid('hero');
+    }
+    room.heroes.push(hero);
+    room.partyGold = syncPartyGoldTotal(room.heroes);
+    return { ok: true, room };
+  }
+
+  dropInWithSavedHero(
+    roomCode: string,
+    playerId: string,
+    rawHero: unknown,
+    replaceAiHeroId?: string
+  ): { ok: true; room: GameRoomState } | { ok: false; reason: string } {
+    const room = this.getRoom(roomCode);
+    if (!room) return { ok: false, reason: 'Room not found.' };
+    const player = room.players.find((p) => p.playerId === playerId);
+    if (!player) return { ok: false, reason: 'Player not in room.' };
+
+    const check = sanitizeImportedHero(rawHero, playerId);
+    if (!check.ok) return check;
+    const hero = check.hero;
+    if (room.heroes.some((h) => h.id === hero.id)) {
+      hero.id = uid('hero');
+    }
+
+    const aiTarget = replaceAiHeroId
+      ? room.heroes.find((h) => h.id === replaceAiHeroId && h.isAiCompanion)
+      : room.heroes.find((h) => h.isAiCompanion);
+
+    if (aiTarget) {
+      const idx = room.heroes.findIndex((h) => h.id === aiTarget.id);
+      room.heroes.splice(idx, 1, hero);
+      if (room.phase === 'COMBAT') {
+        room.turnOrder = room.turnOrder.map((t) =>
+          t.side === 'HERO' && t.id === aiTarget.id ? { side: 'HERO', id: hero.id } : t
+        );
+      }
+    } else if (room.heroes.length < 4) {
+      room.heroes.push(hero);
+      if (room.phase === 'COMBAT') {
+        room.turnOrder.push({ side: 'HERO', id: hero.id });
+      }
+    } else {
+      return { ok: false, reason: 'All 4 hero seats are already taken by human players.' };
+    }
+
+    room.partyGold = syncPartyGoldTotal(room.heroes);
+    appendLog(room, {
+      id: uid('evt'),
+      timestamp: Date.now(),
+      round: room.room.round,
+      actorId: hero.id,
+      actorName: player.name,
+      actorSide: 'GM',
+      summary: `${player.name} rode into the realm with their veteran hero ${hero.name} (Lv ${hero.level} ${hero.classId}${hero.pathTitle ? ` • ${hero.pathTitle}` : ''})!`,
+    });
+    saveCampaignToDisk(room);
     return { ok: true, room };
   }
 }

@@ -23,7 +23,7 @@ export const RulesGuideModal: React.FC<Props> = ({ onClose }) => {
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <BookOpen size={20} color="var(--gold-bright)" />
-            <h2 style={{ margin: 0, color: 'var(--gold-bright)' }}>Four Zones & ICRPG Rules Guide</h2>
+            <h2 style={{ margin: 0, color: 'var(--gold-bright)' }}>Cinders of the Sun-Crown — Rules & Combat Guide</h2>
           </div>
           <button className="btn" onClick={onClose}>
             <X size={15} /> Close

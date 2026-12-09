@@ -29,7 +29,7 @@ const rooms = new RoomManager();
 const activeTimers = new Map<string, NodeJS.Timeout>();
 
 app.get('/api/health', (_req, res) => {
-  res.json({ ok: true, service: 'four-zones-icrpg' });
+  res.json({ ok: true, service: 'cinders-of-the-sun-crown' });
 });
 
 app.get('/api/campaigns', (_req, res) => {
@@ -161,6 +161,17 @@ io.on('connection', (socket) => {
     cb?.({ ok: true });
     io.to(res.room.roomCode).emit('room:state', res.room);
   });
+
+  socket.on(
+    'lobby:importHero',
+    (payload: { hero: unknown }, cb?: (r: { ok: boolean; error?: string }) => void) => {
+      if (!boundRoom || !boundPlayerId) return;
+      const res = rooms.importSavedHero(boundRoom, boundPlayerId, payload?.hero);
+      if (!res.ok) return cb?.({ ok: false, error: res.reason });
+      cb?.({ ok: true });
+      io.to(res.room.roomCode).emit('room:state', res.room);
+    }
+  );
 
   socket.on('lobby:removeHero', (payload: { heroId: string }, cb?: (r: { ok: boolean; error?: string }) => void) => {
     if (!boundRoom || !boundPlayerId) return;
@@ -389,6 +400,40 @@ io.on('connection', (socket) => {
     broadcastAndScheduleAi(res.room.roomCode);
   });
 
+  socket.on('overland:enterPathLair', (cb?: (r: { ok: boolean; error?: string }) => void) => {
+    if (!boundRoom || !boundPlayerId) return;
+    const res = rooms.overlandEnterPathLair(boundRoom, boundPlayerId);
+    if (!res.ok) return cb?.({ ok: false, error: res.reason });
+    cb?.({ ok: true });
+    if (res.room.activeVote) {
+      io.to(res.room.roomCode).emit('room:vote', { activeVote: res.room.activeVote });
+    } else {
+      broadcastAndScheduleAi(res.room.roomCode);
+    }
+  });
+
+  socket.on(
+    'path:resolveDiscovery',
+    (
+      payload: {
+        action: 'FOLLOW_OR_SOCKET' | 'GIFT' | 'SWITCH_AND_SHATTER' | 'DECLINE';
+        targetHeroId?: string;
+      },
+      cb?: (r: { ok: boolean; error?: string }) => void
+    ) => {
+      if (!boundRoom || !boundPlayerId) return;
+      const res = rooms.resolvePathDiscovery(
+        boundRoom,
+        boundPlayerId,
+        payload.action,
+        payload.targetHeroId
+      );
+      if (!res.ok) return cb?.({ ok: false, error: res.reason });
+      cb?.({ ok: true });
+      io.to(res.room.roomCode).emit('room:state', res.room);
+    }
+  );
+
   socket.on(
     'town:action',
     (
@@ -595,6 +640,25 @@ io.on('connection', (socket) => {
   );
 
   socket.on(
+    'coop:dropInHero',
+    (
+      payload: { hero: unknown; replaceAiHeroId?: string },
+      cb?: (r: { ok: boolean; error?: string }) => void
+    ) => {
+      if (!boundRoom || !boundPlayerId) return;
+      const res = rooms.dropInWithSavedHero(
+        boundRoom,
+        boundPlayerId,
+        payload?.hero,
+        payload?.replaceAiHeroId
+      );
+      if (!res.ok) return cb?.({ ok: false, error: res.reason });
+      cb?.({ ok: true });
+      io.to(res.room.roomCode).emit('room:state', res.room);
+    }
+  );
+
+  socket.on(
     'coop:passLeadership',
     (payload: { targetPlayerId: string }, cb?: (r: { ok: boolean; error?: string }) => void) => {
       if (!boundRoom || !boundPlayerId) return;
@@ -705,5 +769,5 @@ io.on('connection', (socket) => {
 
 const PORT = Number(process.env.PORT ?? 3001);
 server.listen(PORT, () => {
-  console.log(`Four Zones ICRPG server listening on http://localhost:${PORT}`);
+  console.log(`Cinders of the Sun-Crown server listening on http://localhost:${PORT}`);
 });

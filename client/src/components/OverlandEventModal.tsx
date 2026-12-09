@@ -183,7 +183,7 @@ export const OverlandEventModal: React.FC<Props> = ({
                 ))}
               </div>
               <span className="badge" style={{ background: 'rgba(250,204,21,0.18)', color: '#fde047', padding: '5px 10px' }}>
-                <Coins size={13} /> {partyGold}g
+                <Coins size={13} /> {selectedHero?.name ?? 'Hero'}: {selectedHero?.gold ?? 0}g (Party {partyGold}g)
               </span>
             </div>
 
@@ -210,7 +210,7 @@ export const OverlandEventModal: React.FC<Props> = ({
                   <button
                     type="button"
                     className="btn btn-gold"
-                    disabled={offer.sold || partyGold < offer.cost || !selectedHero}
+                    disabled={offer.sold || (selectedHero?.gold ?? 0) < offer.cost || !selectedHero}
                     style={{ whiteSpace: 'nowrap' }}
                     onClick={() => selectedHero && onBuyOffer(offer.id, selectedHero.id)}
                   >
