@@ -637,9 +637,11 @@ export class RoomManager {
       return 'EXECUTE';
     }
     if (!room.activeVote || room.activeVote.kind !== kind) {
+      const proposer = room.players.find((p) => p.playerId === playerId);
       room.activeVote = {
         id: uid('vote'),
         kind,
+        proposerName: proposer?.name ?? 'Adventurer',
         votesByPlayerId: {},
         optionLabels: {},
         startedAt: Date.now(),
@@ -1528,14 +1530,29 @@ export class RoomManager {
     roomCode: string,
     playerId: string,
     choiceId: string,
-    actorHeroId: string
+    actorHeroId: string,
+    bypassVote = false
   ): { ok: true; room: GameRoomState } | { ok: false; reason: string } {
     const room = this.getRoom(roomCode);
     if (!room || room.phase !== 'EXPLORE' || !room.dungeon) {
       return { ok: false, reason: 'Not exploring the dungeon.' };
     }
-    if (!this.canControlHero(room, playerId, actorHeroId)) {
+    if (!bypassVote && !this.canControlHero(room, playerId, actorHeroId)) {
       return { ok: false, reason: 'You do not control that hero.' };
+    }
+    if (!bypassVote) {
+      const curRoom = room.dungeon.rooms[room.dungeon.currentRoomId];
+      const choiceObj = curRoom?.choices.find((c) => c.id === choiceId);
+      const voteRes = this.submitPartyVote(
+        room,
+        playerId,
+        'DUNGEON_CHOICE',
+        `${choiceId}::${actorHeroId}`,
+        choiceObj?.label ?? 'Dungeon Choice'
+      );
+      if (voteRes === 'VOTED') return { ok: true, room };
+    } else {
+      room.activeVote = null;
     }
     const res = resolveRoomChoice({
       dungeon: room.dungeon,
@@ -1767,12 +1784,25 @@ export class RoomManager {
 
   overlandDismissEvent(
     roomCode: string,
-    playerId: string
+    playerId: string,
+    bypassVote = false
   ): { ok: true; room: GameRoomState } | { ok: false; reason: string } {
     const room = this.getRoom(roomCode);
     if (!room || !room.overland) return { ok: false, reason: 'Room not found.' };
     if (!room.players.some((p) => p.playerId === playerId)) {
       return { ok: false, reason: 'Player not in room.' };
+    }
+    if (!bypassVote) {
+      const voteRes = this.submitPartyVote(
+        room,
+        playerId,
+        'OVERLAND_DISMISS_EVENT',
+        'CONFIRM',
+        'Continue Journey (Close Event)'
+      );
+      if (voteRes === 'VOTED') return { ok: true, room };
+    } else {
+      room.activeVote = null;
     }
     room.overland.pendingEvent = null;
     saveCampaignToDisk(room);
@@ -1781,7 +1811,8 @@ export class RoomManager {
 
   overlandScout(
     roomCode: string,
-    playerId: string
+    playerId: string,
+    bypassVote = false
   ): { ok: true; room: GameRoomState } | { ok: false; reason: string } {
     const room = this.getRoom(roomCode);
     if (!room || room.phase !== 'OVERLAND' || !room.overland) {
@@ -1793,6 +1824,12 @@ export class RoomManager {
     const hex = room.overland.hexes[room.overland.currentHexId];
     if (!hex || hex.settlementId || hex.dungeonId) {
       return { ok: false, reason: 'You can only scout out in the wilds.' };
+    }
+    if (!bypassVote) {
+      const voteRes = this.submitPartyVote(room, playerId, 'OVERLAND_SCOUT', 'CONFIRM', 'Scout Ahead');
+      if (voteRes === 'VOTED') return { ok: true, room };
+    } else {
+      room.activeVote = null;
     }
     const res = scoutWildHex({
       overland: room.overland,
@@ -1817,7 +1854,8 @@ export class RoomManager {
 
   overlandCamp(
     roomCode: string,
-    playerId: string
+    playerId: string,
+    bypassVote = false
   ): { ok: true; room: GameRoomState } | { ok: false; reason: string } {
     const room = this.getRoom(roomCode);
     if (!room || room.phase !== 'OVERLAND' || !room.overland) {
@@ -1829,6 +1867,12 @@ export class RoomManager {
     const hex = room.overland.hexes[room.overland.currentHexId];
     if (!hex || hex.settlementId || hex.dungeonId) {
       return { ok: false, reason: 'You can only make camp out in the wilds.' };
+    }
+    if (!bypassVote) {
+      const voteRes = this.submitPartyVote(room, playerId, 'OVERLAND_CAMP', 'CONFIRM', 'Make Camp in the Wilds');
+      if (voteRes === 'VOTED') return { ok: true, room };
+    } else {
+      room.activeVote = null;
     }
     const res = makeWildCamp({
       overland: room.overland,
@@ -1933,7 +1977,8 @@ export class RoomManager {
     playerId: string,
     action: 'PUB_REST' | 'TEMPLE_HEAL' | 'SHRINE_CLEANSE' | 'BUY_ITEM',
     heroId?: string,
-    itemId?: string
+    itemId?: string,
+    bypassVote = false
   ): { ok: true; room: GameRoomState } | { ok: false; reason: string } {
     const room = this.getRoom(roomCode);
     if (!room || room.phase !== 'TOWN' || !room.overland) {
@@ -1941,6 +1986,18 @@ export class RoomManager {
     }
     if (!room.players.some((p) => p.playerId === playerId)) {
       return { ok: false, reason: 'Player not in room.' };
+    }
+    if (!bypassVote && action !== 'BUY_ITEM') {
+      const label =
+        action === 'PUB_REST'
+          ? 'Rest at Tavern (Party)'
+          : action === 'TEMPLE_HEAL'
+            ? 'Temple Healing (Party)'
+            : 'Shrine Cleanse (Party)';
+      const voteRes = this.submitPartyVote(room, playerId, 'TOWN_SERVICE', action, label);
+      if (voteRes === 'VOTED') return { ok: true, room };
+    } else if (action !== 'BUY_ITEM') {
+      room.activeVote = null;
     }
 
     const payerHero = room.heroes.find((h) => h.ownerPlayerId === playerId) ?? room.heroes[0] ?? null;
@@ -2133,7 +2190,8 @@ export class RoomManager {
 
   leaveDungeonToOverland(
     roomCode: string,
-    playerId: string
+    playerId: string,
+    bypassVote = false
   ): { ok: true; room: GameRoomState } | { ok: false; reason: string } {
     const room = this.getRoom(roomCode);
     if (!room || room.mode !== 'CAMPAIGN' || room.phase !== 'EXPLORE' || !room.dungeon || !room.overland) {
@@ -2144,6 +2202,12 @@ export class RoomManager {
     }
     if (room.dungeon.currentRoomId !== 'gate') {
       return { ok: false, reason: 'Move back to the Dungeon Entrance first to retreat.' };
+    }
+    if (!bypassVote) {
+      const voteRes = this.submitPartyVote(room, playerId, 'DUNGEON_LEAVE', 'CONFIRM', 'Retreat to Overland Map');
+      if (voteRes === 'VOTED') return { ok: true, room };
+    } else {
+      room.activeVote = null;
     }
     room.phase = 'OVERLAND';
     room.dungeon = null;
@@ -2456,6 +2520,107 @@ export class RoomManager {
 
   // ===== 2–4 Player Co-Op Methods =====
 
+  private executeResolvedVote(
+    roomCode: string,
+    playerId: string,
+    kind: VoteKind,
+    chosenOption: string
+  ): { ok: true; room: GameRoomState } | { ok: false; reason: string } {
+    if (kind === 'OVERLAND_HEX') {
+      return this.overlandMoveHex(roomCode, playerId, chosenOption, true);
+    }
+    if (kind === 'ENTER_TOWN') {
+      return this.overlandEnterTown(roomCode, playerId, true);
+    }
+    if (kind === 'LEAVE_TOWN') {
+      return this.overlandLeaveTown(roomCode, playerId, true);
+    }
+    if (kind === 'ENTER_DUNGEON') {
+      return this.overlandEnterDungeon(roomCode, playerId, true);
+    }
+    if (kind === 'ENTER_PATH_LAIR') {
+      return this.overlandEnterPathLair(roomCode, playerId, true);
+    }
+    if (kind === 'DUNGEON_ROOM') {
+      return this.moveToDungeonRoom(roomCode, playerId, chosenOption, true);
+    }
+    if (kind === 'OVERLAND_EVENT_CHOICE') {
+      return this.overlandResolveEvent(roomCode, playerId, chosenOption, true);
+    }
+    if (kind === 'OVERLAND_SCOUT') {
+      return this.overlandScout(roomCode, playerId, true);
+    }
+    if (kind === 'OVERLAND_CAMP') {
+      return this.overlandCamp(roomCode, playerId, true);
+    }
+    if (kind === 'OVERLAND_DISMISS_EVENT') {
+      return this.overlandDismissEvent(roomCode, playerId, true);
+    }
+    if (kind === 'DUNGEON_CHOICE') {
+      const [choiceId, actorHeroId] = chosenOption.split('::');
+      return this.chooseDungeonOption(roomCode, playerId, choiceId, actorHeroId ?? '', true);
+    }
+    if (kind === 'DUNGEON_LEAVE') {
+      return this.leaveDungeonToOverland(roomCode, playerId, true);
+    }
+    if (kind === 'TOWN_SERVICE') {
+      return this.townAction(
+        roomCode,
+        playerId,
+        chosenOption as 'PUB_REST' | 'TEMPLE_HEAL' | 'SHRINE_CLEANSE',
+        undefined,
+        undefined,
+        true
+      );
+    }
+    if (kind === 'BLEAKMOOR_CLOSE_NPC') {
+      return this.closeBleakmoorNpc(roomCode, playerId, true);
+    }
+    if (kind === 'BLEAKMOOR_REVEAL') {
+      return this.morwennaRevealWitchSites(roomCode, playerId, true);
+    }
+    const room = this.getRoom(roomCode);
+    if (!room) return { ok: false, reason: 'Room not found.' };
+    room.activeVote = null;
+    return { ok: true, room };
+  }
+
+  castActiveVote(
+    roomCode: string,
+    playerId: string,
+    optionId?: string
+  ): { ok: true; room: GameRoomState } | { ok: false; reason: string } {
+    const room = this.getRoom(roomCode);
+    if (!room || !room.activeVote) return { ok: false, reason: 'No active party vote.' };
+    if (!room.players.some((p) => p.playerId === playerId)) {
+      return { ok: false, reason: 'Player not in room.' };
+    }
+    const vote = room.activeVote;
+    const chosen = optionId ?? Object.values(vote.votesByPlayerId)[0];
+    if (!chosen) return { ok: false, reason: 'No option selected.' };
+    const label = vote.optionLabels[chosen] ?? chosen;
+    const voteRes = this.submitPartyVote(room, playerId, vote.kind, chosen, label);
+    if (voteRes === 'EXECUTE') {
+      return this.executeResolvedVote(roomCode, playerId, vote.kind, chosen);
+    }
+    return { ok: true, room };
+  }
+
+  cancelActiveVote(
+    roomCode: string,
+    playerId: string
+  ): { ok: true; room: GameRoomState } | { ok: false; reason: string } {
+    const room = this.getRoom(roomCode);
+    if (!room || !room.activeVote) return { ok: false, reason: 'No active party vote.' };
+    const isLeader = room.leaderPlayerId === playerId;
+    const hasVoted = Boolean(room.activeVote.votesByPlayerId[playerId]);
+    if (!isLeader && !hasVoted) {
+      return { ok: false, reason: 'Only the Party Leader or a voter can cancel this proposal.' };
+    }
+    room.activeVote = null;
+    return { ok: true, room };
+  }
+
   leaderForceVote(
     roomCode: string,
     playerId: string,
@@ -2469,30 +2634,7 @@ export class RoomManager {
     const vote = room.activeVote;
     const chosenOption = optionId ?? Object.values(vote.votesByPlayerId)[0];
     if (!chosenOption) return { ok: false, reason: 'No destination selected.' };
-
-    if (vote.kind === 'OVERLAND_HEX') {
-      return this.overlandMoveHex(roomCode, playerId, chosenOption, true);
-    }
-    if (vote.kind === 'ENTER_TOWN') {
-      return this.overlandEnterTown(roomCode, playerId, true);
-    }
-    if (vote.kind === 'LEAVE_TOWN') {
-      return this.overlandLeaveTown(roomCode, playerId, true);
-    }
-    if (vote.kind === 'ENTER_DUNGEON') {
-      return this.overlandEnterDungeon(roomCode, playerId, true);
-    }
-    if (vote.kind === 'ENTER_PATH_LAIR') {
-      return this.overlandEnterPathLair(roomCode, playerId, true);
-    }
-    if (vote.kind === 'DUNGEON_ROOM') {
-      return this.moveToDungeonRoom(roomCode, playerId, chosenOption, true);
-    }
-    if (vote.kind === 'OVERLAND_EVENT_CHOICE') {
-      return this.overlandResolveEvent(roomCode, playerId, chosenOption, true);
-    }
-    room.activeVote = null;
-    return { ok: true, room };
+    return this.executeResolvedVote(roomCode, playerId, vote.kind, chosenOption);
   }
 
   claimAiHero(
@@ -2947,12 +3089,19 @@ export class RoomManager {
 
   closeBleakmoorNpc(
     roomCode: string,
-    playerId: string
+    playerId: string,
+    bypassVote = false
   ): { ok: true; room: GameRoomState } | { ok: false; reason: string } {
     const room = this.getRoom(roomCode);
     if (!room || !room.overland?.bleakmoor) return { ok: false, reason: 'Bleakmoor not active.' };
     if (!room.players.some((p) => p.playerId === playerId)) {
       return { ok: false, reason: 'Player not in room.' };
+    }
+    if (!bypassVote) {
+      const voteRes = this.submitPartyVote(room, playerId, 'BLEAKMOOR_CLOSE_NPC', 'CONFIRM', 'Leave Sanctuary');
+      if (voteRes === 'VOTED') return { ok: true, room };
+    } else {
+      room.activeVote = null;
     }
     room.overland.bleakmoor.activeNpcId = null;
     return { ok: true, room };
@@ -3003,12 +3152,25 @@ export class RoomManager {
 
   morwennaRevealWitchSites(
     roomCode: string,
-    playerId: string
+    playerId: string,
+    bypassVote = false
   ): { ok: true; room: GameRoomState } | { ok: false; reason: string } {
     const room = this.getRoom(roomCode);
     if (!room || !room.overland?.bleakmoor) return { ok: false, reason: 'Bleakmoor not active.' };
     if (!room.players.some((p) => p.playerId === playerId)) {
       return { ok: false, reason: 'Player not in room.' };
+    }
+    if (!bypassVote) {
+      const voteRes = this.submitPartyVote(
+        room,
+        playerId,
+        'BLEAKMOOR_REVEAL',
+        'CONFIRM',
+        'Mark Witch-Sites on Map'
+      );
+      if (voteRes === 'VOTED') return { ok: true, room };
+    } else {
+      room.activeVote = null;
     }
     const bm = room.overland.bleakmoor;
     revealAroundHex(room.overland, bm.npcHexes.alden_grime, 1);

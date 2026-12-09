@@ -800,6 +800,25 @@ io.on('connection', (socket) => {
     io.to(res.room.roomCode).emit('room:state', publicRoom(res.room));
   });
 
+  socket.on(
+    'coop:voteYes',
+    (payload: { optionId?: string }, cb?: (r: { ok: boolean; error?: string }) => void) => {
+      if (!boundRoom || !boundPlayerId) return;
+      const res = rooms.castActiveVote(boundRoom, boundPlayerId, payload?.optionId);
+      if (!res.ok) return cb?.({ ok: false, error: res.reason });
+      cb?.({ ok: true });
+      broadcastAndScheduleAi(res.room.roomCode);
+    }
+  );
+
+  socket.on('coop:cancelVote', (cb?: (r: { ok: boolean; error?: string }) => void) => {
+    if (!boundRoom || !boundPlayerId) return;
+    const res = rooms.cancelActiveVote(boundRoom, boundPlayerId);
+    if (!res.ok) return cb?.({ ok: false, error: res.reason });
+    cb?.({ ok: true });
+    io.to(res.room.roomCode).emit('room:vote', { activeVote: null });
+  });
+
   socket.on('room:leave', (cb?: (res: { ok: boolean }) => void) => {
     if (boundRoom && boundPlayerId) {
       const code = boundRoom;

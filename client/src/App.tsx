@@ -33,6 +33,7 @@ import { OverlandEventModal } from './components/OverlandEventModal.tsx';
 import { BleakmoorNpcModal } from './components/BleakmoorNpcModal.tsx';
 import { OverlandMap } from './components/OverlandMap.tsx';
 import { PartyPresenceBar } from './components/PartyPresenceBar.tsx';
+import { PartyVoteBanner } from './components/PartyVoteBanner.tsx';
 import { PathDiscoveryModal } from './components/PathDiscoveryModal.tsx';
 import { TableChatDrawer } from './components/TableChatDrawer.tsx';
 import { TradeOfferModal } from './components/TradeOfferModal.tsx';
@@ -1384,6 +1385,33 @@ export default function App() {
             }
             onLeave={() =>
               getSocket().emit('overland:leaveTown', (r: { ok: boolean; error?: string }) =>
+                showError(r?.error)
+              )
+            }
+          />
+        )}
+        {room.activeVote && (
+          <PartyVoteBanner
+            vote={room.activeVote}
+            players={room.players}
+            playerId={playerId}
+            isLeader={isLeader}
+            onVoteYes={(optionId) =>
+              getSocket().emit(
+                'coop:voteYes',
+                { optionId },
+                (r: { ok: boolean; error?: string }) => showError(r?.error)
+              )
+            }
+            onForceVote={(optionId) =>
+              getSocket().emit(
+                'coop:forceVote',
+                { optionId },
+                (r: { ok: boolean; error?: string }) => showError(r?.error)
+              )
+            }
+            onCancelVote={() =>
+              getSocket().emit('coop:cancelVote', (r: { ok: boolean; error?: string }) =>
                 showError(r?.error)
               )
             }

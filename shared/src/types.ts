@@ -572,11 +572,20 @@ export type VoteKind =
   | 'ENTER_DUNGEON'
   | 'ENTER_PATH_LAIR'
   | 'DUNGEON_ROOM'
-  | 'OVERLAND_EVENT_CHOICE';
+  | 'OVERLAND_EVENT_CHOICE'
+  | 'OVERLAND_SCOUT'
+  | 'OVERLAND_CAMP'
+  | 'OVERLAND_DISMISS_EVENT'
+  | 'DUNGEON_CHOICE'
+  | 'DUNGEON_LEAVE'
+  | 'TOWN_SERVICE'
+  | 'BLEAKMOOR_CLOSE_NPC'
+  | 'BLEAKMOOR_REVEAL';
 
 export interface PartyVoteState {
   id: string;
   kind: VoteKind;
+  proposerName?: string;
   votesByPlayerId: Record<string, string>;
   optionLabels: Record<string, string>;
   startedAt: number;
