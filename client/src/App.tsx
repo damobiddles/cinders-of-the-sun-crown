@@ -65,6 +65,7 @@ import { getHeroPortrait, preloadCombatPortraits } from './assets/artMap.ts';
 import {
   BookMarked,
   HelpCircle,
+  Home,
   Flame,
   Music,
   Shield,
@@ -90,6 +91,7 @@ export default function App() {
   const [ambienceOn, setAmbienceOn] = useState(true);
   const [showRules, setShowRules] = useState(false);
   const [showCodex, setShowCodex] = useState(false);
+  const [showLeaveConfirm, setShowLeaveConfirm] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
   const [lastReadChatCount, setLastReadChatCount] = useState(0);
   const [cookieConsent, setCookieConsentState] = useState<CookieConsentValue>(() => getCookieConsent());
@@ -527,6 +529,22 @@ export default function App() {
     );
   };
 
+  const handleLeaveRoom = () => {
+    getSocket().emit('room:leave', () => {});
+    sessionStorage.removeItem('fz_roomCode');
+    sessionStorage.removeItem('fz_playerId');
+    soundEngine.setMusicState('NONE');
+    soundEngine.setAmbienceState('NONE');
+    setShowLeaveConfirm(false);
+    setChatOpen(false);
+    setSheetHeroId(null);
+    setSelectedAbility(null);
+    setDuelQueue([]);
+    setPendingVictory(null);
+    setRoom(null);
+    setPlayerId(null);
+  };
+
   const handleAcceptCookies = () => {
     setCookieConsent('accepted');
     setCookieConsentState('accepted');
@@ -581,6 +599,7 @@ export default function App() {
                 showError(r?.error)
               )
             }
+            onLeaveRoom={handleLeaveRoom}
             onOpenCookieSettings={() => setCookieSettingsOpen(true)}
           />
         </div>
@@ -925,6 +944,14 @@ export default function App() {
               aria-label={muted ? 'Unmute All Audio' : 'Mute All Audio'}
             >
               {muted ? <VolumeX size={14} /> : <Volume2 size={14} />}
+            </button>
+            <button
+              className="btn"
+              style={{ padding: '6px 10px', fontSize: '0.78rem' }}
+              onClick={() => setShowLeaveConfirm(true)}
+              title="Leave Table & Return to Home Screen"
+            >
+              <Home size={14} /> Home
             </button>
           </div>
         </header>
@@ -1446,6 +1473,67 @@ export default function App() {
               )
             }
           />
+        )}
+        {showLeaveConfirm && (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="leave-confirm-title"
+            style={{
+              position: 'fixed',
+              inset: 0,
+              zIndex: 90,
+              background: 'rgba(8, 10, 15, 0.78)',
+              backdropFilter: 'blur(4px)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              padding: 16,
+            }}
+            onClick={() => setShowLeaveConfirm(false)}
+          >
+            <div
+              className="stone-panel"
+              style={{
+                maxWidth: 440,
+                width: '100%',
+                padding: 24,
+                borderColor: 'rgba(250, 204, 21, 0.45)',
+              }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <h2
+                id="leave-confirm-title"
+                className="font-display"
+                style={{ margin: '0 0 8px', color: 'var(--gold-bright)', fontSize: '1.25rem' }}
+              >
+                Return to Home Screen?
+              </h2>
+              <p style={{ margin: '0 0 18px', color: '#cbd5e1', fontSize: '0.9rem', lineHeight: 1.5 }}>
+                Your character&apos;s XP, gold, loot &amp; Path Relics are already saved to{' '}
+                <strong>Your Characters</strong>.{' '}
+                {isHost
+                  ? 'As host, this campaign remains saved privately on this device so you can resume anytime.'
+                  : 'Your character will hand over to AI so your party can keep playing without stalling.'}
+              </p>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => setShowLeaveConfirm(false)}
+                >
+                  Stay in Game
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-gold"
+                  onClick={handleLeaveRoom}
+                >
+                  <Home size={15} /> Return to Home
+                </button>
+              </div>
+            </div>
+          </div>
         )}
         <CookieConsentBanner
           visible={showCookieBanner}

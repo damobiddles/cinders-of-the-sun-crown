@@ -24,7 +24,7 @@ import {
   upsertMyHero,
   type PrivateSavedCampaign,
 } from '../utils/heroRoster.ts';
-import { Shield, Swords, Users, Plus, Trash2, Play, Copy, Compass, Zap, Download, Upload, Check, Lock } from 'lucide-react';
+import { Shield, Swords, Users, Plus, Trash2, Play, Copy, Compass, Zap, Download, Upload, Check, Lock, ArrowLeft } from 'lucide-react';
 
 interface Props {
   room: GameRoomState | null;
@@ -39,6 +39,7 @@ interface Props {
   onImportHero: (hero: Hero) => void;
   onRemoveHero: (heroId: string) => void;
   onStartGame: () => void;
+  onLeaveRoom: () => void;
   onOpenCookieSettings: () => void;
 }
 
@@ -55,6 +56,7 @@ export const LobbyScreen: React.FC<Props> = ({
   onImportHero,
   onRemoveHero,
   onStartGame,
+  onLeaveRoom,
   onOpenCookieSettings,
 }) => {
   const [playerName, setPlayerName] = useState('Damien');
@@ -589,6 +591,15 @@ export const LobbyScreen: React.FC<Props> = ({
               onClick={() => navigator.clipboard?.writeText(room.roomCode)}
             >
               <Copy size={14} /> Copy
+            </button>
+            <button
+              type="button"
+              className="btn"
+              style={{ padding: '6px 10px', fontSize: '0.78rem' }}
+              onClick={onLeaveRoom}
+              title="Leave Room & Return to Home"
+            >
+              <ArrowLeft size={14} /> Home
             </button>
           </div>
         </div>

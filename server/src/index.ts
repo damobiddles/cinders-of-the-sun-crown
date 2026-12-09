@@ -764,6 +764,19 @@ io.on('connection', (socket) => {
     }
   );
 
+  socket.on('room:leave', (cb?: (res: { ok: boolean }) => void) => {
+    if (boundRoom && boundPlayerId) {
+      const code = boundRoom;
+      const pid = boundPlayerId;
+      socket.leave(code);
+      boundRoom = null;
+      boundPlayerId = null;
+      const room = rooms.setPlayerDisconnected(code, pid);
+      if (room) broadcastAndScheduleAi(room.roomCode);
+    }
+    cb?.({ ok: true });
+  });
+
   socket.on('disconnect', () => {
     if (boundRoom && boundPlayerId) {
       const room = rooms.setPlayerDisconnected(boundRoom, boundPlayerId);
