@@ -250,6 +250,13 @@ export const DuelClashOverlay: React.FC<Props> = ({
             : '#ef4444'
           : '#94a3b8';
 
+  const lifestealMatch = event.summary.match(/\(\+(\d+)\s*HP Lifesteal\)/i);
+  const lifestealAmount = lifestealMatch ? Number(lifestealMatch[1]) : 0;
+  const shownLeftHp =
+    isHeroAttack && isHit && lifestealAmount > 0 && !resultRevealed
+      ? Math.max(1, leftHp - lifestealAmount)
+      : leftHp;
+
   return (
     <div className="duel-clash-backdrop" role="dialog" aria-label="Combat Duel Clash">
       <div
@@ -312,6 +319,25 @@ export const DuelClashOverlay: React.FC<Props> = ({
               >
                 <Swords size={11} /> {leftLabel}
               </span>
+              {resultRevealed && isHeroAttack && isHit && lifestealAmount > 0 && (
+                <span
+                  className="badge clash-continue-fade"
+                  style={{
+                    position: 'absolute',
+                    bottom: 10,
+                    right: 10,
+                    background: 'rgba(6, 78, 59, 0.94)',
+                    border: '1.5px solid #34d399',
+                    color: '#a7f3d0',
+                    fontSize: '0.78rem',
+                    fontWeight: 800,
+                    padding: '4px 10px',
+                    boxShadow: '0 0 18px rgba(52, 211, 153, 0.55)',
+                  }}
+                >
+                  +{lifestealAmount} HP Lifesteal
+                </span>
+              )}
             </div>
             <div style={{ width: '100%', maxWidth: 210, textAlign: 'center' }}>
               <div className="font-display" style={{ fontWeight: 700, fontSize: 'var(--text-base)', color: '#f8fafc' }}>
@@ -323,12 +349,12 @@ export const DuelClashOverlay: React.FC<Props> = ({
                 </div>
               )}
               <div style={{ fontSize: 'var(--text-sm)', color: '#cbd5e1', marginTop: 2 }}>
-                HP {Math.max(0, leftHp)}/{leftMaxHp}
+                HP {Math.max(0, shownLeftHp)}/{leftMaxHp}
               </div>
               <div className="hp-bar-track" aria-hidden="true">
                 <div
                   className={`hp-bar-fill ${isHeroAttack ? 'hero' : 'enemy'}`}
-                  style={{ width: `${Math.max(0, Math.min(100, (leftHp / Math.max(1, leftMaxHp)) * 100))}%` }}
+                  style={{ width: `${Math.max(0, Math.min(100, (shownLeftHp / Math.max(1, leftMaxHp)) * 100))}%` }}
                 />
               </div>
             </div>
