@@ -118,60 +118,76 @@ export const BattlefieldBoard: React.FC<Props> = React.memo(({
           </div>
         )}
 
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6, gap: 8, minWidth: 0 }}>
-          <span style={{ display: 'flex', alignItems: 'center', gap: 9, minWidth: 0, flex: 1 }}>
-            <img
-              src={getHeroPortrait(h.classId, h.portraitId)}
-              alt={`${h.name} portrait`}
-              width={52}
-              height={52}
-              loading="lazy"
-              decoding="async"
-              style={{
-                width: 52,
-                height: 52,
-                borderRadius: 10,
-                objectFit: 'cover',
-                border: isActive ? '2px solid #facc15' : '1.5px solid rgba(250, 204, 21, 0.4)',
-                boxShadow: '0 4px 12px rgba(0,0,0,0.55)',
-                flexShrink: 0,
-              }}
-            />
-            <span style={{ display: 'flex', flexDirection: 'column', lineHeight: 1.2, minWidth: 0, overflow: 'hidden' }}>
-              <strong
-                className="font-display"
-                style={{ fontSize: 'var(--text-base)', color: '#f8fafc', overflowWrap: 'anywhere' }}
-              >
-                {h.name}
-              </strong>
-              <span style={{ fontSize: 'var(--text-xs)', fontWeight: 600, color: '#cbd5e1', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                Lv{h.level ?? 1} {h.classId}
-              </span>
-            </span>
-          </span>
-          <span
-            className="badge"
+        <div style={{ display: 'flex', alignItems: 'center', marginBottom: 7, gap: 10, minWidth: 0 }}>
+          <img
+            src={getHeroPortrait(h.classId, h.portraitId)}
+            alt={`${h.name} portrait`}
+            width={48}
+            height={48}
+            loading="lazy"
+            decoding="async"
             style={{
-              background: 'rgba(15, 23, 42, 0.72)',
-              border: '1px solid rgba(255,255,255,0.16)',
-              color: '#f8fafc',
-              fontSize: 'var(--text-xs)',
-              padding: '3px 8px',
+              width: 48,
+              height: 48,
+              borderRadius: 10,
+              objectFit: 'cover',
+              border: isActive ? '2px solid #c4b5fd' : '1.5px solid rgba(250, 204, 21, 0.38)',
+              boxShadow: '0 4px 12px rgba(0,0,0,0.55)',
               flexShrink: 0,
-              whiteSpace: 'nowrap',
             }}
-          >
-            <Shield size={11} /> {ac}
-          </span>
+          />
+          <div style={{ display: 'flex', flexDirection: 'column', lineHeight: 1.25, minWidth: 0, flex: 1 }}>
+            <strong
+              className="font-display"
+              title={h.name}
+              style={{
+                fontSize: 'var(--text-base)',
+                color: '#f8fafc',
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+              }}
+            >
+              {h.name}
+            </strong>
+            <span
+              style={{
+                fontSize: 'var(--text-xs)',
+                fontWeight: 600,
+                color: '#cbd5e1',
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+              }}
+            >
+              Lv{h.level ?? 1} {h.classId.charAt(0) + h.classId.slice(1).toLowerCase()}
+            </span>
+          </div>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '2px 6px', fontSize: 'var(--text-sm)' }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 6px', fontSize: 'var(--text-sm)', marginBottom: 4 }}>
           <span style={{ display: 'flex', alignItems: 'center', gap: 4, color: h.hp <= 0 ? '#f87171' : '#86efac', fontWeight: 700 }}>
             {h.hp <= 0 ? <Skull size={13} /> : <Heart size={13} />}
             {h.hp <= 0 ? `DYING (${h.dyingTimer ?? 0}t)` : `${h.hp}/${h.maxHp}`}
           </span>
-          <span style={{ fontSize: 'var(--text-xs)', color: '#fde68a' }} title="Hero Coins">
-            {'●'.repeat(h.heroCoins)}{'○'.repeat(Math.max(0, 3 - h.heroCoins))}
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <span
+              className="badge"
+              title={`Armour Class ${ac}`}
+              style={{
+                background: 'rgba(15, 23, 42, 0.78)',
+                border: '1px solid rgba(255,255,255,0.16)',
+                color: '#f8fafc',
+                fontSize: '0.68rem',
+                padding: '1px 6px',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              <Shield size={10} /> {ac}
+            </span>
+            <span style={{ fontSize: 'var(--text-xs)', color: '#fde68a' }} title="Hero Coins">
+              {'●'.repeat(h.heroCoins)}{'○'.repeat(Math.max(0, 3 - h.heroCoins))}
+            </span>
           </span>
         </div>
 
@@ -203,7 +219,7 @@ export const BattlefieldBoard: React.FC<Props> = React.memo(({
                 UNDER ATTACK
               </span>
             ) : isActive ? (
-              <span className="badge" style={{ background: '#facc15', color: '#1a1207', fontSize: '0.6rem', padding: '1px 6px' }}>
+              <span className="badge" style={{ background: '#52397e', border: '1px solid #9f84d4', color: '#f5f3ff', fontSize: '0.62rem', padding: '2px 7px' }}>
                 ACTING NOW
               </span>
             ) : h.isAiCompanion ? (
@@ -318,15 +334,20 @@ export const BattlefieldBoard: React.FC<Props> = React.memo(({
                         flexShrink: 0,
                       }}
                     />
-                    <span style={{ display: 'flex', flexDirection: 'column', lineHeight: 1.2, minWidth: 0, overflow: 'hidden' }}>
+                    <span style={{ display: 'flex', flexDirection: 'column', lineHeight: 1.25, minWidth: 0, flex: 1 }}>
                       <strong
                         className="font-display"
-                        style={{ fontSize: 'var(--text-base)', color: e.isBoss ? '#fcd34d' : '#fecaca', overflowWrap: 'anywhere' }}
+                        style={{
+                          fontSize: 'var(--text-base)',
+                          color: e.isBoss ? '#fcd34d' : '#fecaca',
+                          wordBreak: 'normal',
+                          overflowWrap: 'break-word',
+                        }}
                       >
                         {e.name}
                       </strong>
                       <span style={{ fontSize: 'var(--text-xs)', color: '#cbd5e1', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                        +{e.attackBonus} {e.attackKind === 'MELEE' ? 'Melee' : 'Ranged'}
+                        +{e.attackBonus} {e.attackKind === 'MELEE' ? 'Melee' : e.attackKind === 'BALLISTIC' ? 'Ranged Shot' : 'Ranged Spell'}
                       </span>
                     </span>
                   </span>
@@ -427,7 +448,7 @@ export const BattlefieldBoard: React.FC<Props> = React.memo(({
         }}
       />
 
-      <div style={{ position: 'relative', zIndex: 1, display: 'grid', gridTemplateColumns: 'repeat(4, minmax(150px, 1fr)) 14px repeat(2, minmax(155px, 1fr))', gap: 10, alignItems: 'stretch' }}>
+      <div style={{ position: 'relative', zIndex: 1, display: 'grid', gridTemplateColumns: 'repeat(4, minmax(160px, 1fr)) 14px minmax(240px, 1.35fr)', gap: 10, alignItems: 'stretch' }}>
         {PLAYER_ZONE_ORDER.map((zoneId) => {
           const meta = ZONE_META[zoneId];
           const zoneHeroes = heroes.filter((h) => h.zone === zoneId);
@@ -498,8 +519,11 @@ export const BattlefieldBoard: React.FC<Props> = React.memo(({
           <div style={{ width: 2, flex: 1, background: 'linear-gradient(to bottom, transparent, var(--gold), transparent)' }} />
         </div>
 
-        {renderEnemyLane('ENEMY_FRONTLINE', 'Enemy Frontline', 'Blocks Melee from reaching Backline')}
-        {renderEnemyLane('ENEMY_BACKLINE', 'Enemy Backline', 'Ballistic & Spellcasters')}
+        {/* Stacked Enemy Frontline & Backline inside one wider panel */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10, minWidth: 0 }}>
+          {renderEnemyLane('ENEMY_FRONTLINE', 'Enemy Frontline', 'Blocks Melee from reaching Backline')}
+          {renderEnemyLane('ENEMY_BACKLINE', 'Enemy Backline', 'Ranged & Spellcasters')}
+        </div>
       </div>
     </div>
   );
