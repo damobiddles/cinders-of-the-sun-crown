@@ -16,7 +16,7 @@ export const HERO_PORTRAIT_GALLERY: HeroPortraitOption[] = [
   { id: 'warrior-4', label: 'Desert Sentinel', classHint: 'WARRIOR', src: '/assets/art/hero-warrior-4.webp' },
 
   { id: 'ranger-default', label: 'Woodland Ranger', classHint: 'RANGER', src: '/assets/art/hero-ranger.webp' },
-  { id: 'ranger-0', label: 'Patched-Hood Scavenger', classHint: 'RANGER', src: '/assets/art/hero-ranger-0.webp' },
+  { id: 'ranger-0', label: 'Patched-Hood Scavenger', classHint: 'RANGER', src: '/assets/art/hero-ranger-0.webp', clashSrc: '/assets/art/hero-ranger-0-clash.webp' },
   { id: 'ranger-1', label: 'Mist-Hood Thief', classHint: 'RANGER', src: '/assets/art/hero-ranger-1.webp' },
   { id: 'ranger-2', label: 'Twilight Scout', classHint: 'RANGER', src: '/assets/art/hero-ranger-2.webp' },
   { id: 'ranger-3', label: 'Shadow Rogue', classHint: 'RANGER', src: '/assets/art/hero-ranger-3.webp' },
@@ -103,6 +103,21 @@ export function getEnemyPortrait(
   }
   if (n.includes('gargoyle') || n.includes('golem')) {
     return '/assets/art/enemy-gargoyle.webp';
+  }
+  if (n.includes('griselda')) {
+    return '/assets/art/boss-mother-griselda.webp';
+  }
+  if (n.includes('blood-jar') || n.includes('blood jar')) {
+    return '/assets/art/enemy-blood-witch.webp';
+  }
+  if (n.includes('malkin') || n.includes('crone')) {
+    return '/assets/art/enemy-malkin-crone.webp';
+  }
+  if (n.includes('boggart')) {
+    return '/assets/art/enemy-boggart.webp';
+  }
+  if (n.includes('shear-sister') || n.includes('witch-assassin')) {
+    return '/assets/art/enemy-witch-assassin.webp';
   }
   if (n.includes('hag') || n.includes('bog lurker')) {
     return '/assets/art/enemy-swamp-hag.webp';

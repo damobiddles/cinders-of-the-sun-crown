@@ -1137,7 +1137,10 @@ describe('Four Zones & ICRPG Rules Engine', () => {
     for (const entry of BESTIARY) {
       const e = createEnemyFromBestiary(entry.id);
       assert.equal(e.bestiaryId, entry.id);
-      assert.ok(e.portraitKey && e.portraitKey.startsWith('enemy-'));
+      assert.ok(
+        e.portraitKey && (e.portraitKey.startsWith('enemy-') || e.portraitKey.startsWith('boss-')),
+        `Expected enemy- or boss- portraitKey for ${e.id}, got ${e.portraitKey}`
+      );
       assert.ok(e.maxHp > 0);
     }
 

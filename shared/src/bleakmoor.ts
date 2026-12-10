@@ -56,7 +56,7 @@ export const BLEAKMOOR_NPCS: Record<BleakmoorNpcId, BleakmoorNpcDefinition> = {
     name: 'Master Alden Grime',
     title: 'The Bleakmoor Ward-Master',
     locationName: 'Rowan-Hedge Cottage',
-    portraitKey: 'hero-cleric-2',
+    portraitKey: 'npc-alden-grime',
     accentColor: '#d4a84b',
     dialogueByStage: {
       0: 'Keep your boots inside the rowan hedge, traveller. Last midnight the thirteenth iron-bound pit in my orchard cracked right down the flagstone. Mother Griselda is loose on the fells — take salt and iron before you step east to the Cracked Witch-Pit.',
@@ -151,7 +151,7 @@ export const BLEAKMOOR_NPCS: Record<BleakmoorNpcId, BleakmoorNpcDefinition> = {
     name: 'Morwenna Blackshoe',
     title: 'Half-Witch of the Standing Stones',
     locationName: 'Malkin Standing Stones',
-    portraitKey: 'hero-ranger-1',
+    portraitKey: 'npc-morwenna',
     accentColor: '#a78bfa',
     dialogueByStage: {
       0: 'Don’t stare at my pointed shoes, southern folk. Old Grime thinks every girl born on the moor serves the dark — yet I’m the one warning you. Speak to Alden first, or let me mark the hidden witch-sites on your parchment.',
