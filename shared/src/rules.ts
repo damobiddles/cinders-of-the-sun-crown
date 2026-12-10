@@ -3,6 +3,7 @@ import type {
   AbilityKind,
   AilmentType,
   CombatEvent,
+  DeathBoon,
   DeathMoveChoice,
   EffortDie,
   Enemy,
@@ -293,7 +294,8 @@ export function getHeroStat(hero: Hero, stat: StatKey): number {
       ? (hero.darkCurse.kind === 'WEREWOLF' && stat === 'STR' ? 2 : 0) +
         (hero.darkCurse.kind === 'VAMPIRE' && stat === 'DEX' ? 2 : 0)
       : 0;
-  return hero.stats[stat] + lootBonus + curseBonus;
+  const boonBonus = (hero.boons ?? []).reduce((sum, b) => sum + (b.statBonuses?.[stat] ?? 0), 0);
+  return hero.stats[stat] + lootBonus + curseBonus + boonBonus;
 }
 
 export function getActiveZoneSynergy(hero: Hero): string | null {
@@ -316,6 +318,7 @@ export function isLastStandActive(hero: Hero, heroes: Hero[]): boolean {
 export function getEffectiveAC(hero: Hero, allHeroes?: Hero[]): number {
   const allGear = [...hero.loot, ...(hero.pathItems ?? [])];
   const lootAc = allGear.reduce((sum, item) => sum + (item.acBonus ?? 0), 0);
+  const boonAc = (hero.boons ?? []).reduce((sum, b) => sum + (b.acBonus ?? 0), 0);
   const con = getHeroStat(hero, 'CON');
   const synergyAc = hero.classId === 'WARRIOR' && hero.zone === 'DEFENSIVE' ? 1 : 0;
   const lastStandAc = allHeroes && isLastStandActive(hero, allHeroes) ? 2 : 0;
@@ -327,6 +330,7 @@ export function getEffectiveAC(hero: Hero, allHeroes?: Hero[]): number {
     con +
     hero.armorBonus +
     lootAc +
+    boonAc +
     hero.tempAcBonus +
     ZONE_META[hero.zone].acMod +
     synergyAc +
@@ -472,6 +476,7 @@ function getHeroEffortBonus(hero: Hero, kind: AbilityKind): number {
     return sum + b;
   }, 0);
   const pathMastery = (hero.pathItems?.length ?? 0) >= 6 ? 2 : 0;
+  const boonEffort = (hero.boons ?? []).reduce((sum, b) => sum + (b.effortBonus ?? 0), 0);
   const werewolfMelee =
     hero.darkCurse?.stage === 'TRANSFORMED' &&
     hero.darkCurse.kind === 'WEREWOLF' &&
@@ -486,7 +491,7 @@ function getHeroEffortBonus(hero: Hero, kind: AbilityKind): number {
       ? 1
       : 0;
   const frostPenalty = hero.ailments?.includes('FROST_CHILL') ? 1 : 0;
-  return lootSum + pathMastery + werewolfMelee + (hero.effortBonusLevel ?? 0) + rangerSynergy + clericSynergy - frostPenalty;
+  return lootSum + pathMastery + boonEffort + werewolfMelee + (hero.effortBonusLevel ?? 0) + rangerSynergy + clericSynergy - frostPenalty;
 }
 
 export function resolveHeroAbility(params: {
@@ -1145,6 +1150,128 @@ export function attemptFleeCombat(params: {
         ? `${hero.name} breaks away (${total} vs TN ${tn}) — the party flees safely!`
         : `${hero.name} tries to flee (${total} vs TN ${tn}) and is cut off!`,
     },
+  };
+}
+
+export const SUN_CROWN_BOONS: DeathBoon[] = [
+  {
+    id: 'boon_phoenix_heart',
+    name: 'Phoenix Heart',
+    description: '+2 Max HP permanently — cinder-fire refuses to die.',
+    maxHpBonus: 2,
+  },
+  {
+    id: 'boon_veil_walker',
+    name: 'Veil-Walker',
+    description: '+1 AC permanently — death’s chill turns blades aside.',
+    acBonus: 1,
+  },
+  {
+    id: 'boon_death_defier',
+    name: 'Death-Defier',
+    description: '+1 Effort permanently — strikes with borrowed destiny.',
+    effortBonus: 1,
+  },
+  {
+    id: 'boon_sun_might',
+    name: 'Sun-Touched Might',
+    description: '+1 STR & +1 CON permanently — forged in the Sun-Crown’s glare.',
+    statBonuses: { STR: 1, CON: 1 },
+  },
+  {
+    id: 'boon_star_reflex',
+    name: 'Star-Blessed Reflex',
+    description: '+1 DEX & +1 WIS permanently — guided by the pale crescent.',
+    statBonuses: { DEX: 1, WIS: 1 },
+  },
+  {
+    id: 'boon_aether_spark',
+    name: 'Aether-Born Spark',
+    description: '+1 INT permanently & +1 Hero Coin — touched by arcane fate.',
+    statBonuses: { INT: 1 },
+    heroCoinBonus: 1,
+  },
+];
+
+export interface FateDieResult {
+  roll: number;
+  outcome: 'PERMADEATH' | 'SURVIVED_HALF' | 'BOON_FULL';
+  boon?: DeathBoon | null;
+  memorial?: FallenHeroMemorial;
+  summary: string;
+}
+
+/**
+ * Dramatic d12 Fate Roll for any hero still Downed at the end of combat (or on a Party Wipe):
+ * - 1–3 (25%): Permadeath — crosses through the veil & immortalized in The Crooked Raven Memorial Hall.
+ * - 4–11 (67%): Barely Survived — wakes battered at 50% Max HP until healed.
+ * - 12 (8%): Sun-Crown Boon — surges to FULL HP and gains a permanent mythic Boon!
+ */
+export function rollFateDieForHero(
+  hero: Hero,
+  killerName: string,
+  rng: RngFn = defaultRng
+): FateDieResult {
+  const roll = rollDie(12, rng);
+
+  if (roll <= 3) {
+    hero.hp = 0;
+    hero.isDead = true;
+    hero.isUnconscious = false;
+    hero.dyingTimer = null;
+    const memorial: FallenHeroMemorial = {
+      id: uid('mem', rng),
+      heroName: hero.name,
+      classId: hero.classId,
+      level: hero.level ?? 1,
+      portraitId: hero.portraitId,
+      cause: `Fell to ${killerName} (Fate d12 = ${roll})`,
+      finalDeed: `Fought bravely against ${killerName} before crossing through the veil.`,
+      fallenAt: new Date().toISOString(),
+    };
+    return {
+      roll,
+      outcome: 'PERMADEATH',
+      memorial,
+      summary: `☠ FATE DIE = ${roll}: ${hero.name} crosses through the veil of death and is immortalized in The Crooked Raven Memorial Hall.`,
+    };
+  }
+
+  if (roll === 12) {
+    if (!hero.boons) hero.boons = [];
+    const ownedIds = new Set(hero.boons.map((b) => b.id));
+    const available = SUN_CROWN_BOONS.filter((b) => !ownedIds.has(b.id));
+    const pool = available.length > 0 ? available : SUN_CROWN_BOONS;
+    const boon = pool[Math.floor(rng() * pool.length) % pool.length];
+    hero.boons.push({ ...boon });
+    if (boon.maxHpBonus) hero.maxHp += boon.maxHpBonus;
+    if (boon.heroCoinBonus) hero.heroCoins = Math.min(3, hero.heroCoins + boon.heroCoinBonus);
+    hero.hp = hero.maxHp;
+    hero.isUnconscious = false;
+    hero.isDead = false;
+    hero.dyingTimer = null;
+    hero.bleedRounds = 0;
+    hero.poisonRounds = 0;
+    return {
+      roll,
+      outcome: 'BOON_FULL',
+      boon,
+      summary: `✦ NATURAL 12 — SUN-CROWN BOON! ${hero.name} rises at FULL HP (${hero.maxHp}/${hero.maxHp}) blessed with "${boon.name}" (${boon.description})!`,
+    };
+  }
+
+  // 4–11: Survives battered at 50% Max HP until healed
+  const halfHp = Math.max(1, Math.floor(hero.maxHp / 2));
+  hero.hp = halfHp;
+  hero.isUnconscious = false;
+  hero.isDead = false;
+  hero.dyingTimer = null;
+  hero.bleedRounds = 0;
+  hero.poisonRounds = 0;
+  return {
+    roll,
+    outcome: 'SURVIVED_HALF',
+    summary: `🛡 FATE DIE = ${roll}: ${hero.name} clings to life — wakes battered at half HP (${halfHp}/${hero.maxHp}) until healed.`,
   };
 }
 

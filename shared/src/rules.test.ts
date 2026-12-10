@@ -44,6 +44,7 @@ import {
   getHeroAllAbilities,
   getHeroStat,
   resolveDeathMove,
+  rollFateDieForHero,
   getValidEnemyTargetsForHero,
   getValidHeroTargetsForEnemy,
   grantTreasureMap,
@@ -1777,5 +1778,39 @@ describe('Four Zones & ICRPG Rules Engine', () => {
       assert.equal(blazeHero.isDead, true);
       assert.ok(blazeRes.memorial);
     }
+  });
+
+  it('supports streamlined d12 Fate Roll (1-3 Permadeath, 4-11 Half HP, 12 Full HP + Permanent Sun-Crown Boon)', () => {
+    // 1) Roll 1-3 -> Permadeath + Memorial
+    const hDead = makeWarrior();
+    hDead.hp = 0;
+    const rDead = rollFateDieForHero(hDead, 'Thunder Ogre', () => 0.1); // d12 = 2
+    assert.equal(rDead.roll, 2);
+    assert.equal(rDead.outcome, 'PERMADEATH');
+    assert.equal(hDead.isDead, true);
+    assert.ok(rDead.memorial);
+
+    // 2) Roll 4-11 -> Survives at Half HP
+    const hHalf = makeWarrior();
+    hHalf.maxHp = 16;
+    hHalf.hp = 0;
+    const rHalf = rollFateDieForHero(hHalf, 'Thunder Ogre', () => 0.5); // d12 = 7
+    assert.equal(rHalf.roll, 7);
+    assert.equal(rHalf.outcome, 'SURVIVED_HALF');
+    assert.equal(hHalf.hp, 8);
+    assert.equal(hHalf.isDead, false);
+
+    // 3) Roll 12 -> Full HP + Permanent Sun-Crown Boon!
+    const hBoon = makeWarrior();
+    hBoon.maxHp = 16;
+    hBoon.hp = 0;
+    let seq = [0.99, 0.0]; // d12 = 12, pick Boon #0 (Phoenix Heart +2 Max HP)
+    const rBoon = rollFateDieForHero(hBoon, 'Cinder Drake', () => seq.shift() ?? 0);
+    assert.equal(rBoon.roll, 12);
+    assert.equal(rBoon.outcome, 'BOON_FULL');
+    assert.equal(rBoon.boon?.name, 'Phoenix Heart');
+    assert.equal(hBoon.maxHp, 18);
+    assert.equal(hBoon.hp, 18);
+    assert.equal(hBoon.boons?.length, 1);
   });
 });

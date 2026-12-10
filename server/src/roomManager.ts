@@ -22,6 +22,7 @@ import {
   makeWildCamp,
   resolveOverlandChoice,
   resolveDeathMove,
+  rollFateDieForHero,
   revealAroundHex,
   rollExplodingRarity,
   rollUnownedPathItem,
@@ -890,13 +891,26 @@ export class RoomManager {
 
         if (bMsgs.length > 0) room.overland.overlandLog.push(...bMsgs);
         const heroSummaries = this.grantVictoryRewards(room, xpGain, goldGain);
+        const downedOnOverlandWin = room.heroes.filter((h) => h.hp <= 0 || h.isUnconscious);
         for (const h of room.heroes) {
-          if (h.isDead) continue;
-          h.hp = Math.min(h.maxHp, Math.max(2, h.hp + 2));
+          if (h.isDead || h.hp <= 0 || h.isUnconscious) continue;
+          h.hp = Math.min(h.maxHp, h.hp + 2);
           h.dyingTimer = null;
-          h.isUnconscious = false;
         }
-        room.heroes = room.heroes.filter((h) => !h.isDead);
+        if (downedOnOverlandWin.length > 0) {
+          room.pendingFateRolls = {
+            context: 'VICTORY',
+            killerName: room.room.name || 'Wilderness Ambush',
+            entries: downedOnOverlandWin.map((h) => ({
+              heroId: h.id,
+              heroName: h.name,
+              classId: h.classId,
+              level: h.level ?? 1,
+              portraitId: h.portraitId,
+              isAiCompanion: h.isAiCompanion,
+            })),
+          };
+        }
         room.lastVictorySummary = {
           id: uid('vic'),
           encounterTitle: room.room.name || 'Wilderness Ambush',
@@ -1030,13 +1044,26 @@ export class RoomManager {
         };
 
         room.phase = 'LOOT_DRAFT';
+        const downedOnDungeonWin = room.heroes.filter((h) => h.hp <= 0 || h.isUnconscious);
         for (const h of room.heroes) {
-          if (h.isDead) continue;
-          h.hp = Math.min(h.maxHp, Math.max(3, h.hp + 3));
+          if (h.isDead || h.hp <= 0 || h.isUnconscious) continue;
+          h.hp = Math.min(h.maxHp, h.hp + 3);
           h.dyingTimer = null;
-          h.isUnconscious = false;
         }
-        room.heroes = room.heroes.filter((h) => !h.isDead);
+        if (downedOnDungeonWin.length > 0) {
+          room.pendingFateRolls = {
+            context: 'VICTORY',
+            killerName: room.room.name || 'Dungeon Encounter',
+            entries: downedOnDungeonWin.map((h) => ({
+              heroId: h.id,
+              heroName: h.name,
+              classId: h.classId,
+              level: h.level ?? 1,
+              portraitId: h.portraitId,
+              isAiCompanion: h.isAiCompanion,
+            })),
+          };
+        }
         const choicesByHeroId: Record<string, LootCard[]> = {};
         const pickedByHeroId: Record<string, string | null> = {};
         for (const h of room.heroes) {
@@ -1083,13 +1110,28 @@ export class RoomManager {
     if (allHeroesLost) {
       room.phase = 'DEFEAT';
       room.awaitingClashAck = false;
+      const fallen = room.heroes.filter((h) => !h.isDead);
+      if (fallen.length > 0) {
+        room.pendingFateRolls = {
+          context: 'DEFEAT',
+          killerName: room.enemies.find((e) => e.hp > 0)?.name ?? room.room.name ?? 'the Dark',
+          entries: fallen.map((h) => ({
+            heroId: h.id,
+            heroName: h.name,
+            classId: h.classId,
+            level: h.level ?? 1,
+            portraitId: h.portraitId,
+            isAiCompanion: h.isAiCompanion,
+          })),
+        };
+      }
       appendLog(room, {
         id: uid('evt'),
         timestamp: Date.now(),
         round: room.room.round,
         actorName: 'AI Game Master',
         actorSide: 'GM',
-        summary: 'DEFEAT! The party has fallen in the dark. Regroup at Alderhold to continue your chronicle.',
+        summary: 'DEFEAT! The party has fallen — every downed hero must toss the d12 Fate Die!',
       });
       saveCampaignToDisk(room);
       return true;
@@ -1101,27 +1143,120 @@ export class RoomManager {
     if (room.phase !== 'COMBAT') return;
     for (const h of room.heroes) {
       if (h.hp > 0 || h.isUnconscious || h.isDead) continue;
-      if (h.isAiCompanion) {
-        const res = resolveDeathMove({
-          hero: h,
-          choice: 'AVOID_DEATH',
-          killerName,
-          heroes: room.heroes,
-          enemies: room.enemies,
-          round: room.room.round,
-        });
-        if (res.ok) {
-          if (res.roomTargetDelta) room.room.targetNumber += res.roomTargetDelta;
-          appendLog(room, res.event);
-        }
-      } else if (!room.pendingDeathMove) {
-        room.pendingDeathMove = {
-          heroId: h.id,
-          heroName: h.name,
-          killerName,
-        };
+      h.hp = 0;
+      h.isUnconscious = true;
+      h.dyingTimer = null;
+      h.bleedRounds = 0;
+      h.poisonRounds = 0;
+      appendLog(room, {
+        id: uid('evt'),
+        timestamp: Date.now(),
+        round: room.room.round,
+        actorId: h.id,
+        actorName: h.name,
+        actorSide: 'HERO',
+        vfxKind: 'DYING',
+        summary: `💀 ${h.name} is DOWNED by ${killerName}! Heal them before combat ends or they must toss the d12 Fate Die!`,
+      });
+    }
+  }
+
+  rollHeroFate(
+    roomCode: string,
+    playerId: string,
+    heroId: string
+  ):
+    | { ok: true; room: GameRoomState; roll: number; outcome: 'PERMADEATH' | 'SURVIVED_HALF' | 'BOON_FULL' }
+    | { ok: false; reason: string } {
+    const room = this.getRoom(roomCode);
+    if (!room || !room.pendingFateRolls) {
+      return { ok: false, reason: 'No pending Fate Rolls.' };
+    }
+    const entry = room.pendingFateRolls.entries.find((e) => e.heroId === heroId);
+    if (!entry) return { ok: false, reason: 'Hero not in Fate Roll list.' };
+    if (entry.roll !== undefined) return { ok: false, reason: `${entry.heroName} already rolled.` };
+    const hero = room.heroes.find((h) => h.id === heroId);
+    if (!hero) return { ok: false, reason: 'Hero not found.' };
+    if (!this.canControlHero(room, playerId, hero.id) && !this.isPartyLeader(room, playerId)) {
+      return { ok: false, reason: `Waiting for ${hero.name}'s player or Party Leader to roll.` };
+    }
+
+    const res = rollFateDieForHero(hero, room.pendingFateRolls.killerName);
+    entry.roll = res.roll;
+    entry.outcome = res.outcome;
+    entry.boon = res.boon ?? null;
+    entry.summary = res.summary;
+
+    if (res.memorial) {
+      if (!room.memorialHall) room.memorialHall = [];
+      room.memorialHall.unshift(res.memorial);
+      const survivors = room.heroes.filter((h) => h.id !== hero.id && !h.isDead);
+      if (survivors.length > 0 && (hero.gold ?? 0) > 0) {
+        survivors[0].gold = (survivors[0].gold ?? 0) + (hero.gold ?? 0);
+        hero.gold = 0;
+        room.partyGold = syncPartyGoldTotal(room.heroes);
       }
     }
+
+    appendLog(room, {
+      id: uid('evt'),
+      timestamp: Date.now(),
+      round: room.room.round,
+      actorId: hero.id,
+      actorName: hero.name,
+      actorSide: 'HERO',
+      vfxKind: res.outcome === 'PERMADEATH' ? 'DYING' : 'RECOVERY',
+      summary: res.summary,
+      d20Roll: res.roll,
+    });
+    saveCampaignToDisk(room);
+    return { ok: true, room, roll: res.roll, outcome: res.outcome };
+  }
+
+  finishFateRolls(
+    roomCode: string,
+    playerId: string
+  ): { ok: true; room: GameRoomState } | { ok: false; reason: string } {
+    const room = this.getRoom(roomCode);
+    if (!room || !room.pendingFateRolls) {
+      return { ok: false, reason: 'No pending Fate Rolls.' };
+    }
+    if (!room.players.some((p) => p.playerId === playerId)) {
+      return { ok: false, reason: 'Player not in room.' };
+    }
+    const allRolled = room.pendingFateRolls.entries.every((e) => e.roll !== undefined);
+    if (!allRolled) {
+      return { ok: false, reason: 'Every fallen hero must toss the d12 Fate Die first.' };
+    }
+
+    const context = room.pendingFateRolls.context;
+    room.pendingFateRolls = null;
+    room.heroes = room.heroes.filter((h) => !h.isDead);
+
+    if (context === 'DEFEAT') {
+      return this.recoverFromDefeat(roomCode, playerId);
+    }
+
+    // Victory context: if somehow all heroes permadied, recruit an Alderhold heir
+    if (room.heroes.length === 0) {
+      const hostPlayer = room.players.find((p) => p.isHost) ?? room.players[0];
+      room.heroes.push(
+        createHeroFromDraft(
+          {
+            name: `${hostPlayer?.name ?? 'Alderhold'}'s Heir`,
+            classId: 'WARRIOR',
+            portraitId: 'warrior-1',
+            bonusStat1: 'STR',
+            bonusStat2: 'CON',
+            startingLootId: 'bulwark_buckler',
+            isAiCompanion: false,
+          },
+          hostPlayer?.playerId ?? null
+        )
+      );
+    }
+    saveCampaignToDisk(room);
+    return { ok: true, room };
   }
 
   resolveHeroDeathMove(
@@ -1217,7 +1352,7 @@ export class RoomManager {
       h.bleedRounds = 0;
       h.poisonRounds = 0;
       h.webbedRounds = 0;
-      h.hp = Math.max(Math.ceil(h.maxHp * 0.5), 4);
+      h.hp = Math.min(h.maxHp, Math.max(h.hp, Math.ceil(h.maxHp * 0.5), 4));
       const toll = Math.floor((h.gold ?? 0) * 0.25);
       h.gold = Math.max(0, (h.gold ?? 0) - toll);
       totalToll += toll;

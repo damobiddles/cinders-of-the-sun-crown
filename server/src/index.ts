@@ -296,6 +296,32 @@ io.on('connection', (socket) => {
     }
   );
 
+  socket.on(
+    'combat:rollFate',
+    (
+      payload: { heroId: string },
+      cb?: (r: { ok: boolean; roll?: number; outcome?: string; error?: string }) => void
+    ) => {
+      if (!boundRoom || !boundPlayerId) {
+        return cb?.({ ok: false, error: 'Reconnecting to server — please click again in a moment.' });
+      }
+      const res = rooms.rollHeroFate(boundRoom, boundPlayerId, payload.heroId);
+      if (!res.ok) return cb?.({ ok: false, error: res.reason });
+      cb?.({ ok: true, roll: res.roll, outcome: res.outcome });
+      broadcastAndScheduleAi(res.room.roomCode);
+    }
+  );
+
+  socket.on('combat:finishFateRolls', (cb?: (r: { ok: boolean; error?: string }) => void) => {
+    if (!boundRoom || !boundPlayerId) {
+      return cb?.({ ok: false, error: 'Reconnecting to server — please click again in a moment.' });
+    }
+    const res = rooms.finishFateRolls(boundRoom, boundPlayerId);
+    if (!res.ok) return cb?.({ ok: false, error: res.reason });
+    cb?.({ ok: true });
+    broadcastAndScheduleAi(res.room.roomCode);
+  });
+
   socket.on('combat:recoverFromDefeat', (cb?: (r: { ok: boolean; error?: string }) => void) => {
     if (!boundRoom || !boundPlayerId) {
       return cb?.({ ok: false, error: 'Reconnecting to server — please click again in a moment.' });

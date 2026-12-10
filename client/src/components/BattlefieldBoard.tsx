@@ -171,9 +171,9 @@ export const BattlefieldBoard: React.FC<Props> = React.memo(({
             {h.isDead
               ? 'FALLEN'
               : h.isUnconscious
-                ? 'UNCONSCIOUS'
+                ? 'DOWNED (Heal!)'
                 : h.hp <= 0
-                  ? 'AT DEATH’S DOOR'
+                  ? 'DOWNED (Heal!)'
                   : `${h.hp}/${h.maxHp}`}
           </span>
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>

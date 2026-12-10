@@ -392,6 +392,41 @@ export const CharacterSheetModal: React.FC<Props> = ({
           </div>
         )}
 
+        {/* Permanent Sun-Crown Boons (from rolling a Natural 12 on the d12 Fate Die) */}
+        {hero.boons && hero.boons.length > 0 && (
+          <div
+            style={{
+              marginBottom: 14,
+              padding: '10px 12px',
+              borderRadius: 10,
+              background: 'rgba(120, 82, 16, 0.28)',
+              border: '1px solid rgba(250, 204, 21, 0.5)',
+            }}
+          >
+            <div style={{ fontSize: '0.8rem', fontWeight: 700, color: '#fef08a', marginBottom: 6 }}>
+              ✦ Sun-Crown Boons ({hero.boons.length})
+            </div>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+              {hero.boons.map((boon, idx) => (
+                <span
+                  key={`${boon.id}_${idx}`}
+                  className="badge"
+                  title={boon.description}
+                  style={{
+                    background: 'rgba(250, 204, 21, 0.16)',
+                    border: '1px solid rgba(250, 204, 21, 0.55)',
+                    color: '#fef08a',
+                    fontSize: '0.72rem',
+                    padding: '2px 8px',
+                  }}
+                >
+                  ✦ {boon.name}
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
+
         {/* Gothic Battle Scars (from Avoid Death) */}
         {hero.scars && hero.scars.length > 0 && (
           <div

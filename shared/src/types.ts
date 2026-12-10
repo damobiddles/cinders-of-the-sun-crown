@@ -196,6 +196,8 @@ export interface Hero {
   isDead?: boolean;
   /** Named Gothic Battle Scars gained from Avoid Death (each Scar reduces Max HP by 1, floor 4) */
   scars?: string[];
+  /** Permanent Sun-Crown Boons earned by rolling a Natural 12 on the d12 Fate Die */
+  boons?: DeathBoon[];
   moveRemaining: number;
   actionRemaining: number;
   abilities: Ability[];
@@ -663,6 +665,36 @@ export interface ChatMessage {
   timestamp: number;
 }
 
+export interface DeathBoon {
+  id: string;
+  name: string;
+  description: string;
+  maxHpBonus?: number;
+  acBonus?: number;
+  effortBonus?: number;
+  statBonuses?: Partial<Record<StatKey, number>>;
+  heroCoinBonus?: number;
+}
+
+export interface FateRollEntry {
+  heroId: string;
+  heroName: string;
+  classId: HeroClassId;
+  level: number;
+  portraitId?: string;
+  isAiCompanion: boolean;
+  roll?: number;
+  outcome?: 'PERMADEATH' | 'SURVIVED_HALF' | 'BOON_FULL';
+  boon?: DeathBoon | null;
+  summary?: string;
+}
+
+export interface PendingFateRolls {
+  context: 'VICTORY' | 'DEFEAT';
+  killerName: string;
+  entries: FateRollEntry[];
+}
+
 export type DeathMoveChoice = 'BLAZE_OF_GLORY' | 'AVOID_DEATH' | 'RISK_IT_ALL';
 
 export interface PendingDeathMove {
@@ -703,6 +735,7 @@ export interface GameRoomState {
   activeTurnIndex: number;
   awaitingClashAck?: boolean;
   pendingDeathMove?: PendingDeathMove | null;
+  pendingFateRolls?: PendingFateRolls | null;
   memorialHall?: FallenHeroMemorial[];
   activeVote?: PartyVoteState | null;
   pendingTrade?: PendingTradeState | null;

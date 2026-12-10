@@ -78,6 +78,9 @@ const BugReportModal = lazy(() =>
 const DeathMoveModal = lazy(() =>
   import('./components/DeathMoveModal.tsx').then((m) => ({ default: m.DeathMoveModal }))
 );
+const FateRollModal = lazy(() =>
+  import('./components/FateRollModal.tsx').then((m) => ({ default: m.FateRollModal }))
+);
 import {
   OutcomeSplashOverlay,
   type OutcomeSplashData,
@@ -1101,6 +1104,39 @@ export default function App() {
           <CombatVictoryModal
             summary={pendingVictory}
             onContinue={() => setPendingVictory(null)}
+          />
+        </Suspense>
+      )}
+      {duelQueue.length === 0 && !pendingVictory && room.pendingFateRolls && (
+        <Suspense fallback={null}>
+          <FateRollModal
+            pending={room.pendingFateRolls}
+            heroes={room.heroes}
+            playerId={playerId}
+            isLeader={isLeader || isHost}
+            onRollFate={(heroId, onResult) =>
+              getSocket().emit(
+                'combat:rollFate',
+                { heroId },
+                (r: {
+                  ok: boolean;
+                  roll?: number;
+                  outcome?: 'PERMADEATH' | 'SURVIVED_HALF' | 'BOON_FULL';
+                  error?: string;
+                }) => {
+                  if (r?.ok && r.roll !== undefined && r.outcome) {
+                    onResult(r.roll, r.outcome);
+                  } else {
+                    showError(r?.error);
+                  }
+                }
+              )
+            }
+            onFinish={() =>
+              getSocket().emit('combat:finishFateRolls', (r: { ok: boolean; error?: string }) =>
+                showError(r?.error)
+              )
+            }
           />
         </Suspense>
       )}

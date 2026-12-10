@@ -860,3 +860,77 @@ select:focus-visible {
     transform: rotate(360deg);
   }
 }
+
+/* Dramatic d12 Fate Roll Orb & Pulse */
+.fate-d12-orb {
+  width: 118px;
+  height: 118px;
+  border-radius: 26px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  background: radial-gradient(circle at 32% 28%, rgba(82, 57, 126, 0.95), rgba(16, 14, 28, 0.98));
+  border: 2.5px solid rgba(196, 181, 253, 0.7);
+  color: #f5f3ff;
+  box-shadow: 0 0 32px rgba(139, 92, 246, 0.4), inset 0 0 18px rgba(255, 255, 255, 0.12);
+  transition: transform 0.25s ease, border-color 0.4s ease, box-shadow 0.4s ease;
+}
+
+.fate-d12-orb.spinning {
+  animation: fate-die-wobble 0.22s ease-in-out infinite alternate;
+  border-color: #f87171;
+  box-shadow: 0 0 42px rgba(239, 68, 68, 0.55), inset 0 0 22px rgba(250, 204, 21, 0.2);
+}
+
+.fate-d12-orb.tone-death {
+  background: radial-gradient(circle at 35% 30%, rgba(127, 29, 29, 0.96), rgba(20, 6, 10, 0.99));
+  border-color: #ef4444;
+  color: #fecaca;
+  box-shadow: 0 0 45px rgba(239, 68, 68, 0.65);
+}
+
+.fate-d12-orb.tone-survive {
+  background: radial-gradient(circle at 35% 30%, rgba(146, 64, 14, 0.95), rgba(24, 16, 10, 0.98));
+  border-color: #fbbf24;
+  color: #fef3c7;
+  box-shadow: 0 0 36px rgba(251, 191, 36, 0.45);
+}
+
+.fate-d12-orb.tone-boon {
+  background: radial-gradient(circle at 35% 30%, rgba(202, 138, 4, 0.98), rgba(45, 26, 6, 0.98));
+  border-color: #fef08a;
+  color: #fffbeb;
+  box-shadow: 0 0 58px rgba(250, 204, 21, 0.8);
+  transform: scale(1.08);
+}
+
+.fate-portrait-pulse {
+  animation: fate-heartbeat-scale 0.65s ease-in-out infinite;
+}
+
+@keyframes fate-die-wobble {
+  0% {
+    transform: rotate(-7deg) scale(1.03);
+  }
+  100% {
+    transform: rotate(7deg) scale(0.97);
+  }
+}
+
+@keyframes fate-heartbeat-scale {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  25% {
+    transform: scale(1.04);
+  }
+  50% {
+    transform: scale(0.99);
+  }
+  75% {
+    transform: scale(1.03);
+  }
+}
