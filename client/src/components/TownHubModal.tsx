@@ -28,6 +28,7 @@ interface Props {
   settlement: SettlementNode | null;
   inCrookedRaven?: boolean;
   heroes: Hero[];
+  defaultHeroId?: string;
   partyGold: number;
   quests: GhostQuestState[];
   bounties: BountyState[];
@@ -52,6 +53,7 @@ export const TownHubModal: React.FC<Props> = ({
   settlement,
   inCrookedRaven = false,
   heroes,
+  defaultHeroId,
   partyGold,
   quests,
   bounties,
@@ -68,7 +70,7 @@ export const TownHubModal: React.FC<Props> = ({
   const [tab, setTab] = useState<TownTab>('PUB');
   const totalAilments = heroes.reduce((sum, h) => sum + (h.ailments?.length ?? 0), 0);
   const isHub = Boolean(settlement?.isHub);
-  const [selectedHeroId, setSelectedHeroId] = useState<string>(heroes[0]?.id ?? '');
+  const [selectedHeroId, setSelectedHeroId] = useState<string>(defaultHeroId || (heroes[0]?.id ?? ''));
   const [activeGhostId, setActiveGhostId] = useState<string>(BLUE_FEATHER_GHOSTS[0].id);
   const [ghostQuote, setGhostQuote] = useState<string>(BLUE_FEATHER_GHOSTS[0].quotes[0]);
 

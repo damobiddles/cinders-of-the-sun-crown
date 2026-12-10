@@ -1009,6 +1009,7 @@ export default function App() {
           <OverlandEventModal
             event={room.overland.pendingEvent}
             heroes={room.heroes}
+            defaultHeroId={room.heroes.find((h) => h.ownerPlayerId === playerId)?.id ?? room.heroes[0]?.id}
             partyGold={room.partyGold ?? 0}
             players={room.players}
             activeVote={room.activeVote}
@@ -1027,11 +1028,24 @@ export default function App() {
                 (r: { ok: boolean; error?: string }) => showError(r?.error)
               )
             }
-            onBuyOffer={(offerId, heroId) =>
+            onBuyOffer={(offerId, heroId, onSuccess) =>
               getSocket().emit(
                 'overland:buyMerchantItem',
                 { offerId, heroId },
-                (r: { ok: boolean; error?: string }) => showError(r?.error)
+                (r: { ok: boolean; error?: string }) => {
+                  if (r?.ok) {
+                    const offer = room.overland?.pendingEvent?.merchantOffers?.find(
+                      (o) => o.id === offerId
+                    );
+                    if (offer?.kind === 'POTION') {
+                      soundEngine.playPotion();
+                    } else {
+                      soundEngine.playEquip();
+                    }
+                    onSuccess?.();
+                  }
+                  showError(r?.error);
+                }
               )
             }
             onDismiss={() =>
@@ -1617,6 +1631,7 @@ export default function App() {
             }
             inCrookedRaven={room.overland.inCrookedRaven}
             heroes={room.heroes}
+            defaultHeroId={room.heroes.find((h) => h.ownerPlayerId === playerId)?.id ?? room.heroes[0]?.id}
             partyGold={room.partyGold ?? 0}
             quests={room.overland.quests ?? []}
             bounties={room.overland.bounties ?? []}

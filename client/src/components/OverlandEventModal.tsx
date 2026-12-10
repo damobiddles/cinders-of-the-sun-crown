@@ -5,19 +5,21 @@ import { ArrowRight, BookOpen, Coins, Compass, Crown, Dices, Moon, Sparkles, Sto
 interface Props {
   event: OverlandEventState;
   heroes: Hero[];
+  defaultHeroId?: string;
   partyGold: number;
   players?: PlayerSession[];
   activeVote?: PartyVoteState | null;
   isLeader?: boolean;
   onChoose: (choiceId: string) => void;
   onLeaderForceVote?: (optionId: string) => void;
-  onBuyOffer: (offerId: string, heroId: string) => void;
+  onBuyOffer: (offerId: string, heroId: string, onSuccess?: () => void) => void;
   onDismiss: () => void;
 }
 
 export const OverlandEventModal: React.FC<Props> = ({
   event,
   heroes,
+  defaultHeroId,
   partyGold,
   players = [],
   activeVote,
@@ -27,7 +29,7 @@ export const OverlandEventModal: React.FC<Props> = ({
   onBuyOffer,
   onDismiss,
 }) => {
-  const [selectedHeroId, setSelectedHeroId] = useState<string>(heroes[0]?.id ?? '');
+  const [selectedHeroId, setSelectedHeroId] = useState<string>(defaultHeroId || (heroes[0]?.id ?? ''));
   const [purchaseNotice, setPurchaseNotice] = useState<string | null>(null);
   const selectedHero = heroes.find((h) => h.id === selectedHeroId) ?? heroes[0];
 
@@ -407,14 +409,13 @@ export const OverlandEventModal: React.FC<Props> = ({
                     style={{ whiteSpace: 'nowrap' }}
                     onClick={() => {
                       if (!selectedHero) return;
-                      onBuyOffer(offer.id, selectedHero.id);
                       const note =
                         offer.kind === 'POTION'
-                          ? `✓ ${selectedHero.name} stowed ${offer.name} in their Backpack — drink in combat (Free Action) or anytime!`
+                          ? `✓ ${selectedHero.name} stowed ${offer.name} in their Potions & Tonics pouch (${Math.min(5, (selectedHero.potions?.length ?? 0) + 1)}/5) — open ${selectedHero.name}'s Gear & Trade sheet or drink in combat!`
                           : offer.kind === 'TREASURE_MAP'
                             ? `✓ ${selectedHero.name} bought ${offer.name} — look for the glowing ✕ on your Overland Map!`
                             : `✓ ${selectedHero.name} bought ${offer.name} — auto-equipped if a slot was open, otherwise placed in ${selectedHero.name}'s Backpack (check Gear & Trade)!`;
-                      setPurchaseNotice(note);
+                      onBuyOffer(offer.id, selectedHero.id, () => setPurchaseNotice(note));
                     }}
                   >
                     {offer.sold ? 'Sold ✓' : `Buy (${offer.cost}g)`}
