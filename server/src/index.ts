@@ -54,7 +54,7 @@ function broadcastAndScheduleAi(roomCode: string): void {
   io.to(room.roomCode).emit('room:state', publicRoom(room, true));
 
   if (room.phase !== 'COMBAT') return;
-  if (room.awaitingClashAck) return;
+  if (room.awaitingClashAck || room.pendingDeathMove) return;
   const actor = room.turnOrder[room.activeTurnIndex];
   if (!actor) return;
 
@@ -271,6 +271,38 @@ io.on('connection', (socket) => {
     cb?.({ ok: true });
     // Fast-path ack so all co-op screens dismiss the clash overlay simultaneously
     io.to(res.room.roomCode).emit('room:clashAck', { awaitingClashAck: false });
+    broadcastAndScheduleAi(res.room.roomCode);
+  });
+
+  socket.on(
+    'combat:deathMove',
+    (
+      payload: { choice: 'BLAZE_OF_GLORY' | 'AVOID_DEATH' | 'RISK_IT_ALL'; abilityId?: string; targetId?: string },
+      cb?: (r: { ok: boolean; outcome?: string; error?: string }) => void
+    ) => {
+      if (!boundRoom || !boundPlayerId) {
+        return cb?.({ ok: false, error: 'Reconnecting to server — please click again in a moment.' });
+      }
+      const res = rooms.resolveHeroDeathMove(
+        boundRoom,
+        boundPlayerId,
+        payload.choice,
+        payload.abilityId,
+        payload.targetId
+      );
+      if (!res.ok) return cb?.({ ok: false, error: res.reason });
+      cb?.({ ok: true, outcome: res.outcome });
+      broadcastAndScheduleAi(res.room.roomCode);
+    }
+  );
+
+  socket.on('combat:recoverFromDefeat', (cb?: (r: { ok: boolean; error?: string }) => void) => {
+    if (!boundRoom || !boundPlayerId) {
+      return cb?.({ ok: false, error: 'Reconnecting to server — please click again in a moment.' });
+    }
+    const res = rooms.recoverFromDefeat(boundRoom, boundPlayerId);
+    if (!res.ok) return cb?.({ ok: false, error: res.reason });
+    cb?.({ ok: true });
     broadcastAndScheduleAi(res.room.roomCode);
   });
 

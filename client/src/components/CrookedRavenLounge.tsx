@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   BLUE_FEATHER_GHOSTS,
+  type FallenHeroMemorial,
   type GhostQuestState,
   type Hero,
 } from '@four-zones/shared';
@@ -8,6 +9,7 @@ import {
   Beer,
   Dices,
   DoorOpen,
+  Flame,
   MessageCircle,
   MessageCircleOff,
   Music,
@@ -16,12 +18,14 @@ import {
   Volume2,
   X,
 } from 'lucide-react';
+import { getHeroPortrait } from '../assets/artMap.ts';
 import { soundEngine } from '../audio/soundEngine.ts';
 
 interface Props {
   heroes: Hero[];
   partyGold: number;
   quests: GhostQuestState[];
+  memorialHall?: FallenHeroMemorial[];
   recentLog: string[];
   onPlayGhostDice: (ghostId: string, heroId: string, wager: number) => void;
   onAcceptQuest: (questId: string) => void;
@@ -55,6 +59,7 @@ export const CrookedRavenLounge: React.FC<Props> = ({
   heroes,
   partyGold,
   quests,
+  memorialHall = [],
   recentLog,
   onPlayGhostDice,
   onAcceptQuest,
@@ -63,7 +68,8 @@ export const CrookedRavenLounge: React.FC<Props> = ({
   onLeave,
 }) => {
   const [bgSrc, setBgSrc] = useState('/assets/art/crooked-raven-interior.webp');
-  const [drawer, setDrawer] = useState<'NONE' | 'DICE' | 'QUESTS'>('NONE');
+  const [drawer, setDrawer] = useState<'NONE' | 'DICE' | 'QUESTS' | 'MEMORIAL'>('NONE');
+  const [toastNote, setToastNote] = useState<string | null>(null);
   const [selectedHeroId, setSelectedHeroId] = useState<string>(heroes[0]?.id ?? '');
   const [selectedGhostId, setSelectedGhostId] = useState<string>(BLUE_FEATHER_GHOSTS[0]?.id ?? 'liblo');
   const [wager, setWager] = useState<number>(10);
@@ -500,6 +506,86 @@ export const CrookedRavenLounge: React.FC<Props> = ({
         </div>
       )}
 
+      {drawer === 'MEMORIAL' && (
+        <div
+          style={{
+            position: 'absolute',
+            right: 20,
+            bottom: 84,
+            zIndex: 6,
+            width: 'min(420px, calc(100vw - 40px))',
+            maxHeight: '62vh',
+            overflowY: 'auto',
+            padding: 16,
+            borderRadius: 14,
+            background: 'rgba(12, 14, 24, 0.92)',
+            border: '1px solid rgba(250, 204, 21, 0.35)',
+            backdropFilter: 'blur(12px)',
+            boxShadow: '0 18px 44px rgba(0, 0, 0, 0.78)',
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+            <strong className="font-display" style={{ color: '#fef08a', fontSize: '1rem', display: 'flex', alignItems: 'center', gap: 6 }}>
+              <Flame size={16} /> Memorial Hall of the Fallen
+            </strong>
+            <button type="button" className="btn" style={{ padding: '4px 8px', minHeight: 28 }} onClick={() => setDrawer('NONE')}>
+              <X size={14} />
+            </button>
+          </div>
+          {toastNote && (
+            <div style={{ marginBottom: 10, padding: '6px 10px', borderRadius: 8, background: 'rgba(250, 204, 21, 0.14)', color: '#fef08a', fontSize: '0.78rem' }}>
+              🍺 {toastNote}
+            </div>
+          )}
+          {memorialHall.length === 0 ? (
+            <p style={{ margin: 0, fontSize: '0.82rem', color: '#cbd5e1', lineHeight: 1.5 }}>
+              The hearth-wall is quiet for now. Any companion who crosses through the veil of death in a Blaze of Glory or Risk It All will have their name and final deed carved here forever.
+            </p>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              {memorialHall.map((m) => (
+                <div
+                  key={m.id}
+                  style={{
+                    padding: 10,
+                    borderRadius: 10,
+                    background: 'rgba(20, 24, 38, 0.86)',
+                    border: '1px solid rgba(196, 181, 253, 0.28)',
+                    display: 'flex',
+                    gap: 10,
+                    alignItems: 'flex-start',
+                  }}
+                >
+                  <img
+                    src={getHeroPortrait(m.classId, m.portraitId)}
+                    alt={m.heroName}
+                    style={{ width: 46, height: 46, borderRadius: 8, objectFit: 'cover', filter: 'grayscale(55%)', border: '1px solid rgba(250, 204, 21, 0.4)' }}
+                  />
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontWeight: 700, color: '#fef08a', fontSize: '0.88rem' }}>
+                      {m.heroName} <span style={{ color: '#cbd5e1', fontWeight: 500, fontSize: '0.74rem' }}>• Lv{m.level} {m.classId}</span>
+                    </div>
+                    <div style={{ fontSize: '0.76rem', color: '#e2e8f0', marginTop: 2 }}>{m.finalDeed}</div>
+                    <div style={{ fontSize: '0.7rem', color: '#94a3b8', marginTop: 2 }}>{m.cause}</div>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn"
+                    style={{ padding: '4px 8px', fontSize: '0.7rem', minHeight: 28, whiteSpace: 'nowrap' }}
+                    onClick={() => {
+                      soundEngine.playChoir();
+                      setToastNote(`The tavern raises a glass to ${m.heroName}. May their cinder never fade.`);
+                    }}
+                  >
+                    🍺 Toast
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Sleek Translucent Bottom Sanctuary Dock */}
       <div
         style={{
@@ -536,6 +622,15 @@ export const CrookedRavenLounge: React.FC<Props> = ({
           onClick={() => setDrawer((d) => (d === 'QUESTS' ? 'NONE' : 'QUESTS'))}
         >
           <ScrollText size={15} /> Quests ({readyOrActiveQuests.length})
+        </button>
+
+        <button
+          type="button"
+          className={`btn ${drawer === 'MEMORIAL' ? 'btn-gold' : ''}`}
+          onClick={() => setDrawer((d) => (d === 'MEMORIAL' ? 'NONE' : 'MEMORIAL'))}
+          title="Fallen heroes immortalized in The Crooked Raven Memorial Hall"
+        >
+          <Flame size={15} /> Memorial ({memorialHall.length})
         </button>
 
         <button

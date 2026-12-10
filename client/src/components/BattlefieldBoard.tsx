@@ -168,7 +168,13 @@ export const BattlefieldBoard: React.FC<Props> = React.memo(({
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 6px', fontSize: 'var(--text-sm)', marginBottom: 4 }}>
           <span style={{ display: 'flex', alignItems: 'center', gap: 4, color: h.hp <= 0 ? '#f87171' : '#86efac', fontWeight: 700 }}>
             {h.hp <= 0 ? <Skull size={13} /> : <Heart size={13} />}
-            {h.hp <= 0 ? `DYING (${h.dyingTimer ?? 0}t)` : `${h.hp}/${h.maxHp}`}
+            {h.isDead
+              ? 'FALLEN'
+              : h.isUnconscious
+                ? 'UNCONSCIOUS'
+                : h.hp <= 0
+                  ? 'AT DEATH’S DOOR'
+                  : `${h.hp}/${h.maxHp}`}
           </span>
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
             <span

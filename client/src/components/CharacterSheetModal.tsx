@@ -392,6 +392,40 @@ export const CharacterSheetModal: React.FC<Props> = ({
           </div>
         )}
 
+        {/* Gothic Battle Scars (from Avoid Death) */}
+        {hero.scars && hero.scars.length > 0 && (
+          <div
+            style={{
+              marginBottom: 14,
+              padding: '10px 12px',
+              borderRadius: 10,
+              background: 'rgba(69, 10, 10, 0.35)',
+              border: '1px solid rgba(248, 113, 113, 0.4)',
+            }}
+          >
+            <div style={{ fontSize: '0.8rem', fontWeight: 700, color: '#fca5a5', marginBottom: 6 }}>
+              Battle Scars ({hero.scars.length}) • -{hero.scars.length} Max HP
+            </div>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+              {hero.scars.map((scar, idx) => (
+                <span
+                  key={`${scar}_${idx}`}
+                  className="badge"
+                  style={{
+                    background: 'rgba(127, 29, 29, 0.45)',
+                    border: '1px solid rgba(248, 113, 113, 0.45)',
+                    color: '#fecaca',
+                    fontSize: '0.7rem',
+                    padding: '2px 8px',
+                  }}
+                >
+                  ✦ {scar}
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
+
         {/* Backpack Potions & Tonics (Drink Anytime or Free Action in Combat) */}
         <div
           style={{

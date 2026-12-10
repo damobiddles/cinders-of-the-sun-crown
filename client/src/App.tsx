@@ -75,6 +75,9 @@ const CombatVictoryModal = lazy(() =>
 const BugReportModal = lazy(() =>
   import('./components/BugReportModal.tsx').then((m) => ({ default: m.BugReportModal }))
 );
+const DeathMoveModal = lazy(() =>
+  import('./components/DeathMoveModal.tsx').then((m) => ({ default: m.DeathMoveModal }))
+);
 import {
   OutcomeSplashOverlay,
   type OutcomeSplashData,
@@ -1101,6 +1104,35 @@ export default function App() {
           />
         </Suspense>
       )}
+      {duelQueue.length === 0 && !pendingVictory && room.pendingDeathMove && (() => {
+        const fallenHero = room.heroes.find((h) => h.id === room.pendingDeathMove!.heroId);
+        if (!fallenHero) return null;
+        const canChooseDeath =
+          (fallenHero.ownerPlayerId === playerId && !fallenHero.isAiCompanion) || isLeader || isHost;
+        return (
+          <Suspense fallback={null}>
+            <DeathMoveModal
+              pending={room.pendingDeathMove}
+              hero={fallenHero}
+              heroes={room.heroes}
+              enemies={room.enemies}
+              canAct={canChooseDeath}
+              onChoose={(choice, abilityId, targetId) =>
+                getSocket().emit(
+                  'combat:deathMove',
+                  { choice, abilityId, targetId },
+                  (r: { ok: boolean; outcome?: string; error?: string }) => {
+                    if (r?.ok && (r.outcome === 'SURVIVED' || r.outcome === 'CRITICAL_REVIVE')) {
+                      soundEngine.playChoir();
+                    }
+                    showError(r?.error);
+                  }
+                )
+              }
+            />
+          </Suspense>
+        );
+      })()}
       {duelQueue.length === 0 &&
         !pendingVictory &&
         room.phase === 'OVERLAND' &&
@@ -1423,16 +1455,38 @@ export default function App() {
             <h2 style={{ margin: '0 0 8px', color: room.phase === 'VICTORY' ? 'var(--gold-bright)' : '#fca5a5' }}>
               {room.phase === 'VICTORY' ? 'DUNGEON CONQUERED!' : 'THE PARTY HAS FALLEN'}
             </h2>
-            <button
-              className="btn btn-gold"
-              onClick={() => {
-                sessionStorage.removeItem('fz_roomCode');
-                sessionStorage.removeItem('fz_playerId');
-                window.location.reload();
-              }}
-            >
-              Return to Title
-            </button>
+            {room.phase === 'DEFEAT' && (
+              <p style={{ margin: '0 0 14px', fontSize: '0.88rem', color: '#cbd5e1' }}>
+                Unconscious companions can be dragged back to Alderhold Temple (50% HP, -25% rescue gold toll). Any hero who crossed the veil is remembered in The Crooked Raven.
+              </p>
+            )}
+            <div style={{ display: 'flex', justifyContent: 'center', gap: 10, flexWrap: 'wrap' }}>
+              {room.phase === 'DEFEAT' && (
+                <button
+                  type="button"
+                  className="btn btn-gold"
+                  onClick={() =>
+                    getSocket().emit('combat:recoverFromDefeat', (r: { ok: boolean; error?: string }) => {
+                      if (r?.ok) soundEngine.playChoir();
+                      showError(r?.error);
+                    })
+                  }
+                >
+                  Regroup at Alderhold (-25% Gold Toll)
+                </button>
+              )}
+              <button
+                type="button"
+                className={room.phase === 'VICTORY' ? 'btn btn-gold' : 'btn'}
+                onClick={() => {
+                  sessionStorage.removeItem('fz_roomCode');
+                  sessionStorage.removeItem('fz_playerId');
+                  window.location.reload();
+                }}
+              >
+                Return to Title
+              </button>
+            </div>
           </div>
         )}
 
@@ -1703,6 +1757,7 @@ export default function App() {
             heroes={room.heroes}
             partyGold={room.partyGold ?? 0}
             quests={room.overland.quests ?? []}
+            memorialHall={room.memorialHall ?? []}
             recentLog={room.overland.overlandLog ?? []}
             onPlayGhostDice={(ghostId, heroId, wager) =>
               getSocket().emit(

@@ -190,6 +190,12 @@ export interface Hero {
   tempAcBonus: number;
   heroCoins: number;
   dyingTimer: number | null; // 1d4 rounds when hp === 0
+  /** Dropped unconscious via Avoid Death (cannot move, act, or be targeted; wakes on heal or after battle) */
+  isUnconscious?: boolean;
+  /** Crossed through the veil of death (permadeath — immortalized in The Crooked Raven Memorial Hall) */
+  isDead?: boolean;
+  /** Named Gothic Battle Scars gained from Avoid Death (each Scar reduces Max HP by 1, floor 4) */
+  scars?: string[];
   moveRemaining: number;
   actionRemaining: number;
   abilities: Ability[];
@@ -657,6 +663,25 @@ export interface ChatMessage {
   timestamp: number;
 }
 
+export type DeathMoveChoice = 'BLAZE_OF_GLORY' | 'AVOID_DEATH' | 'RISK_IT_ALL';
+
+export interface PendingDeathMove {
+  heroId: string;
+  heroName: string;
+  killerName: string;
+}
+
+export interface FallenHeroMemorial {
+  id: string;
+  heroName: string;
+  classId: HeroClassId;
+  level: number;
+  portraitId?: string;
+  cause: string;
+  finalDeed: string;
+  fallenAt: string;
+}
+
 export interface GameRoomState {
   roomCode: string;
   /** Optional custom name for the table (e.g. "Friday Night Crew") */
@@ -677,6 +702,8 @@ export interface GameRoomState {
   turnOrder: TurnActorRef[];
   activeTurnIndex: number;
   awaitingClashAck?: boolean;
+  pendingDeathMove?: PendingDeathMove | null;
+  memorialHall?: FallenHeroMemorial[];
   activeVote?: PartyVoteState | null;
   pendingTrade?: PendingTradeState | null;
   pendingPathDiscovery?: PendingPathDiscovery | null;

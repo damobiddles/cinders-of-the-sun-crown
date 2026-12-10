@@ -43,6 +43,7 @@ import {
   getEffectiveAC,
   getHeroAllAbilities,
   getHeroStat,
+  resolveDeathMove,
   getValidEnemyTargetsForHero,
   getValidHeroTargetsForEnemy,
   grantTreasureMap,
@@ -1664,5 +1665,117 @@ describe('Four Zones & ICRPG Rules Engine', () => {
       rng: () => 0.99,
     });
     assert.equal(safeRoll.isAmbush, false, 'Safe breather should block back-to-back random ambushes');
+  });
+
+  it('supports Daggerheart Death Moves: Blaze of Glory, Avoid Death (+Scars), and Risk It All (Duality Dice)', () => {
+    // 1) AVOID_DEATH: drops unconscious, Room TN +1, Hope Die <= level grants Battle Scar & -1 Max HP
+    const avoidHero = makeWarrior();
+    avoidHero.level = 5;
+    avoidHero.maxHp = 16;
+    avoidHero.hp = 0;
+    const avoidRes = resolveDeathMove({
+      hero: avoidHero,
+      choice: 'AVOID_DEATH',
+      killerName: 'Cave Troll',
+      heroes: [avoidHero],
+      enemies: [],
+      round: 2,
+      rng: () => 0.1, // Hope Die = 2 <= Lv5 -> Scar!
+    });
+    assert.equal(avoidRes.ok, true);
+    if (avoidRes.ok) {
+      assert.equal(avoidRes.outcome, 'UNCONSCIOUS');
+      assert.equal(avoidRes.roomTargetDelta, 1);
+      assert.ok(avoidRes.scarGained);
+      assert.equal(avoidHero.isUnconscious, true);
+      assert.equal(avoidHero.maxHp, 15);
+      assert.equal(avoidHero.scars?.length, 1);
+    }
+
+    // 2) RISK_IT_ALL: Hope > Fear survives & heals Hope Die HP
+    const riskSurvive = makeWarrior();
+    riskSurvive.hp = 0;
+    riskSurvive.maxHp = 18;
+    let seq1 = [0.9, 0.2]; // Hope = 11, Fear = 3
+    const survRes = resolveDeathMove({
+      hero: riskSurvive,
+      choice: 'RISK_IT_ALL',
+      killerName: 'Cinder Drake',
+      heroes: [riskSurvive],
+      enemies: [],
+      round: 2,
+      rng: () => seq1.shift() ?? 0.5,
+    });
+    assert.equal(survRes.ok, true);
+    if (survRes.ok) {
+      assert.equal(survRes.outcome, 'SURVIVED');
+      assert.equal(riskSurvive.hp, 11);
+      assert.equal(riskSurvive.isDead, undefined);
+    }
+
+    // 3) RISK_IT_ALL: Critical Match (Hope === Fear) restores FULL HP + 1 Hero Coin!
+    const riskCrit = makeWarrior();
+    riskCrit.hp = 0;
+    riskCrit.maxHp = 18;
+    riskCrit.heroCoins = 1;
+    let seq2 = [0.5, 0.5]; // Hope = 7, Fear = 7
+    const critRes = resolveDeathMove({
+      hero: riskCrit,
+      choice: 'RISK_IT_ALL',
+      killerName: 'Cinder Drake',
+      heroes: [riskCrit],
+      enemies: [],
+      round: 2,
+      rng: () => seq2.shift() ?? 0.5,
+    });
+    assert.equal(critRes.ok, true);
+    if (critRes.ok) {
+      assert.equal(critRes.outcome, 'CRITICAL_REVIVE');
+      assert.equal(riskCrit.hp, 18);
+      assert.equal(riskCrit.heroCoins, 2);
+    }
+
+    // 4) RISK_IT_ALL: Fear > Hope crosses through the veil (permadeath + memorial)
+    const riskDie = makeWarrior();
+    riskDie.hp = 0;
+    let seq3 = [0.1, 0.9]; // Hope = 2, Fear = 11
+    const dieRes = resolveDeathMove({
+      hero: riskDie,
+      choice: 'RISK_IT_ALL',
+      killerName: 'Mother Griselda',
+      heroes: [riskDie],
+      enemies: [],
+      round: 3,
+      rng: () => seq3.shift() ?? 0.5,
+    });
+    assert.equal(dieRes.ok, true);
+    if (dieRes.ok) {
+      assert.equal(dieRes.outcome, 'DIED');
+      assert.equal(riskDie.isDead, true);
+      assert.ok(dieRes.memorial);
+    }
+
+    // 5) BLAZE_OF_GLORY: Guaranteed Crit final strike + permadeath + memorial
+    const blazeHero = makeWarrior();
+    blazeHero.hp = 0;
+    const foe = createEnemyFromBestiary('orc_cleaver');
+    const beforeHp = foe.hp;
+    const blazeRes = resolveDeathMove({
+      hero: blazeHero,
+      choice: 'BLAZE_OF_GLORY',
+      killerName: foe.name,
+      heroes: [blazeHero],
+      enemies: [foe],
+      round: 4,
+      targetId: foe.id,
+      rng: () => 0.7,
+    });
+    assert.equal(blazeRes.ok, true);
+    if (blazeRes.ok) {
+      assert.equal(blazeRes.outcome, 'BLAZE_OF_GLORY');
+      assert.ok(foe.hp < beforeHp, 'Blaze of Glory must deal guaranteed critical damage');
+      assert.equal(blazeHero.isDead, true);
+      assert.ok(blazeRes.memorial);
+    }
   });
 });

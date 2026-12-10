@@ -3,8 +3,10 @@ import type {
   AbilityKind,
   AilmentType,
   CombatEvent,
+  DeathMoveChoice,
   EffortDie,
   Enemy,
+  FallenHeroMemorial,
   Hero,
   LootCard,
   PlayerZone,
@@ -378,7 +380,7 @@ export function getValidHeroTargetsForEnemy(
   attackKind: Enemy['attackKind'],
   heroes: Hero[]
 ): Hero[] {
-  const living = heroes.filter((h) => h.hp > 0);
+  const living = heroes.filter((h) => h.hp > 0 && !h.isUnconscious && !h.isDead);
   if (attackKind === 'MELEE' && isRangedProtected(heroes)) {
     return living.filter((h) => h.zone !== 'RANGED');
   }
@@ -605,12 +607,16 @@ export function resolveHeroAbility(params: {
       1,
       effortRoll + getHeroStat(hero, ability.stat) + getHeroEffortBonus(hero, ability.kind)
     );
-    const wasDying = ally.hp <= 0;
+    const wasDying = ally.hp <= 0 || Boolean(ally.isUnconscious);
+    if (ally.isDead) {
+      return { ok: false, reason: `${ally.name} has already crossed through the veil of death.` };
+    }
     ally.hp = Math.min(ally.maxHp, Math.max(0, ally.hp) + healAmount);
     ally.bleedRounds = 0;
     ally.poisonRounds = 0;
     if (wasDying && ally.hp > 0) {
       ally.dyingTimer = null;
+      ally.isUnconscious = false;
     }
     if (isCrit && hero.heroCoins < 3) {
       hero.heroCoins += 1;
@@ -944,9 +950,12 @@ export function spendHeroCoin(params: {
 
     if (ability.kind === 'HEAL_PRAYER') {
       const ally = heroes.find((h) => h.id === last.targetId);
-      if (ally) {
+      if (ally && !ally.isDead) {
         ally.hp = Math.min(ally.maxHp, ally.hp + val);
-        if (ally.hp > 0) ally.dyingTimer = null;
+        if (ally.hp > 0) {
+          ally.dyingTimer = null;
+          ally.isUnconscious = false;
+        }
       }
     } else if (ability.targetScope === 'ENEMY_LANE') {
       const living = enemies.filter((e) => e.hp > 0);
@@ -1135,6 +1144,278 @@ export function attemptFleeCombat(params: {
       summary: fled
         ? `${hero.name} breaks away (${total} vs TN ${tn}) — the party flees safely!`
         : `${hero.name} tries to flee (${total} vs TN ${tn}) and is cut off!`,
+    },
+  };
+}
+
+export const BATTLE_SCAR_NAMES: string[] = [
+  'Ashen Brand',
+  'Shattered Rib',
+  'Hollow Gaze',
+  'Cold-Iron Welt',
+  'Grave-Chill',
+  'Witch-Burn',
+  'Cinder-Lash',
+  'Barrow Mark',
+  'Silver-Split',
+  'Black-Vein',
+];
+
+export interface DeathMoveResult {
+  ok: true;
+  outcome: 'BLAZE_OF_GLORY' | 'UNCONSCIOUS' | 'SURVIVED' | 'CRITICAL_REVIVE' | 'DIED';
+  event: CombatEvent;
+  hopeDie?: number;
+  fearDie?: number;
+  scarGained?: string | null;
+  roomTargetDelta?: number;
+  memorial?: FallenHeroMemorial;
+}
+
+/**
+ * Daggerheart-inspired Death Moves triggered when a hero drops to 0 HP:
+ * - BLAZE_OF_GLORY: Perform one final ability that automatically critically succeeds, then cross the veil (permadeath).
+ * - AVOID_DEATH: Drop unconscious (untargetable), Room TN +1, roll d12 Hope Die (<= level -> permanent Battle Scar, -1 Max HP).
+ * - RISK_IT_ALL: Roll Duality Dice (d12 Hope vs d12 Fear). Hope > Fear -> stay up & heal Hope Die; Fear > Hope -> cross the veil; Match -> FULL HP + 1 Hero Coin!
+ */
+export function resolveDeathMove(params: {
+  hero: Hero;
+  choice: DeathMoveChoice;
+  killerName: string;
+  heroes: Hero[];
+  enemies: Enemy[];
+  round: number;
+  abilityId?: string;
+  targetId?: string;
+  rng?: RngFn;
+}): DeathMoveResult | { ok: false; reason: string } {
+  const { hero, choice, killerName, heroes, enemies, round, abilityId, targetId } = params;
+  const rng = params.rng ?? defaultRng;
+
+  if (hero.isDead) {
+    return { ok: false, reason: `${hero.name} has already crossed through the veil.` };
+  }
+
+  if (choice === 'AVOID_DEATH') {
+    hero.hp = 0;
+    hero.isUnconscious = true;
+    hero.dyingTimer = null;
+    hero.bleedRounds = 0;
+    hero.poisonRounds = 0;
+
+    const hopeDie = rollDie(12, rng);
+    const heroLevel = hero.level ?? 1;
+    let scarGained: string | null = null;
+    if (hopeDie <= heroLevel) {
+      if (!hero.scars) hero.scars = [];
+      const unused = BATTLE_SCAR_NAMES.filter((s) => !hero.scars!.includes(s));
+      scarGained = unused.length > 0
+        ? unused[Math.floor(rng() * unused.length) % unused.length]
+        : `Deep Scar #${hero.scars.length + 1}`;
+      hero.scars.push(scarGained);
+      hero.maxHp = Math.max(4, hero.maxHp - 1);
+    }
+
+    const scarNote = scarGained
+      ? ` Hope Die ${hopeDie} ≤ Lv${heroLevel} → gained Battle Scar "${scarGained}" (-1 Max HP, now ${hero.maxHp}).`
+      : ` Hope Die ${hopeDie} > Lv${heroLevel} → spared a permanent Scar.`;
+
+    return {
+      ok: true,
+      outcome: 'UNCONSCIOUS',
+      hopeDie,
+      scarGained,
+      roomTargetDelta: 1,
+      event: {
+        id: uid('evt', rng),
+        timestamp: Date.now(),
+        round,
+        actorId: hero.id,
+        actorName: hero.name,
+        actorSide: 'HERO',
+        vfxKind: 'DYING',
+        summary: `🛡 AVOID DEATH: ${hero.name} drops unconscious out of harm’s way as dread thickens (Room TN +1).${scarNote}`,
+        d20Roll: hopeDie,
+      },
+    };
+  }
+
+  if (choice === 'RISK_IT_ALL') {
+    const hopeDie = rollDie(12, rng);
+    const fearDie = rollDie(12, rng);
+
+    if (hopeDie === fearDie) {
+      hero.hp = hero.maxHp;
+      hero.isUnconscious = false;
+      hero.dyingTimer = null;
+      hero.bleedRounds = 0;
+      hero.poisonRounds = 0;
+      if (hero.heroCoins < 3) hero.heroCoins += 1;
+      return {
+        ok: true,
+        outcome: 'CRITICAL_REVIVE',
+        hopeDie,
+        fearDie,
+        event: {
+          id: uid('evt', rng),
+          timestamp: Date.now(),
+          round,
+          actorId: hero.id,
+          actorName: hero.name,
+          actorSide: 'HERO',
+          vfxKind: 'RECOVERY',
+          summary: `✦ RISK IT ALL — CRITICAL MATCH (Hope ${hopeDie} = Fear ${fearDie})! ${hero.name} defies death itself, surging back to FULL HP (${hero.maxHp}/${hero.maxHp}) and +1 Hero Coin!`,
+          finalValue: hero.maxHp,
+        },
+      };
+    }
+
+    if (hopeDie > fearDie) {
+      hero.hp = Math.min(hero.maxHp, Math.max(1, hopeDie));
+      hero.isUnconscious = false;
+      hero.dyingTimer = null;
+      hero.bleedRounds = 0;
+      hero.poisonRounds = 0;
+      return {
+        ok: true,
+        outcome: 'SURVIVED',
+        hopeDie,
+        fearDie,
+        event: {
+          id: uid('evt', rng),
+          timestamp: Date.now(),
+          round,
+          actorId: hero.id,
+          actorName: hero.name,
+          actorSide: 'HERO',
+          vfxKind: 'RECOVERY',
+          summary: `🎲 RISK IT ALL — HOPE PREVAILS (Hope ${hopeDie} vs Fear ${fearDie})! ${hero.name} refuses to fall and recovers +${hero.hp} HP!`,
+          finalValue: hero.hp,
+        },
+      };
+    }
+
+    // Fear > Hope -> Cross through the veil of death
+    hero.hp = 0;
+    hero.isDead = true;
+    hero.isUnconscious = false;
+    hero.dyingTimer = null;
+    const memorial: FallenHeroMemorial = {
+      id: uid('mem', rng),
+      heroName: hero.name,
+      classId: hero.classId,
+      level: hero.level ?? 1,
+      portraitId: hero.portraitId,
+      cause: `Fell to ${killerName} (Risk It All: Hope ${hopeDie} vs Fear ${fearDie})`,
+      finalDeed: `Gambled everything against ${killerName} and crossed through the veil.`,
+      fallenAt: new Date().toISOString(),
+    };
+    return {
+      ok: true,
+      outcome: 'DIED',
+      hopeDie,
+      fearDie,
+      memorial,
+      event: {
+        id: uid('evt', rng),
+        timestamp: Date.now(),
+        round,
+        actorId: hero.id,
+        actorName: hero.name,
+        actorSide: 'HERO',
+        vfxKind: 'DYING',
+        summary: `💀 RISK IT ALL — FEAR CLAIMS THE ROLL (Hope ${hopeDie} vs Fear ${fearDie}). ${hero.name} crosses through the veil of death and will be remembered in The Crooked Raven.`,
+      },
+    };
+  }
+
+  // BLAZE_OF_GLORY: Guaranteed Automatic Critical Success on one final action, then cross the veil!
+  const allAb = getHeroAllAbilities(hero);
+  const chosenAb =
+    allAb.find((a) => a.id === abilityId) ??
+    allAb.find((a) => a.kind !== 'HEAL_PRAYER') ??
+    allAb[0];
+  const ultRoll = rollDie(12, rng);
+  let deedSummary = '';
+  let resolvedTargetId: string | undefined;
+
+  if (chosenAb && chosenAb.kind === 'HEAL_PRAYER') {
+    const ally =
+      heroes.find((h) => h.id === targetId && h.id !== hero.id && !h.isDead) ??
+      heroes.find((h) => h.id !== hero.id && !h.isDead) ??
+      hero;
+    const healAmt = Math.max(6, ultRoll + getHeroStat(hero, chosenAb.stat) + getHeroEffortBonus(hero, 'HEAL_PRAYER') + 4);
+    ally.hp = Math.min(ally.maxHp, ally.hp + healAmt);
+    ally.isUnconscious = false;
+    ally.dyingTimer = null;
+    resolvedTargetId = ally.id;
+    deedSummary = `Unleashed a final critical ${chosenAb.name} to restore +${healAmt} HP to ${ally.name}!`;
+  } else {
+    const dmg = Math.max(
+      8,
+      ultRoll +
+        (chosenAb?.bonusDamage ?? 0) +
+        getHeroEffortBonus(hero, chosenAb?.kind ?? 'MELEE') +
+        Math.max(0, ZONE_META[hero.zone].dmgMod) +
+        4
+    );
+    const livingEnemies = enemies.filter((e) => e.hp > 0);
+    if (chosenAb?.targetScope === 'ENEMY_LANE' && livingEnemies.length > 0) {
+      for (const foe of livingEnemies) {
+        foe.hp = Math.max(0, foe.hp - dmg);
+      }
+      resolvedTargetId = livingEnemies[0].id;
+      deedSummary = `Unleashed a glorious critical ${chosenAb.name} across all foes for ${dmg} Ultimate damage!`;
+    } else {
+      const target =
+        livingEnemies.find((e) => e.id === targetId) ??
+        livingEnemies[0];
+      if (target) {
+        target.hp = Math.max(0, target.hp - dmg);
+        resolvedTargetId = target.id;
+        deedSummary = `Struck ${target.name} with a final critical ${chosenAb?.name ?? 'Last Stand'} for ${dmg} Ultimate damage${target.hp === 0 ? ' — SLAIN!' : ''}!`;
+      } else {
+        deedSummary = `Blazed with solar fury in their final breath against ${killerName}!`;
+      }
+    }
+  }
+
+  hero.hp = 0;
+  hero.isDead = true;
+  hero.isUnconscious = false;
+  hero.dyingTimer = null;
+
+  const memorial: FallenHeroMemorial = {
+    id: uid('mem', rng),
+    heroName: hero.name,
+    classId: hero.classId,
+    level: hero.level ?? 1,
+    portraitId: hero.portraitId,
+    cause: `Blaze of Glory against ${killerName}`,
+    finalDeed: deedSummary,
+    fallenAt: new Date().toISOString(),
+  };
+
+  return {
+    ok: true,
+    outcome: 'BLAZE_OF_GLORY',
+    memorial,
+    event: {
+      id: uid('evt', rng),
+      timestamp: Date.now(),
+      round,
+      actorId: hero.id,
+      actorName: hero.name,
+      actorSide: 'HERO',
+      targetId: resolvedTargetId,
+      vfxKind: chosenAb?.kind ?? 'MELEE',
+      summary: `🔥 BLAZE OF GLORY! ${hero.name} ${deedSummary} Then crosses peacefully through the veil of death.`,
+      d20Roll: 20,
+      isHit: true,
+      isCrit: true,
+      effortRoll: ultRoll,
+      effortDie: 12,
+      finalValue: ultRoll + 4,
     },
   };
 }
