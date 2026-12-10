@@ -313,6 +313,7 @@ export interface TurnActorRef {
 export interface LootDraftState {
   choicesByHeroId: Record<string, LootCard[]>;
   pickedByHeroId: Record<string, string | null>;
+  placementByHeroId?: Record<string, 'EQUIPPED' | 'BACKPACK'>;
 }
 
 export type DungeonRoomKind = 'ENTRANCE' | 'COMBAT' | 'STORY' | 'BOSS';

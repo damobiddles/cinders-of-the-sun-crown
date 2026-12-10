@@ -1,16 +1,26 @@
 import React from 'react';
 import { RARITY_META, type GameRoomState } from '@four-zones/shared';
-import { Sparkles } from 'lucide-react';
+import { ArrowRight, Sparkles } from 'lucide-react';
 
 interface Props {
   room: GameRoomState;
   playerId: string | null;
+  isLeader: boolean;
   onPickLoot: (heroId: string, lootId: string) => void;
+  onFinishDraft: () => void;
 }
 
-export const LootDraftModal: React.FC<Props> = ({ room, playerId, onPickLoot }) => {
+export const LootDraftModal: React.FC<Props> = ({
+  room,
+  playerId,
+  isLeader,
+  onPickLoot,
+  onFinishDraft,
+}) => {
   if (room.phase !== 'LOOT_DRAFT' || !room.lootDraft) return null;
   const isHost = room.players.some((p) => p.playerId === playerId && p.isHost);
+  const allPicked = room.heroes.every((h) => room.lootDraft!.pickedByHeroId[h.id] !== null);
+  const canContinue = isLeader || isHost || room.players.length <= 1;
 
   return (
     <div
@@ -40,14 +50,23 @@ export const LootDraftModal: React.FC<Props> = ({ room, playerId, onPickLoot }) 
           {room.heroes.map((h) => {
             const choices = room.lootDraft!.choicesByHeroId[h.id] ?? [];
             const pickedId = room.lootDraft!.pickedByHeroId[h.id];
-            const canPick = h.ownerPlayerId === playerId || (isHost && h.isAiCompanion);
+            const placement = room.lootDraft!.placementByHeroId?.[h.id];
+            const canPick = h.ownerPlayerId === playerId || ((isLeader || isHost) && h.isAiCompanion);
 
             return (
               <div key={h.id} style={{ padding: 14, borderRadius: 10, background: '#11141c', border: '1px solid var(--stone-border)' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 10 }}>
                   <strong>{h.name} ({h.classId})</strong>
                   <span style={{ fontSize: '0.82rem', color: pickedId ? '#34d399' : '#fbbf24' }}>
-                    {pickedId ? 'Loot Claimed ✓' : canPick ? 'Choose 1 Card' : 'Waiting for player...'}
+                    {pickedId
+                      ? placement === 'EQUIPPED'
+                        ? 'Equipped ✓'
+                        : placement === 'BACKPACK'
+                          ? 'Stowed in Backpack ✓'
+                          : 'Loot Claimed ✓'
+                      : canPick
+                        ? 'Choose 1 Card'
+                        : 'Waiting for player...'}
                   </span>
                 </div>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 10 }}>
@@ -94,6 +113,34 @@ export const LootDraftModal: React.FC<Props> = ({ room, playerId, onPickLoot }) 
             );
           })}
         </div>
+
+        {allPicked && (
+          <div style={{ marginTop: 20, textAlign: 'center' }}>
+            {canContinue ? (
+              <button
+                type="button"
+                className="btn btn-gold"
+                style={{ width: '100%', padding: '12px 20px', fontSize: 'var(--text-base)' }}
+                onClick={onFinishDraft}
+              >
+                {room.dungeon ? 'Continue to Floorplan' : 'Continue Adventure'} <ArrowRight size={16} />
+              </button>
+            ) : (
+              <div
+                style={{
+                  padding: '10px 16px',
+                  borderRadius: 10,
+                  background: 'rgba(16, 185, 129, 0.12)',
+                  border: '1px solid rgba(52, 211, 153, 0.35)',
+                  color: '#a7f3d0',
+                  fontSize: 'var(--text-sm)',
+                }}
+              >
+                All loot claimed! Take a moment to admire your spoils — waiting for Party Leader to continue…
+              </div>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );

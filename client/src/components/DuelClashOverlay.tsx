@@ -120,7 +120,8 @@ export const DuelClashOverlay: React.FC<Props> = ({
   }, [stage, isFinalBlow, onFinalBlowImpact]);
 
   useEffect(() => {
-    if (stage < 5 || !canContinue) return;
+    // Never auto-close the Final Blow "Claim Victory & Spoils" overlay so players never miss their victory & loot!
+    if (stage < 5 || !canContinue || isFinalBlow) return;
     setSecondsLeft(Math.ceil(AUTO_CONTINUE_MS / 1000));
     const startedAt = Date.now();
     const tickId = setInterval(() => {
@@ -490,12 +491,14 @@ export const DuelClashOverlay: React.FC<Props> = ({
                       : queueRemaining > 0
                         ? `Continue (${queueRemaining} more)`
                         : 'Continue'}{' '}
-                    <span style={{ opacity: 0.82, fontWeight: 600 }}>
-                      ({secondsLeft}s)
-                    </span>
+                    {!isFinalBlow && (
+                      <span style={{ opacity: 0.82, fontWeight: 600 }}>
+                        ({secondsLeft}s)
+                      </span>
+                    )}
                   </span>{' '}
                   <ArrowRight size={16} />
-                  <span aria-hidden="true" className="clash-countdown-fill" />
+                  {!isFinalBlow && <span aria-hidden="true" className="clash-countdown-fill" />}
                 </button>
               ) : (
                 <div

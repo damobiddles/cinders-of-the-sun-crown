@@ -1575,8 +1575,15 @@ export default function App() {
           <LootDraftModal
             room={room}
             playerId={playerId}
+            isLeader={isLeader}
             onPickLoot={(heroId, lootId) =>
-              getSocket().emit('loot:pick', { heroId, lootId }, (r: { ok: boolean; error?: string }) =>
+              getSocket().emit('loot:pick', { heroId, lootId }, (r: { ok: boolean; error?: string }) => {
+                if (r?.ok) soundEngine.playEquip();
+                showError(r?.error);
+              })
+            }
+            onFinishDraft={() =>
+              getSocket().emit('loot:finish', (r: { ok: boolean; error?: string }) =>
                 showError(r?.error)
               )
             }

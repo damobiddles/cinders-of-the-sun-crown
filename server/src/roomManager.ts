@@ -1448,35 +1448,59 @@ export class RoomManager {
     if (!card) return { ok: false, reason: 'Invalid loot choice.' };
 
     const hero = room.heroes.find((h) => h.id === heroId)!;
-    applyLootToHero(hero, { ...card });
+    const placement = applyLootToHero(hero, { ...card }, card.slot === 'WEAPON');
     room.lootDraft.pickedByHeroId[heroId] = card.id;
+    if (!room.lootDraft.placementByHeroId) {
+      room.lootDraft.placementByHeroId = {};
+    }
+    room.lootDraft.placementByHeroId[heroId] = placement;
 
-    // If all heroes have picked, return to EXPLORE floorplan (or next room)
+    // Keep the Loot Chest open even after the final hero picks so everyone can admire their loot!
+    saveCampaignToDisk(room);
+    return { ok: true, room };
+  }
+
+  finishLootDraft(
+    roomCode: string,
+    playerId: string
+  ): { ok: true; room: GameRoomState } | { ok: false; reason: string } {
+    const room = this.getRoom(roomCode);
+    if (!room || room.phase !== 'LOOT_DRAFT' || !room.lootDraft) {
+      return { ok: false, reason: 'Not in loot draft.' };
+    }
+    if (!room.players.some((p) => p.playerId === playerId)) {
+      return { ok: false, reason: 'Player not in room.' };
+    }
     const allPicked = room.heroes.every((h) => room.lootDraft!.pickedByHeroId[h.id] !== null);
-    if (allPicked) {
-      room.lootDraft = null;
-      if ((room.mode === 'DUNGEON' || room.mode === 'CAMPAIGN') && room.dungeon) {
-        room.phase = 'EXPLORE';
-        room.enemies = [];
-        appendLog(room, {
-          id: uid('evt'),
-          timestamp: Date.now(),
-          round: 1,
-          actorName: 'AI Game Master',
-          actorSide: 'GM',
-          summary: 'Loot claimed! Choose your next chamber on the floorplan.',
-        });
-        saveCampaignToDisk(room);
-      } else {
-        const nextIdx = room.room.roomIndex + 1;
-        const enc = buildRoomEncounter(nextIdx, room.room.totalRooms, room.heroes.length);
-        room.room = enc.room;
-        room.enemies = enc.enemies;
-        room.phase = 'COMBAT';
-        room.turnOrder = buildTurnOrder(room);
-        room.activeTurnIndex = 0;
-        this.prepareActiveHeroTurn(room);
-      }
+    if (!allPicked) {
+      return { ok: false, reason: 'Every hero must choose a Loot Card before continuing.' };
+    }
+    if (room.players.length > 1 && !this.isPartyLeader(room, playerId)) {
+      return { ok: false, reason: 'Only the Party Leader (Crown) can continue after everyone has looted.' };
+    }
+
+    room.lootDraft = null;
+    if ((room.mode === 'DUNGEON' || room.mode === 'CAMPAIGN') && room.dungeon) {
+      room.phase = 'EXPLORE';
+      room.enemies = [];
+      appendLog(room, {
+        id: uid('evt'),
+        timestamp: Date.now(),
+        round: 1,
+        actorName: 'AI Game Master',
+        actorSide: 'GM',
+        summary: 'Loot claimed! Choose your next chamber on the floorplan.',
+      });
+      saveCampaignToDisk(room);
+    } else {
+      const nextIdx = room.room.roomIndex + 1;
+      const enc = buildRoomEncounter(nextIdx, room.room.totalRooms, room.heroes.length);
+      room.room = enc.room;
+      room.enemies = enc.enemies;
+      room.phase = 'COMBAT';
+      room.turnOrder = buildTurnOrder(room);
+      room.activeTurnIndex = 0;
+      this.prepareActiveHeroTurn(room);
     }
 
     return { ok: true, room };

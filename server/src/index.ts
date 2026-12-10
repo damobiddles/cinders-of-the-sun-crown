@@ -269,6 +269,16 @@ io.on('connection', (socket) => {
     }
   );
 
+  socket.on('loot:finish', (cb?: (r: { ok: boolean; error?: string }) => void) => {
+    if (!boundRoom || !boundPlayerId) {
+      return cb?.({ ok: false, error: 'Reconnecting to server — please click again in a moment.' });
+    }
+    const res = rooms.finishLootDraft(boundRoom, boundPlayerId);
+    if (!res.ok) return cb?.({ ok: false, error: res.reason });
+    cb?.({ ok: true });
+    broadcastAndScheduleAi(res.room.roomCode);
+  });
+
   socket.on(
     'dungeon:moveToRoom',
     (payload: { targetRoomId: string }, cb?: (r: { ok: boolean; error?: string }) => void) => {
