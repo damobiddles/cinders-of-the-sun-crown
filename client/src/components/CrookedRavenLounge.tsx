@@ -548,6 +548,20 @@ export const CrookedRavenLounge: React.FC<Props> = ({
           <Beer size={15} /> Buy a Round (15g)
         </button>
 
+        <span
+          className="badge"
+          style={{
+            background: 'rgba(250, 204, 21, 0.16)',
+            border: '1px solid rgba(250, 204, 21, 0.38)',
+            color: '#fde68a',
+            padding: '5px 10px',
+            fontSize: '0.78rem',
+            fontWeight: 700,
+          }}
+        >
+          Party: {partyGold}g
+        </span>
+
         {/* Discord-friendly Tavern Volume & Chatter Controls */}
         <div
           style={{

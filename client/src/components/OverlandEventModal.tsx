@@ -64,7 +64,7 @@ export const OverlandEventModal: React.FC<Props> = ({
         }}
       >
         {/* Header */}
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, marginBottom: 8 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 8 }}>
           <span
             className="badge"
             style={{
@@ -75,15 +75,62 @@ export const OverlandEventModal: React.FC<Props> = ({
           >
             <Icon size={12} /> {event.subtitle}
           </span>
-          {event.d100Roll !== undefined && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
             <span
               className="badge"
-              style={{ background: 'rgba(15, 23, 42, 0.78)', border: '1px solid rgba(255,255,255,0.18)', color: '#c4b5fd' }}
+              style={{
+                background: 'rgba(250, 204, 21, 0.16)',
+                border: '1px solid rgba(250, 204, 21, 0.42)',
+                color: '#fde68a',
+                fontWeight: 700,
+              }}
             >
-              d100 = {event.d100Roll}
+              <Coins size={12} /> Party Gold: {partyGold}g
             </span>
-          )}
+            {event.d100Roll !== undefined && (
+              <span
+                className="badge"
+                style={{ background: 'rgba(15, 23, 42, 0.78)', border: '1px solid rgba(255,255,255,0.18)', color: '#c4b5fd' }}
+              >
+                d100 = {event.d100Roll}
+              </span>
+            )}
+          </div>
         </div>
+
+        {/* Always-visible compact Party HP & Ailment Strip */}
+        {event.kind !== 'MERCHANT' && heroes.length > 0 && (
+          <div
+            style={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              gap: 6,
+              marginBottom: 12,
+              padding: '6px 10px',
+              borderRadius: 8,
+              background: 'rgba(11, 14, 24, 0.72)',
+              border: '1px solid rgba(255, 255, 255, 0.1)',
+              fontSize: '0.74rem',
+            }}
+          >
+            {heroes.map((h) => (
+              <span
+                key={h.id}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 4,
+                  color: h.hp <= Math.ceil(h.maxHp * 0.45) ? '#fca5a5' : '#cbd5e1',
+                }}
+              >
+                <strong style={{ color: '#f8fafc' }}>{h.name}</strong> {h.hp}/{h.maxHp} HP
+                {(h.ailments?.length ?? 0) > 0 && (
+                  <span style={{ color: '#f87171', fontWeight: 700 }}>• Sick</span>
+                )}
+              </span>
+            ))}
+          </div>
+        )}
 
         <h2 className="font-display" style={{ margin: '0 0 10px', fontSize: '1.5rem', color: '#fef08a' }}>
           {event.title}

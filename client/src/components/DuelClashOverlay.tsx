@@ -174,6 +174,28 @@ export const DuelClashOverlay: React.FC<Props> = ({
     : getHeroPortrait(heroTarget!.classId, heroTarget!.portraitId, 'clash');
   const rightPostHp = isHeroAttack ? enemyTarget!.hp : heroTarget!.hp;
   const rightMaxHp = isHeroAttack ? enemyTarget!.maxHp : heroTarget!.maxHp;
+  const formatZone = (z?: string) =>
+    z === 'ENEMY_FRONTLINE'
+      ? 'Enemy Frontline'
+      : z === 'ENEMY_BACKLINE'
+        ? 'Enemy Backline'
+        : z
+          ? z.charAt(0) + z.slice(1).toLowerCase() + ' Zone'
+          : '';
+  const leftZoneLabel = formatZone(
+    isHeroAttack
+      ? heroAttacker?.zone
+      : enemyAttacker && 'zone' in enemyAttacker && typeof enemyAttacker.zone === 'string'
+        ? enemyAttacker.zone
+        : undefined
+  );
+  const rightZoneLabel = formatZone(
+    isHeroAttack
+      ? enemyTarget && 'zone' in enemyTarget && typeof enemyTarget.zone === 'string'
+        ? enemyTarget.zone
+        : undefined
+      : heroTarget?.zone
+  );
 
   const isHit = Boolean(event.isHit);
   const isCrit = Boolean(event.isCrit);
@@ -291,6 +313,11 @@ export const DuelClashOverlay: React.FC<Props> = ({
               <div className="font-display" style={{ fontWeight: 700, fontSize: 'var(--text-base)', color: '#f8fafc' }}>
                 {leftName}
               </div>
+              {leftZoneLabel && (
+                <div style={{ fontSize: '0.72rem', color: '#c4b5fd', fontWeight: 600, marginTop: 1 }}>
+                  {leftZoneLabel}
+                </div>
+              )}
               <div style={{ fontSize: 'var(--text-sm)', color: '#cbd5e1', marginTop: 2 }}>
                 HP {Math.max(0, leftHp)}/{leftMaxHp}
               </div>
@@ -538,6 +565,11 @@ export const DuelClashOverlay: React.FC<Props> = ({
               <div className="font-display" style={{ fontWeight: 700, fontSize: 'var(--text-base)', color: '#fde68a' }}>
                 {rightName}
               </div>
+              {rightZoneLabel && (
+                <div style={{ fontSize: '0.72rem', color: '#c4b5fd', fontWeight: 600, marginTop: 1 }}>
+                  {rightZoneLabel}
+                </div>
+              )}
               <div style={{ fontSize: 'var(--text-sm)', color: targetDown ? '#fca5a5' : '#cbd5e1', marginTop: 2 }}>
                 HP {Math.max(0, rightDisplayHp)}/{rightMaxHp}
               </div>
