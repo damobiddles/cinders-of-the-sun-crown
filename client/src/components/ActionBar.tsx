@@ -24,7 +24,7 @@ interface Props {
   onEndTurn: () => void;
 }
 
-export const ActionBar: React.FC<Props> = ({
+export const ActionBar: React.FC<Props> = React.memo(({
   activeHero,
   canControl,
   isBossFight,
@@ -253,4 +253,4 @@ export const ActionBar: React.FC<Props> = ({
       )}
     </div>
   );
-};
+});

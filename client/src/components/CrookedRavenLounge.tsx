@@ -128,6 +128,10 @@ export const CrookedRavenLounge: React.FC<Props> = ({
     }));
 
     const tick = (t: number) => {
+      if (document.hidden) {
+        animId = requestAnimationFrame(tick);
+        return;
+      }
       ctx.clearRect(0, 0, w, h);
 
       // Soft wafting smoke wisps
@@ -181,6 +185,15 @@ export const CrookedRavenLounge: React.FC<Props> = ({
       window.removeEventListener('resize', onResize);
     };
   }, []);
+
+  useEffect(() => {
+    if (drawer === 'NONE') return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setDrawer('NONE');
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [drawer]);
 
   const readyOrActiveQuests = quests.filter((q) => q.status !== 'COMPLETED');
 
@@ -240,62 +253,71 @@ export const CrookedRavenLounge: React.FC<Props> = ({
         }}
       />
 
-      {/* Subtle Top-Left Tavern Plaque */}
+      {/* Responsive Top Header Bar (Tavern Plaque + Now Playing) */}
       <div
         style={{
           position: 'absolute',
-          top: 18,
-          left: 20,
-          zIndex: 3,
-          padding: '10px 16px',
-          borderRadius: 12,
-          background: 'rgba(11, 14, 24, 0.72)',
-          border: '1px solid rgba(191, 167, 238, 0.32)',
-          backdropFilter: 'blur(8px)',
-          maxWidth: 'min(420px, 90vw)',
-        }}
-      >
-        <div style={{ fontSize: '0.68rem', textTransform: 'uppercase', letterSpacing: '0.1em', color: '#c4b5fd', fontWeight: 700 }}>
-          Hidden Forest-Lake Sanctuary
-        </div>
-        <h1 className="font-display" style={{ margin: '2px 0 2px', fontSize: '1.3rem', color: '#fde68a' }}>
-          The Crooked Raven
-        </h1>
-        <div style={{ fontSize: '0.76rem', color: '#cbd5e1', fontStyle: 'italic' }}>
-          Pull up a stool, listen to old friends chatter by the hearth, and roll the bones.
-        </div>
-      </div>
-
-      {/* Top-Right Now Playing Pill */}
-      <div
-        style={{
-          position: 'absolute',
-          top: 18,
-          right: 20,
+          top: 16,
+          left: 16,
+          right: 16,
           zIndex: 3,
           display: 'flex',
-          alignItems: 'center',
-          gap: 8,
-          padding: '7px 12px',
-          borderRadius: 999,
-          background: 'rgba(11, 14, 24, 0.72)',
-          border: '1px solid rgba(191, 167, 238, 0.28)',
-          backdropFilter: 'blur(8px)',
-          fontSize: '0.76rem',
-          color: '#e2e8f0',
+          justifyContent: 'space-between',
+          alignItems: 'flex-start',
+          flexWrap: 'wrap',
+          gap: 10,
+          pointerEvents: 'none',
         }}
       >
-        <Music size={13} color="#c4b5fd" />
-        <span>{trackTitle}</span>
-        <button
-          type="button"
-          className="btn"
-          style={{ padding: '2px 7px', fontSize: '0.7rem', minHeight: 24 }}
-          title="Next tavern track"
-          onClick={() => setTrackTitle(soundEngine.nextTavernTrack())}
+        <div
+          style={{
+            pointerEvents: 'auto',
+            padding: '10px 16px',
+            borderRadius: 12,
+            background: 'rgba(11, 14, 24, 0.74)',
+            border: '1px solid rgba(191, 167, 238, 0.32)',
+            backdropFilter: 'blur(8px)',
+            maxWidth: 'min(420px, 100%)',
+          }}
         >
-          <SkipForward size={12} />
-        </button>
+          <div style={{ fontSize: '0.68rem', textTransform: 'uppercase', letterSpacing: '0.1em', color: '#c4b5fd', fontWeight: 700 }}>
+            Hidden Forest-Lake Sanctuary
+          </div>
+          <h1 className="font-display" style={{ margin: '2px 0 2px', fontSize: '1.3rem', color: '#fde68a' }}>
+            The Crooked Raven
+          </h1>
+          <div style={{ fontSize: '0.76rem', color: '#cbd5e1', fontStyle: 'italic' }}>
+            Pull up a stool, listen to old friends chatter by the hearth, and roll the bones.
+          </div>
+        </div>
+
+        <div
+          style={{
+            pointerEvents: 'auto',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 8,
+            padding: '7px 12px',
+            borderRadius: 999,
+            background: 'rgba(11, 14, 24, 0.74)',
+            border: '1px solid rgba(191, 167, 238, 0.28)',
+            backdropFilter: 'blur(8px)',
+            fontSize: '0.76rem',
+            color: '#e2e8f0',
+          }}
+        >
+          <Music size={13} color="#c4b5fd" />
+          <span>{trackTitle}</span>
+          <button
+            type="button"
+            className="btn"
+            style={{ padding: '2px 7px', fontSize: '0.7rem', minHeight: 24 }}
+            title="Next tavern track"
+            onClick={() => setTrackTitle(soundEngine.nextTavernTrack())}
+          >
+            <SkipForward size={12} />
+          </button>
+        </div>
       </div>
 
       {/* Compact Floating Corner Drawer: 2d6 Tavern Dice */}

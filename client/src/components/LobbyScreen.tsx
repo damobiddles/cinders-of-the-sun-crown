@@ -306,7 +306,7 @@ export const LobbyScreen: React.FC<Props> = ({
                 setPrivacyAccepted(e.target.checked);
                 if (e.target.checked) setConsentError(null);
               }}
-              style={{ width: 18, height: 18, marginTop: 2, accentColor: '#eab308', cursor: 'pointer' }}
+              style={{ width: 18, height: 18, marginTop: 2, accentColor: '#9f84d4', cursor: 'pointer' }}
             />
             <label htmlFor="privacy-consent" style={{ fontSize: 'var(--text-xs)', color: '#e2e8f0', lineHeight: 1.45, cursor: 'pointer' }}>
               I agree to the{' '}
@@ -333,7 +333,7 @@ export const LobbyScreen: React.FC<Props> = ({
           aria-label="Lobby Sections"
           style={{
             display: 'grid',
-            gridTemplateColumns: 'repeat(3, 1fr)',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))',
             gap: 10,
             marginBottom: 18,
           }}

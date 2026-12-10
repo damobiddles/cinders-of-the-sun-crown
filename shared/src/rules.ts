@@ -662,7 +662,7 @@ export function resolveHeroAbility(params: {
       targetId: chosen.id,
       targetIds: laneTargets.map((t) => t.id),
       vfxKind: ability.kind,
-      summary: `${hero.name}'s ${ability.name} hits ${laneTargets.map((t) => t.name).join(' & ')} for ${dmg} damage each${isCrit ? ' [NAT 20 ULTIMATE!]' : ''}.`,
+      summary: `${hero.name} ${getActionVerbs(ability.kind, ability.name).hit} ${laneTargets.map((t) => t.name).join(' & ')} with ${ability.name} for ${dmg} damage each${steal > 0 ? ` (+${steal} HP Lifesteal)` : ''}${isCrit ? ' [NAT 20 ULTIMATE!]' : ''}.`,
       d20Roll: d20,
       statBonus,
       targetNumber: tn,
