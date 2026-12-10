@@ -79,7 +79,7 @@ export const ActionBar: React.FC<Props> = React.memo(({
   if (!activeHero) {
     return (
       <div
-        className="stone-panel combat-action-bar-sticky"
+        className="stone-panel combat-action-bar"
         style={{
           padding: '8px 14px',
           textAlign: 'center',
@@ -96,7 +96,7 @@ export const ActionBar: React.FC<Props> = React.memo(({
   if (!canControl) {
     return (
       <div
-        className="stone-panel combat-action-bar-sticky"
+        className="stone-panel combat-action-bar"
         style={{
           padding: '8px 14px',
           display: 'flex',
@@ -144,7 +144,7 @@ export const ActionBar: React.FC<Props> = React.memo(({
   };
 
   return (
-    <div className="stone-panel combat-action-bar-sticky" style={{ padding: '10px 12px' }}>
+    <div className="stone-panel combat-action-bar" style={{ padding: '10px 12px' }}>
       {outOfMoveAndAction && (
         <div
           style={{

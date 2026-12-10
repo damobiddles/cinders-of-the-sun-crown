@@ -815,17 +815,12 @@ a:focus-visible {
   left: 14px;
 }
 
-.combat-action-bar-sticky {
-  position: sticky;
-  bottom: 8px;
-  z-index: 25;
+.combat-action-bar {
   background: linear-gradient(180deg, rgba(20, 24, 34, 0.97), rgba(12, 15, 22, 0.99));
   border-color: rgba(159, 132, 212, 0.45);
   box-shadow:
-    0 -8px 24px rgba(0, 0, 0, 0.55),
-    0 12px 28px rgba(0, 0, 0, 0.55),
+    0 12px 28px rgba(0, 0, 0, 0.45),
     inset 0 1px 0 rgba(196, 181, 253, 0.14);
-  backdrop-filter: blur(10px);
   transition: box-shadow 0.2s ease, border-color 0.2s ease;
 }
 
@@ -838,8 +833,7 @@ select:focus-visible {
 }
 
 @media (max-width: 640px) {
-  .combat-action-bar-sticky {
-    bottom: 4px;
+  .combat-action-bar {
     padding: 8px 10px !important;
     border-radius: 10px;
   }
