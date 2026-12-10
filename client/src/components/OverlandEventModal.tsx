@@ -166,6 +166,9 @@ export const OverlandEventModal: React.FC<Props> = ({
         {!event.resolved && event.choices && event.choices.length > 0 && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginBottom: 8 }}>
             {event.choices.map((c) => {
+              const goldCost =
+                c.id === 'tip' || c.id === 'tip_map' || c.id === 'offer' ? 10 : 0;
+              const cannotAfford = goldCost > 0 && partyGold < goldCost;
               const voters =
                 activeVote?.kind === 'OVERLAND_EVENT_CHOICE'
                   ? Object.entries(activeVote.votesByPlayerId)
@@ -177,6 +180,7 @@ export const OverlandEventModal: React.FC<Props> = ({
                   <button
                     type="button"
                     className="btn"
+                    disabled={cannotAfford}
                     style={{
                       flex: 1,
                       justifyContent: 'space-between',
@@ -190,6 +194,20 @@ export const OverlandEventModal: React.FC<Props> = ({
                     <div>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                         <span style={{ fontWeight: 700, color: '#f8fafc' }}>{c.label}</span>
+                        {cannotAfford && (
+                          <span
+                            className="badge"
+                            style={{
+                              background: 'rgba(239, 68, 68, 0.2)',
+                              border: '1px solid rgba(248, 113, 113, 0.45)',
+                              color: '#fca5a5',
+                              fontSize: '0.68rem',
+                              padding: '1px 7px',
+                            }}
+                          >
+                            Need {goldCost}g (Have {partyGold}g)
+                          </span>
+                        )}
                         {c.statCheck && (
                           <span
                             className="badge"
@@ -231,6 +249,7 @@ export const OverlandEventModal: React.FC<Props> = ({
                     <button
                       type="button"
                       className="btn btn-gold"
+                      disabled={cannotAfford}
                       style={{ padding: '0 12px', fontSize: 'var(--text-xs)' }}
                       onClick={() => onLeaderForceVote(c.id)}
                       title="Party Leader: Lock in this choice now"
@@ -241,6 +260,16 @@ export const OverlandEventModal: React.FC<Props> = ({
                 </div>
               );
             })}
+            <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 4 }}>
+              <button
+                type="button"
+                className="btn"
+                style={{ padding: '5px 12px', fontSize: 'var(--text-xs)', color: '#cbd5e1' }}
+                onClick={onDismiss}
+              >
+                Step Past &amp; Continue
+              </button>
+            </div>
           </div>
         )}
 

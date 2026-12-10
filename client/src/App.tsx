@@ -1124,7 +1124,26 @@ export default function App() {
         <main id="main-content" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
 
         {error && (
-          <div style={{ background: '#7f1d1d', border: '1px solid #ef4444', padding: 10, borderRadius: 8 }}>
+          <div
+            role="alert"
+            style={{
+              position: 'fixed',
+              top: 16,
+              left: '50%',
+              transform: 'translateX(-50%)',
+              zIndex: 120,
+              maxWidth: 'min(520px, 92vw)',
+              background: 'rgba(127, 29, 29, 0.96)',
+              border: '1.5px solid #f87171',
+              color: '#fef2f2',
+              padding: '10px 16px',
+              borderRadius: 10,
+              fontWeight: 700,
+              fontSize: '0.88rem',
+              boxShadow: '0 10px 28px rgba(0, 0, 0, 0.65)',
+              textAlign: 'center',
+            }}
+          >
             {error}
           </div>
         )}

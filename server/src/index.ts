@@ -398,11 +398,13 @@ io.on('connection', (socket) => {
   socket.on(
     'overland:resolveEvent',
     (payload: { choiceId: string }, cb?: (r: { ok: boolean; error?: string }) => void) => {
-      if (!boundRoom || !boundPlayerId) return;
+      if (!boundRoom || !boundPlayerId) {
+        return cb?.({ ok: false, error: 'Reconnecting to server — please click again in a moment.' });
+      }
       const res = rooms.overlandResolveEvent(boundRoom, boundPlayerId, payload.choiceId);
       if (!res.ok) return cb?.({ ok: false, error: res.reason });
       cb?.({ ok: true });
-      io.to(res.room.roomCode).emit('room:state', publicRoom(res.room));
+      broadcastAndScheduleAi(res.room.roomCode);
     }
   );
 
@@ -412,7 +414,9 @@ io.on('connection', (socket) => {
       payload: { offerId: string; heroId: string },
       cb?: (r: { ok: boolean; error?: string }) => void
     ) => {
-      if (!boundRoom || !boundPlayerId) return;
+      if (!boundRoom || !boundPlayerId) {
+        return cb?.({ ok: false, error: 'Reconnecting to server — please click again in a moment.' });
+      }
       const res = rooms.overlandBuyMerchantItem(
         boundRoom,
         boundPlayerId,
@@ -426,7 +430,9 @@ io.on('connection', (socket) => {
   );
 
   socket.on('overland:dismissEvent', (cb?: (r: { ok: boolean; error?: string }) => void) => {
-    if (!boundRoom || !boundPlayerId) return;
+    if (!boundRoom || !boundPlayerId) {
+      return cb?.({ ok: false, error: 'Reconnecting to server — please click again in a moment.' });
+    }
     const res = rooms.overlandDismissEvent(boundRoom, boundPlayerId);
     if (!res.ok) return cb?.({ ok: false, error: res.reason });
     cb?.({ ok: true });
