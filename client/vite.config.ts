@@ -12,6 +12,7 @@ export default defineConfig({
         loreAndWorld: resolve(__dirname, 'lore-and-world/index.html'),
         updates: resolve(__dirname, 'updates/index.html'),
         about: resolve(__dirname, 'about/index.html'),
+        reportBug: resolve(__dirname, 'report-bug/index.html'),
         privacyPolicy: resolve(__dirname, 'privacy-policy/index.html'),
         cookiePolicy: resolve(__dirname, 'cookie-policy/index.html'),
         termsAndConditions: resolve(__dirname, 'terms-and-conditions/index.html'),

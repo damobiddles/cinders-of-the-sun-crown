@@ -3,9 +3,10 @@ import { SITE_CONFIG } from '../config/siteConfig.ts';
 
 interface Props {
   onOpenCookieSettings: () => void;
+  onOpenBugReport?: () => void;
 }
 
-export const SiteFooter: React.FC<Props> = ({ onOpenCookieSettings }) => {
+export const SiteFooter: React.FC<Props> = ({ onOpenCookieSettings, onOpenBugReport }) => {
   return (
     <footer
       style={{
@@ -46,6 +47,28 @@ export const SiteFooter: React.FC<Props> = ({ onOpenCookieSettings }) => {
           <a href="/terms-and-conditions" style={{ color: '#fde68a', textDecoration: 'underline' }}>
             Terms &amp; Conditions
           </a>
+          {onOpenBugReport ? (
+            <button
+              type="button"
+              onClick={onOpenBugReport}
+              style={{
+                background: 'none',
+                border: 'none',
+                padding: 0,
+                color: '#c4b5fd',
+                textDecoration: 'underline',
+                cursor: 'pointer',
+                fontSize: 'inherit',
+                fontWeight: 600,
+              }}
+            >
+              Found a bug? Let me know
+            </button>
+          ) : (
+            <a href="/report-bug" style={{ color: '#c4b5fd', textDecoration: 'underline', fontWeight: 600 }}>
+              Found a bug? Let me know
+            </a>
+          )}
           <button
             type="button"
             className="btn"

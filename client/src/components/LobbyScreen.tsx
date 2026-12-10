@@ -42,6 +42,7 @@ interface Props {
   onStartGame: () => void;
   onLeaveRoom: () => void;
   onOpenCookieSettings: () => void;
+  onOpenBugReport: () => void;
 }
 
 export const LobbyScreen: React.FC<Props> = ({
@@ -59,6 +60,7 @@ export const LobbyScreen: React.FC<Props> = ({
   onStartGame,
   onLeaveRoom,
   onOpenCookieSettings,
+  onOpenBugReport,
 }) => {
   const [playerName, setPlayerName] = useState<string>(() => {
     try {
@@ -925,7 +927,7 @@ export const LobbyScreen: React.FC<Props> = ({
           </div>
         )}
         </main>
-        <SiteFooter onOpenCookieSettings={onOpenCookieSettings} />
+        <SiteFooter onOpenCookieSettings={onOpenCookieSettings} onOpenBugReport={onOpenBugReport} />
         {showHomeBuilder && (
           <HeroBuilderModal
             hideAiOption

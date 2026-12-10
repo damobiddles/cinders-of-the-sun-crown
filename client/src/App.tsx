@@ -39,6 +39,7 @@ import { TableChatDrawer } from './components/TableChatDrawer.tsx';
 import { TradeOfferModal } from './components/TradeOfferModal.tsx';
 import { CookieConsentBanner } from './components/CookieConsentBanner.tsx';
 import { SiteHeader } from './components/SiteHeader.tsx';
+import { BugReportModal } from './components/BugReportModal.tsx';
 import {
   getCookieConsent,
   setCookieConsent,
@@ -74,6 +75,7 @@ import { soundEngine, type AmbienceState } from './audio/soundEngine.ts';
 import { getHeroPortrait, preloadCombatPortraits } from './assets/artMap.ts';
 import {
   BookMarked,
+  Bug,
   HelpCircle,
   Home,
   Flame,
@@ -101,6 +103,7 @@ export default function App() {
   const [ambienceOn, setAmbienceOn] = useState(true);
   const [showRules, setShowRules] = useState(false);
   const [showCodex, setShowCodex] = useState(false);
+  const [showBugReport, setShowBugReport] = useState(false);
   const [showLeaveConfirm, setShowLeaveConfirm] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
   const [lastReadChatCount, setLastReadChatCount] = useState(0);
@@ -891,8 +894,16 @@ export default function App() {
             }
             onLeaveRoom={handleLeaveRoom}
             onOpenCookieSettings={() => setCookieSettingsOpen(true)}
+            onOpenBugReport={() => setShowBugReport(true)}
           />
         </div>
+        {showBugReport && (
+          <BugReportModal
+            roomCode={room?.roomCode}
+            phase={room?.phase ?? 'LOBBY'}
+            onClose={() => setShowBugReport(false)}
+          />
+        )}
         <CookieConsentBanner
           visible={showCookieBanner}
           currentConsent={cookieConsent}
@@ -1216,6 +1227,14 @@ export default function App() {
               title="Cinders of the Sun-Crown — Rules & Combat Guide"
             >
               <HelpCircle size={14} /> Rules
+            </button>
+            <button
+              className="btn"
+              style={{ padding: '6px 10px', fontSize: '0.78rem' }}
+              onClick={() => setShowBugReport(true)}
+              title="Found a bug? Let me know"
+            >
+              <Bug size={14} /> Bug?
             </button>
             <button
               className={`btn ${musicOn ? 'btn-gold' : ''}`}
@@ -2013,6 +2032,13 @@ export default function App() {
               </div>
             </div>
           </div>
+        )}
+        {showBugReport && (
+          <BugReportModal
+            roomCode={room.roomCode}
+            phase={room.phase}
+            onClose={() => setShowBugReport(false)}
+          />
         )}
         <CookieConsentBanner
           visible={showCookieBanner}
