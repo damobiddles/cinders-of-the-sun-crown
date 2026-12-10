@@ -224,7 +224,10 @@ export type EnemyTrait =
   | 'REGENERATE'
   | 'WEB_PIN'
   | 'PACK_FRENZY'
-  | 'SPLASH_BOMB';
+  | 'SPLASH_BOMB'
+  | 'ZONE_SWEEP'
+  | 'KNOCKBACK'
+  | 'PULL_IN';
 
 export interface Enemy {
   id: string;
@@ -549,6 +552,8 @@ export interface OverlandState {
   turnCount: number;
   timeOfDay: TimeOfDay;
   weather: WeatherType;
+  /** Post-fight safe travel breather: prevents back-to-back random ambushes for N hex moves */
+  safeTravelHexes?: number;
 }
 
 export interface ShopItem {

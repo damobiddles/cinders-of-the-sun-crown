@@ -1354,16 +1354,64 @@ export function resolveEnemyAttack(params: {
     enemy.hp = Math.min(enemy.maxHp, enemy.hp + drained);
     if (enemy.hp > before) traitNotes.push(`Drained +${enemy.hp - before} HP`);
   }
+  const struckZone = targetHero.zone;
+  const affectedTargetIds: string[] = [targetHero.id];
+
   if (traits.includes('SPLASH_BOMB')) {
-    const splashTarget = heroes.find(
-      (h) => h.id !== targetHero.id && h.hp > 0 && h.zone === targetHero.zone
+    const splashTargets = heroes.filter(
+      (h) => h.id !== targetHero.id && h.hp > 0 && h.zone === struckZone
     );
-    if (splashTarget) {
-      splashTarget.hp = Math.max(0, splashTarget.hp - 2);
-      if (splashTarget.hp === 0 && splashTarget.dyingTimer === null) {
-        splashTarget.dyingTimer = rollDie(4, rng);
+    if (splashTargets.length > 0) {
+      for (const ally of splashTargets) {
+        ally.hp = Math.max(0, ally.hp - 2);
+        if (ally.hp === 0 && ally.dyingTimer === null) {
+          ally.dyingTimer = rollDie(4, rng);
+        }
+        if (!affectedTargetIds.includes(ally.id)) affectedTargetIds.push(ally.id);
       }
-      traitNotes.push(`Splashed ${splashTarget.name} for 2`);
+      traitNotes.push(
+        `Splashed ${splashTargets.map((h) => h.name).join(', ')} in ${struckZone} for 2`
+      );
+    }
+  }
+
+  if (traits.includes('ZONE_SWEEP')) {
+    const sweepDmg = Math.max(2, Math.floor(dmg / 2));
+    const sweepTargets = heroes.filter(
+      (h) => h.id !== targetHero.id && h.hp > 0 && h.zone === struckZone
+    );
+    if (sweepTargets.length > 0) {
+      for (const ally of sweepTargets) {
+        ally.hp = Math.max(0, ally.hp - sweepDmg);
+        if (ally.hp === 0 && ally.dyingTimer === null) {
+          ally.dyingTimer = rollDie(4, rng);
+        }
+        if (traits.includes('POISON') && ally.hp > 0) {
+          ally.poisonRounds = Math.max(ally.poisonRounds ?? 0, 2);
+        }
+        if (!affectedTargetIds.includes(ally.id)) affectedTargetIds.push(ally.id);
+      }
+      traitNotes.push(
+        `Zone Sweep hit ${sweepTargets.map((h) => h.name).join(', ')} in ${struckZone} for ${sweepDmg}`
+      );
+    }
+  }
+
+  if (traits.includes('KNOCKBACK') && targetHero.hp > 0) {
+    const idx = PLAYER_ZONE_ORDER.indexOf(targetHero.zone);
+    if (idx > 0) {
+      const nextZone = PLAYER_ZONE_ORDER[idx - 1];
+      targetHero.zone = nextZone;
+      traitNotes.push(`Knocked back → ${nextZone}`);
+    }
+  }
+
+  if (traits.includes('PULL_IN') && targetHero.hp > 0) {
+    const idx = PLAYER_ZONE_ORDER.indexOf(targetHero.zone);
+    if (idx >= 0 && idx < PLAYER_ZONE_ORDER.length - 1) {
+      const nextZone = PLAYER_ZONE_ORDER[idx + 1];
+      targetHero.zone = nextZone;
+      traitNotes.push(`Pulled in → ${nextZone}`);
     }
   }
 
@@ -1379,6 +1427,7 @@ export function resolveEnemyAttack(params: {
       actorName: enemy.name,
       actorSide: 'ENEMY',
       targetId: targetHero.id,
+      targetIds: affectedTargetIds.length > 1 ? affectedTargetIds : undefined,
       vfxKind: enemy.attackKind,
       summary: `${enemy.name} ${enemyVerbs.hit} ${targetHero.name}${intentLabel} for ${dmg} damage (${total} vs AC ${ac})${traitSuffix}${targetHero.hp === 0 ? ' — HERO DOWN (DYING)!' : ''}${isCrit ? ' [CRIT!]' : ''}.`,
       d20Roll: d20,

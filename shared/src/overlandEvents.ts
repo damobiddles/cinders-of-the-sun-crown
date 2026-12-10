@@ -700,6 +700,7 @@ export function rollOverlandD100(params: {
   timeOfDay?: TimeOfDay;
   seenEventIds?: string[];
   scouted?: boolean;
+  safeBreather?: boolean;
   rng?: RngFn;
 }): {
   roll: number;
@@ -718,11 +719,13 @@ export function rollOverlandD100(params: {
     timeOfDay = 'DAY',
     seenEventIds = [],
     scouted = false,
+    safeBreather = false,
     rng = defaultRng,
   } = params;
   const roll = rollDie(100, rng);
   const isRoad = terrain === 'ROAD' || terrain === 'GRASSLAND';
-  const ambushStart = (isRoad ? 86 : 82) + (scouted ? 5 : 0);
+  const baseAmbushStart = isRoad ? 94 : timeOfDay === 'NIGHT' ? 86 : 89;
+  const ambushStart = safeBreather ? 101 : baseAmbushStart + (scouted ? 5 : 0);
 
   // 01-02 (2%): RARE JACKPOT DISCOVERY! (Path Relic, Legendary Shrine, or Sun-Crown Vault)
   if (roll <= 2) {

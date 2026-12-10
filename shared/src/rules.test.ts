@@ -1136,8 +1136,8 @@ describe('Four Zones & ICRPG Rules Engine', () => {
     assert.equal(sanitizeImportedHero({ classId: 'BOGUS' }, 'p1').ok, false);
   });
 
-  it('provides 29 Bestiary foes, nocturnal ambushes, and all 7 Signature Monster Traits', () => {
-    assert.equal(BESTIARY.length, 29);
+  it('provides 33 Bestiary foes, nocturnal ambushes, and all 10 Signature Monster Traits', () => {
+    assert.equal(BESTIARY.length, 33);
     for (const entry of BESTIARY) {
       const e = createEnemyFromBestiary(entry.id);
       assert.equal(e.bestiaryId, entry.id);
@@ -1585,5 +1585,84 @@ describe('Four Zones & ICRPG Rules Engine', () => {
     assert.equal(cureHeroDarkCurse(hero), true);
     assert.equal(hero.darkCurse, null);
     assert.equal(getHeroStat(hero, 'STR'), baseStr);
+  });
+
+  it('supports Tactical Zone Effects (ZONE_SWEEP, all-zone SPLASH_BOMB, KNOCKBACK, PULL_IN) and Overland safe breather', () => {
+    const h1 = makeWarrior();
+    const h2 = makeRanger();
+    const h3 = createHeroFromDraft(
+      {
+        name: 'Lyra',
+        classId: 'MAGE',
+        bonusStat1: 'INT',
+        bonusStat2: 'CON',
+        startingLootId: 'aether_focus',
+        isAiCompanion: false,
+      },
+      'p3'
+    );
+    h1.zone = 'OPEN';
+    h2.zone = 'OPEN';
+    h3.zone = 'OPEN';
+    h1.hp = 20;
+    h1.maxHp = 20;
+    h2.hp = 20;
+    h2.maxHp = 20;
+    h3.hp = 20;
+    h3.maxHp = 20;
+
+    // 1) ZONE_SWEEP + SPLASH_BOMB (Cinder Drake) hits EVERY other hero standing in the same zone
+    const drake = createEnemyFromBestiary('cinder_drake');
+    const sweepRes = resolveEnemyAttack({
+      enemy: drake,
+      targetHero: h1,
+      heroes: [h1, h2, h3],
+      allEnemies: [drake],
+      round: 1,
+      rng: () => 0.8,
+    });
+    assert.equal(sweepRes.ok, true);
+    assert.ok(h2.hp < 20 && h3.hp < 20, 'Zone Sweep + Splash Blast should damage every other hero in the zone');
+    assert.ok(sweepRes.ok && (sweepRes.event.targetIds?.length ?? 0) === 3);
+
+    // 2) KNOCKBACK (Thunder Ogre) pushes a FORWARD hero back to OPEN
+    h1.hp = 30;
+    h1.maxHp = 30;
+    h1.zone = 'FORWARD';
+    const ogre = createEnemyFromBestiary('thunder_ogre');
+    resolveEnemyAttack({
+      enemy: ogre,
+      targetHero: h1,
+      heroes: [h1],
+      allEnemies: [ogre],
+      round: 1,
+      rng: () => 0.85,
+    });
+    assert.equal(h1.zone, 'OPEN', 'Knockback should push hero 1 zone backward');
+
+    // 3) PULL_IN (Chain-Wraith) yanks a RANGED hero forward to DEFENSIVE
+    h2.zone = 'RANGED';
+    const wraith = createEnemyFromBestiary('chain_wraith');
+    resolveEnemyAttack({
+      enemy: wraith,
+      targetHero: h2,
+      heroes: [h2],
+      allEnemies: [wraith],
+      round: 1,
+      rng: () => 0.85,
+    });
+    assert.equal(h2.zone, 'DEFENSIVE', 'Pull In should yank Ranged hero forward to Defensive');
+
+    // 4) Overland safe breather prevents back-to-back random ambushes even on a d100=100 roll
+    const safeRoll = rollOverlandD100({
+      terrain: 'WITCHMOOR',
+      partyLevel: 3,
+      heroes: [h1],
+      turnCount: 4,
+      timeOfDay: 'NIGHT',
+      safeBreather: true,
+      rng: () => 0.99,
+    });
+    assert.equal(safeRoll.isAmbush, false, 'Safe breather should block back-to-back random ambushes');
   });
 });

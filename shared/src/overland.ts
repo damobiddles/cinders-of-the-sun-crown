@@ -811,6 +811,7 @@ export function movePartyToHex(params: {
   }
 
   if (!overland.seenEventIds) overland.seenEventIds = [];
+  const inSafeBreather = (overland.safeTravelHexes ?? 0) > 0;
   const d100 = rollOverlandD100({
     terrain: target.terrain,
     partyLevel,
@@ -819,8 +820,14 @@ export function movePartyToHex(params: {
     timeOfDay: overland.timeOfDay,
     seenEventIds: overland.seenEventIds,
     scouted: wasScouted,
+    safeBreather: inSafeBreather,
     rng,
   });
+  if (d100.isAmbush) {
+    overland.safeTravelHexes = 2;
+  } else if (inSafeBreather) {
+    overland.safeTravelHexes = Math.max(0, (overland.safeTravelHexes ?? 0) - 1);
+  }
 
   const summary = d100.summary;
   const xpGain = d100.xpGain;
