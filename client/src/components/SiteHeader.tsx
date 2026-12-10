@@ -1,8 +1,37 @@
-import React from 'react';
-import { Coffee } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Coffee, Download } from 'lucide-react';
 import { SITE_CONFIG } from '../config/siteConfig.ts';
 
+interface BeforeInstallPromptEvent extends Event {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
+}
+
 export const SiteHeader: React.FC = () => {
+  const [installEvent, setInstallEvent] = useState<BeforeInstallPromptEvent | null>(null);
+
+  useEffect(() => {
+    const onBeforeInstall = (e: Event) => {
+      e.preventDefault();
+      setInstallEvent(e as BeforeInstallPromptEvent);
+    };
+    const onInstalled = () => setInstallEvent(null);
+    window.addEventListener('beforeinstallprompt', onBeforeInstall);
+    window.addEventListener('appinstalled', onInstalled);
+    return () => {
+      window.removeEventListener('beforeinstallprompt', onBeforeInstall);
+      window.removeEventListener('appinstalled', onInstalled);
+    };
+  }, []);
+
+  const handleInstallClick = async () => {
+    if (!installEvent) return;
+    await installEvent.prompt();
+    const choice = await installEvent.userChoice;
+    if (choice.outcome === 'accepted') {
+      setInstallEvent(null);
+    }
+  };
   return (
     <header
       style={{
@@ -70,20 +99,39 @@ export const SiteHeader: React.FC = () => {
           </a>
         </nav>
 
-        <a
-          href={SITE_CONFIG.kofiUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="btn btn-gold"
-          style={{
-            padding: '6px 14px',
-            fontSize: 'var(--text-xs)',
-            textDecoration: 'none',
-            minHeight: 36,
-          }}
-        >
-          <Coffee size={14} aria-hidden="true" /> Support on Ko-fi
-        </a>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          {installEvent && (
+            <button
+              type="button"
+              className="btn"
+              onClick={() => void handleInstallClick()}
+              style={{
+                padding: '6px 12px',
+                fontSize: 'var(--text-xs)',
+                minHeight: 36,
+                borderColor: 'rgba(159, 132, 212, 0.55)',
+                color: '#e9d5ff',
+              }}
+              title="Install Cinders of the Sun-Crown as a standalone Chrome App"
+            >
+              <Download size={14} aria-hidden="true" /> Install App
+            </button>
+          )}
+          <a
+            href={SITE_CONFIG.kofiUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="btn btn-gold"
+            style={{
+              padding: '6px 14px',
+              fontSize: 'var(--text-xs)',
+              textDecoration: 'none',
+              minHeight: 36,
+            }}
+          >
+            <Coffee size={14} aria-hidden="true" /> Support on Ko-fi
+          </a>
+        </div>
       </div>
     </header>
   );
