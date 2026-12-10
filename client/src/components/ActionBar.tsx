@@ -104,6 +104,7 @@ export const ActionBar: React.FC<Props> = React.memo(({
   const last = activeHero.lastAttempt;
   const canReroll = Boolean(activeHero.heroCoins > 0 && last && !last.isHit && !last.rerolled);
   const canUltimate = Boolean(activeHero.heroCoins > 0 && last && last.isHit && !last.ultimateAdded);
+  const outOfMoveAndAction = activeHero.moveRemaining <= 0 && activeHero.actionRemaining <= 0;
   const compactBtnStyle: React.CSSProperties = {
     padding: '5px 10px',
     fontSize: '0.76rem',
@@ -112,6 +113,22 @@ export const ActionBar: React.FC<Props> = React.memo(({
 
   return (
     <div className="stone-panel combat-action-bar-sticky" style={{ padding: '10px 12px' }}>
+      {outOfMoveAndAction && (
+        <div
+          style={{
+            marginBottom: 7,
+            padding: '5px 10px',
+            borderRadius: 7,
+            background: 'rgba(250, 204, 21, 0.14)',
+            border: '1px solid rgba(250, 204, 21, 0.4)',
+            color: '#fef08a',
+            fontSize: '0.75rem',
+            fontWeight: 600,
+          }}
+        >
+          Out of Move &amp; Action — spend your Hero Coin, drink a Potion, or click <strong>End Turn</strong>.
+        </div>
+      )}
       <div
         style={{
           display: 'flex',

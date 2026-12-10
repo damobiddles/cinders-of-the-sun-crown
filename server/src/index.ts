@@ -859,7 +859,7 @@ io.on('connection', (socket) => {
       const res = rooms.drinkPotion(boundRoom, boundPlayerId, payload.heroId, payload.potionId);
       if (!res.ok) return cb?.({ ok: false, error: res.reason });
       cb?.({ ok: true, summary: res.summary });
-      io.to(res.room.roomCode).emit('room:state', publicRoom(res.room));
+      broadcastAndScheduleAi(res.room.roomCode);
     }
   );
 

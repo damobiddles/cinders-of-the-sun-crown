@@ -1095,7 +1095,31 @@ export class RoomManager {
     const res = moveHeroToZone(hero, targetZone, room.room.round);
     if (!res.ok) return res;
     appendLog(room, res.event);
+    this.maybeAutoEndHeroTurn(room);
     return { ok: true, room };
+  }
+
+  private maybeAutoEndHeroTurn(room: GameRoomState): void {
+    if (room.phase !== 'COMBAT' || room.awaitingClashAck) return;
+    const actor = room.turnOrder[room.activeTurnIndex];
+    if (!actor || actor.side !== 'HERO') return;
+    const hero = room.heroes.find((h) => h.id === actor.id);
+    if (!hero || hero.isAiCompanion) return;
+    if (hero.moveRemaining > 0 || hero.actionRemaining > 0) return;
+
+    // Pause auto-end if the hero still has a usable Free Action (Hero Coin or Potion while hurt)
+    const last = hero.lastAttempt;
+    const hasUsableCoin = Boolean(
+      hero.heroCoins > 0 &&
+        last &&
+        ((!last.isHit && !last.rerolled) || (last.isHit && !last.ultimateAdded))
+    );
+    const hasUsablePotion = Boolean(
+      (hero.potions?.length ?? 0) > 0 && !hero.potionUsedThisTurn && hero.hp < hero.maxHp
+    );
+    if (hasUsableCoin || hasUsablePotion) return;
+
+    this.advanceTurn(room);
   }
 
   heroUseAbility(
@@ -1150,6 +1174,8 @@ export class RoomManager {
       room.awaitingClashAck = true;
     } else if (room.phase !== 'COMBAT') {
       room.awaitingClashAck = false;
+    } else {
+      this.maybeAutoEndHeroTurn(room);
     }
     return { ok: true, room };
   }
@@ -1169,6 +1195,7 @@ export class RoomManager {
     const res = attemptRecovery(hero, room.room.targetNumber, room.room.round);
     if (!res.ok) return res;
     appendLog(room, res.event);
+    this.maybeAutoEndHeroTurn(room);
     return { ok: true, room };
   }
 
@@ -1240,7 +1267,9 @@ export class RoomManager {
     });
     if (!res.ok) return res;
     appendLog(room, res.event);
-    this.checkEncounterOutcome(room);
+    if (!this.checkEncounterOutcome(room)) {
+      this.maybeAutoEndHeroTurn(room);
+    }
     return { ok: true, room };
   }
 
@@ -1424,6 +1453,7 @@ export class RoomManager {
       }
     }
     room.awaitingClashAck = false;
+    this.maybeAutoEndHeroTurn(room);
     return { ok: true, room };
   }
 
@@ -3302,6 +3332,7 @@ export class RoomManager {
         summary: res.summary,
         finalValue: res.healed,
       });
+      this.maybeAutoEndHeroTurn(room);
     } else if (room.overland) {
       room.overland.overlandLog.push(res.summary);
     }
