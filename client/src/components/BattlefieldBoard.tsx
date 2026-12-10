@@ -198,8 +198,34 @@ export const BattlefieldBoard: React.FC<Props> = React.memo(({
           />
         </div>
 
-        {(h.ailments?.length ?? 0) > 0 && (
+        {((h.ailments?.length ?? 0) > 0 || h.darkCurse) && (
           <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginTop: 4 }}>
+            {h.darkCurse && (
+              <span
+                className="badge"
+                title={
+                  h.darkCurse.stage === 'BITTEN'
+                    ? `Bitten! Reach a Town Temple within ${h.darkCurse.hexesLeft} hexes or transform!`
+                    : h.darkCurse.kind === 'WEREWOLF'
+                      ? 'Werewolf: +2 STR, +2 Melee DMG, -1 AC, Savage Claws'
+                      : 'Vampire: +2 DEX, +2 Lifesteal on hit'
+                }
+                style={{
+                  background: h.darkCurse.kind === 'WEREWOLF' ? 'rgba(120, 53, 15, 0.88)' : 'rgba(88, 28, 135, 0.88)',
+                  border: '1px solid rgba(251, 191, 36, 0.45)',
+                  color: '#fef3c7',
+                  fontSize: '0.6rem',
+                  padding: '1px 6px',
+                }}
+              >
+                {h.darkCurse.kind === 'WEREWOLF' ? '🐺' : '🦇'}{' '}
+                {h.darkCurse.stage === 'BITTEN'
+                  ? `Bitten (${h.darkCurse.hexesLeft})`
+                  : h.darkCurse.kind === 'WEREWOLF'
+                    ? 'Werewolf'
+                    : 'Vampire'}
+              </span>
+            )}
             {h.ailments.map((a) => (
               <span
                 key={a}

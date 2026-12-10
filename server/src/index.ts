@@ -493,7 +493,7 @@ io.on('connection', (socket) => {
     'town:action',
     (
       payload: {
-        action: 'PUB_REST' | 'TEMPLE_HEAL' | 'SHRINE_CLEANSE' | 'BUY_ITEM';
+        action: 'PUB_REST' | 'TEMPLE_HEAL' | 'SHRINE_CLEANSE' | 'TEMPLE_LIFT_CURSE' | 'BUY_ITEM';
         heroId?: string;
         itemId?: string;
       },

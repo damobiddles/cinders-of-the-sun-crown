@@ -983,3 +983,115 @@ export const SKILL_DILEMMA_EVENTS: OverlandTableTemplate[] = [
     ],
   },
 ];
+
+// ============================================================================
+// WEIRD & GOTHIC CURIOSITIES (d100 = 68-74) — 5 MEMORABLE SURPRISES
+// ============================================================================
+export const GOTHIC_CURIOSITY_EVENTS: OverlandTableTemplate[] = [
+  {
+    id: 'curiosity_phantom_carriage',
+    kind: 'OMEN',
+    title: 'The Phantom Carriage',
+    subtitle: 'Gothic Curiosity',
+    prose:
+      'Out of the swirling mist glides a lacquered black carriage drawn by two silent, translucent grey horses. Its lanterns burn pale violet. The door swings open by itself — no driver sits upon the box, yet velvet cushions and a sealed pouch beckon within.',
+    choices: [
+      {
+        id: 'board_phantom_carriage',
+        label: 'Climb Inside the Ghostly Carriage',
+        hint: 'Warps party to a random unknown hex in the fog + velvet keepsake (+30 XP & +1 Hero Coin each)!',
+      },
+      {
+        id: 'let_carriage_pass',
+        label: 'Step Back & Let It Roll By',
+        hint: 'Stay on your current hex (+15 XP)',
+      },
+    ],
+  },
+  {
+    id: 'curiosity_werewolf_stalker',
+    kind: 'OMEN',
+    title: 'Silver-Fang Werewolf in the Mist',
+    subtitle: 'Dark Affliction Encounter',
+    prose:
+      'Yellow eyes flare between the bare trees before a towering grey wolf-beast lunges out of the fog, jaws snapping with unnatural speed! One swift grapple could drive it back — or leave a burning moon-curse in your blood.',
+    choices: [
+      {
+        id: 'fend_werewolf',
+        label: 'Wrestle the Beast Back (CON)',
+        hint: 'CON vs TN 13: +1 Hero Coin & +40 XP! Fail → Bitten (6 hexes to Temple or transform into Werewolf!)',
+        statCheck: 'CON',
+        targetNumber: 13,
+      },
+      {
+        id: 'let_carriage_pass',
+        label: 'Hurl a Torch & Sprint Clear',
+        hint: 'Escape safely (+15 XP)',
+      },
+    ],
+  },
+  {
+    id: 'curiosity_vampire_noble',
+    kind: 'OMEN',
+    title: 'The Pale Lord of the Crossroads',
+    subtitle: 'Dark Affliction Encounter',
+    prose:
+      'A tall figure in a moth-eaten velvet cloak steps from beside a leaning gravestone, smiling with needle-sharp canines. "Warm blood on such a cold night," they whisper, their crimson gaze locking onto your party.',
+    choices: [
+      {
+        id: 'resist_vampire',
+        label: 'Break the Crimson Gaze (WIS)',
+        hint: 'WIS vs TN 13: +1 Hero Coin & +40 XP! Fail → Bitten (6 hexes to Temple or transform into Vampire!)',
+        statCheck: 'WIS',
+        targetNumber: 13,
+      },
+      {
+        id: 'let_carriage_pass',
+        label: 'Hold Up Cold Iron & Back Away',
+        hint: 'Escape safely (+15 XP)',
+      },
+    ],
+  },
+  {
+    id: 'curiosity_bone_dice_stranger',
+    kind: 'DILEMMA',
+    title: 'The Bone-Dice Peddler',
+    subtitle: 'Gothic Wager',
+    prose:
+      'A hooded skeleton sits cross-legged beside a milestone, rattling two ivory dice inside a tarnished goblet. "Ten gold coins, living ones. Roll high and take a relic from my cloak; roll low and I keep your silver."',
+    choices: [
+      {
+        id: 'gamble_bone_dice',
+        label: 'Wager 10g on the Bone Dice',
+        hint: 'Spend 10g: 11+ on d20 wins Exploding Loot! 10 or less loses the 10g.',
+      },
+      {
+        id: 'let_carriage_pass',
+        label: 'Decline Politely & Walk On',
+        hint: 'Keep your coin (+15 XP)',
+      },
+    ],
+  },
+  {
+    id: 'curiosity_moon_mirror_pond',
+    kind: 'OMEN',
+    title: 'The Moon-Mirror Pond',
+    subtitle: 'Otherworldly Reflection',
+    prose:
+      'A perfectly still black pool reflects a full moon even though tonight’s moon is only a pale crescent. Staring into your reflection feels like peering into another life.',
+    choices: [
+      {
+        id: 'check_stat_trap',
+        label: 'Gaze Deep Into the Reflection (WIS)',
+        hint: 'WIS vs TN 12: +1 Permanent Stat! Fail → 2 HP psychic chill',
+        statCheck: 'WIS',
+        targetNumber: 12,
+      },
+      {
+        id: 'drink',
+        label: 'Wash Your Face & Move On',
+        hint: 'Heal +4 HP all & cleanse Wild Ailments',
+      },
+    ],
+  },
+];

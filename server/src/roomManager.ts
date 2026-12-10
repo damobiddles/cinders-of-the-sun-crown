@@ -15,6 +15,7 @@ import {
   buyMerchantOffer,
   cleanseHeroAilments,
   clearHeroCombatStatuses,
+  cureHeroDarkCurse,
   drinkHeroPotion,
   generateProceduralLoot,
   getHeroAllAbilities,
@@ -2045,7 +2046,7 @@ export class RoomManager {
   townAction(
     roomCode: string,
     playerId: string,
-    action: 'PUB_REST' | 'TEMPLE_HEAL' | 'SHRINE_CLEANSE' | 'BUY_ITEM',
+    action: 'PUB_REST' | 'TEMPLE_HEAL' | 'SHRINE_CLEANSE' | 'TEMPLE_LIFT_CURSE' | 'BUY_ITEM',
     heroId?: string,
     itemId?: string,
     bypassVote = false
@@ -2057,7 +2058,7 @@ export class RoomManager {
     if (!room.players.some((p) => p.playerId === playerId)) {
       return { ok: false, reason: 'Player not in room.' };
     }
-    if (!bypassVote && action !== 'BUY_ITEM') {
+    if (!bypassVote && action !== 'BUY_ITEM' && action !== 'TEMPLE_LIFT_CURSE') {
       const label =
         action === 'PUB_REST'
           ? 'Rest at Tavern (Party)'
@@ -2066,11 +2067,28 @@ export class RoomManager {
             : 'Shrine Cleanse (Party)';
       const voteRes = this.submitPartyVote(room, playerId, 'TOWN_SERVICE', action, label);
       if (voteRes === 'VOTED') return { ok: true, room };
-    } else if (action !== 'BUY_ITEM') {
+    } else if (action !== 'BUY_ITEM' && action !== 'TEMPLE_LIFT_CURSE') {
       room.activeVote = null;
     }
 
     const payerHero = room.heroes.find((h) => h.ownerPlayerId === playerId) ?? room.heroes[0] ?? null;
+
+    if (action === 'TEMPLE_LIFT_CURSE') {
+      const target = room.heroes.find((h) => h.id === heroId) ?? room.heroes.find((h) => h.darkCurse);
+      if (!target || !target.darkCurse) {
+        return { ok: false, reason: 'No hero carries a Werewolf or Vampire curse.' };
+      }
+      const charge = chargePartyServiceGold(room.heroes, payerHero, 20);
+      if (!charge.ok) return { ok: false, reason: 'Temple Exorcism costs 20g total.' };
+      room.partyGold = syncPartyGoldTotal(room.heroes);
+      const kindName = target.darkCurse.kind === 'WEREWOLF' ? 'Werewolf' : 'Vampire';
+      cureHeroDarkCurse(target);
+      room.overland.overlandLog.push(
+        `Dawn-Priests lift the ${kindName} curse from ${target.name} (-20g)!`
+      );
+      saveCampaignToDisk(room);
+      return { ok: true, room };
+    }
 
     if (action === 'PUB_REST') {
       const charge = chargePartyServiceGold(room.heroes, payerHero, 15);

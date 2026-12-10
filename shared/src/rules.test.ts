@@ -32,6 +32,7 @@ import {
   clearHeroCombatStatuses,
   createEnemyFromBestiary,
   createHeroFromDraft,
+  cureHeroDarkCurse,
   digBuriedTreasure,
   drinkHeroPotion,
   equipFromBackpack,
@@ -41,6 +42,7 @@ import {
   getAverageGearScore,
   getEffectiveAC,
   getHeroAllAbilities,
+  getHeroStat,
   getValidEnemyTargetsForHero,
   getValidHeroTargetsForEnemy,
   grantTreasureMap,
@@ -49,6 +51,7 @@ import {
   resolveOverlandChoice,
   revealAroundHex,
   rollOverlandD100,
+  tickDarkCursesOnHexMove,
   scoutWildHex,
   getVisibleRoomIds,
   giveItemToAlly,
@@ -895,13 +898,13 @@ describe('Four Zones & ICRPG Rules Engine', () => {
       'p1'
     );
 
-    // d100 = 30 -> Story Beat
+    // d100 = 50 -> Story Beat / Omen
     const storyRes = rollOverlandD100({
       terrain: 'FOREST',
       partyLevel: 2,
       heroes: [hero],
       turnCount: 1,
-      rng: () => 0.29,
+      rng: () => 0.49,
     });
     assert.ok(storyRes.pendingEvent?.kind === 'STORY' || storyRes.pendingEvent?.kind === 'OMEN');
     overland.pendingEvent = storyRes.pendingEvent;
@@ -916,13 +919,13 @@ describe('Four Zones & ICRPG Rules Engine', () => {
     });
     assert.equal(resolved.ok, true);
 
-    // d100 = 50 -> Travelling Merchant (includes Torn Treasure Map)
+    // d100 = 58 -> Travelling Merchant (includes Torn Treasure Map)
     const merchRes = rollOverlandD100({
       terrain: 'ROAD',
       partyLevel: 3,
       heroes: [hero],
       turnCount: 2,
-      rng: () => 0.49,
+      rng: () => 0.57,
     });
     assert.equal(merchRes.pendingEvent?.kind, 'MERCHANT');
     assert.ok((merchRes.pendingEvent?.merchantOffers?.length ?? 0) >= 3);
@@ -1302,35 +1305,35 @@ describe('Four Zones & ICRPG Rules Engine', () => {
       assert.ok(jpRes.discoveredPathItem, 'Jackpot should unearth an unowned Path Relic');
     }
 
-    // 29-42: Bleakmoor biome-specific Story/Omen
+    // 47-55: Bleakmoor biome-specific Story/Omen
     const bmStory = rollOverlandD100({
       terrain: 'WITCHMOOR',
       partyLevel: 3,
       heroes: [hero],
       turnCount: 2,
       timeOfDay: 'DAY',
-      rng: () => 0.35, // d100 = 36
+      rng: () => 0.50, // d100 = 51
     });
     assert.ok(bmStory.pendingEvent?.id.startsWith('bm_'));
 
-    // 43-52: Travelling NPC in Bleakmoor favors Brother Corvus
+    // 56-59: Travelling NPC in Bleakmoor favors Brother Corvus
     const bmNpc = rollOverlandD100({
       terrain: 'WITCHMOOR',
       partyLevel: 3,
       heroes: [hero],
       turnCount: 3,
-      rng: () => 0.45, // d100 = 46, persona roll < 0.65 -> CORVUS
+      rng: () => 0.57, // d100 = 58, persona roll < 0.65 -> CORVUS
     });
     assert.equal(bmNpc.pendingEvent?.kind, 'MERCHANT');
     assert.ok(bmNpc.pendingEvent?.title.includes('Corvus'));
 
-    // 53-68: Live d20 Skill-Check Dilemma (Success vs. Failed Combat Escalation)
+    // 60-67: Live d20 Skill-Check Dilemma (Success vs. Failed Combat Escalation)
     const dilemma = rollOverlandD100({
       terrain: 'WITCHMOOR',
       partyLevel: 3,
       heroes: [hero],
-      turnCount: 4,
-      rng: () => 0.60, // d100 = 61
+      turnCount: 1,
+      rng: () => 0.62, // d100 = 63 -> (1+63)%4 = 0 (dilemma_bm_iron_lid with riskCombat)
     });
     assert.equal(dilemma.pendingEvent?.kind, 'DILEMMA');
     const combatChoice = dilemma.pendingEvent?.choices?.find((c) => c.statCheck && c.riskCombat);
@@ -1539,5 +1542,48 @@ describe('Four Zones & ICRPG Rules Engine', () => {
     assert.equal(mageSword!.stat, 'INT', 'Purple magical sword should use Mage INT when higher than STR');
     assert.ok(mageAb.some((a) => a.name === 'Dawnbreaker Nova'), 'Granted ability should still appear alongside sword swing');
     assert.ok(mageAb.some((a) => a.name === 'Arcane Bolt'), 'Mage spells should remain intact');
+  });
+
+  it('supports Phantom Carriage random map warp & Werewolf/Vampire 6-hex transformation curses with Temple cure', () => {
+    const overland = buildOverlandState();
+    const hero = makeWarrior();
+    const startHex = overland.currentHexId;
+
+    // 68-74: Gothic Curiosity -> Phantom Carriage warp
+    const curRoll = rollOverlandD100({
+      terrain: 'ROAD',
+      partyLevel: 2,
+      heroes: [hero],
+      turnCount: 0,
+      rng: () => 0.69, // d100 = 70 -> index 0 (curiosity_phantom_carriage)
+    });
+    assert.ok(curRoll.pendingEvent?.id.startsWith('curiosity_'));
+    overland.pendingEvent = curRoll.pendingEvent;
+    const warpRes = resolveOverlandChoice({
+      overland,
+      choiceId: 'board_phantom_carriage',
+      heroes: [hero],
+      partyGold: 20,
+      partyLevel: 2,
+      rng: () => 0.5,
+    });
+    assert.equal(warpRes.ok, true);
+    assert.notEqual(overland.currentHexId, startHex, 'Phantom Carriage should warp party to a new hex');
+
+    // Werewolf bite -> 6 hexes -> Transforms into Werewolf (+2 STR, -1 AC, Savage Claws) -> Temple Cure lifts it!
+    const baseStr = getHeroStat(hero, 'STR');
+    const baseAc = getEffectiveAC(hero);
+    hero.darkCurse = { kind: 'WEREWOLF', stage: 'BITTEN', hexesLeft: 6 };
+    for (let i = 0; i < 6; i += 1) {
+      tickDarkCursesOnHexMove([hero]);
+    }
+    assert.equal(hero.darkCurse.stage, 'TRANSFORMED');
+    assert.equal(getHeroStat(hero, 'STR'), baseStr + 2);
+    assert.equal(getEffectiveAC(hero), baseAc - 1);
+    assert.ok(getHeroAllAbilities(hero).some((a) => a.name === 'Savage Claws'));
+
+    assert.equal(cureHeroDarkCurse(hero), true);
+    assert.equal(hero.darkCurse, null);
+    assert.equal(getHeroStat(hero, 'STR'), baseStr);
   });
 });

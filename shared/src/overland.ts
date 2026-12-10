@@ -9,7 +9,7 @@ import type {
   TerrainType,
   TimeOfDay,
 } from './types.js';
-import { defaultRng, uid, type RngFn } from './rules.js';
+import { defaultRng, tickDarkCursesOnHexMove, uid, type RngFn } from './rules.js';
 import {
   buildInitialLandmarks,
   buildInitialRoamingBosses,
@@ -537,6 +537,10 @@ export function movePartyToHex(params: {
   const questUpdates = advanceQuestsOnHexMove(overland, target);
   if (questUpdates.length > 0) {
     overland.overlandLog.push(...questUpdates);
+  }
+  const curseNotes = tickDarkCursesOnHexMove(heroes);
+  if (curseNotes.length > 0) {
+    overland.overlandLog.push(...curseNotes);
   }
 
   overland.inCrookedRaven = false;

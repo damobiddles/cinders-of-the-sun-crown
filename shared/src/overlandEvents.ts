@@ -26,6 +26,7 @@ import { generateProceduralLoot, rollExplodingRarity } from './lootGenerator.js'
 import { rollUnownedPathItem } from './paths.js';
 import {
   ATMOSPHERIC_FLAVOR_BY_TERRAIN,
+  GOTHIC_CURIOSITY_EVENTS,
   JACKPOT_EVENTS,
   NIGHT_ATMOSPHERIC_LINES,
   SKILL_DILEMMA_EVENTS,
@@ -721,9 +722,9 @@ export function rollOverlandD100(params: {
   } = params;
   const roll = rollDie(100, rng);
   const isRoad = terrain === 'ROAD' || terrain === 'GRASSLAND';
-  const ambushStart = (isRoad ? 85 : 79) + (scouted ? 6 : 0);
+  const ambushStart = (isRoad ? 86 : 82) + (scouted ? 5 : 0);
 
-  // 01-02: RARE JACKPOT DISCOVERY! (Path Relic, Legendary Shrine, or Sun-Crown Vault)
+  // 01-02 (2%): RARE JACKPOT DISCOVERY! (Path Relic, Legendary Shrine, or Sun-Crown Vault)
   if (roll <= 2) {
     const pick = pickBiomeUnseen(JACKPOT_EVENTS, terrain, timeOfDay, seenEventIds, turnCount + roll);
     return {
@@ -745,16 +746,16 @@ export function rollOverlandD100(params: {
     };
   }
 
-  // 03-28: Fast Atmospheric March & Micro-Finds (no modal)
-  if (roll <= 28) {
+  // 03-46 (44%): Smooth Uninterrupted Atmospheric March & Occasional Micro-Finds (no modal!)
+  if (roll <= 46) {
     const lines =
       timeOfDay === 'NIGHT' && roll % 3 === 0
         ? NIGHT_ATMOSPHERIC_LINES
         : ATMOSPHERIC_FLAVOR_BY_TERRAIN[terrain] ?? [`Steady march across the ${terrain.toLowerCase()}.`];
     const flavor = lines[(turnCount + roll) % lines.length];
 
-    // 03-10: Small lucky micro-find (stray silver, wild herbs, or trail cairn)
-    if (roll <= 6) {
+    // 03-08: Small lucky coin find
+    if (roll <= 8) {
       const strayGold = 10 + partyLevel * 2;
       return {
         roll,
@@ -765,7 +766,8 @@ export function rollOverlandD100(params: {
         pendingEvent: null,
       };
     }
-    if (roll <= 10) {
+    // 09-14: Wild healing herbs
+    if (roll <= 14) {
       for (const h of heroes) {
         h.hp = Math.min(h.maxHp, h.hp + 2);
       }
@@ -789,8 +791,8 @@ export function rollOverlandD100(params: {
     };
   }
 
-  // 29-42: Biome- & Night-Aware Story Beat / Supernatural Omen (28 unique events)
-  if (roll <= 42) {
+  // 47-55 (9%): Biome- & Night-Aware Story Beat / Supernatural Omen
+  if (roll <= 55) {
     const pick = pickBiomeUnseen(STORY_AND_OMEN_EVENTS, terrain, timeOfDay, seenEventIds, turnCount + roll);
     return {
       roll,
@@ -811,8 +813,8 @@ export function rollOverlandD100(params: {
     };
   }
 
-  // 43-52: 5 Distinct Travelling NPCs (biome- & night-weighted)
-  if (roll <= 52) {
+  // 56-59 (4%): 5 Distinct Travelling NPCs (rarer so every merchant feels special!)
+  if (roll <= 59) {
     const merchant = buildTravellingMerchantEvent(partyLevel, roll, terrain, timeOfDay, rng);
     return {
       roll,
@@ -824,8 +826,8 @@ export function rollOverlandD100(params: {
     };
   }
 
-  // 53-68: Live d20 Skill-Check Dilemmas (22 unique biome/night dilemmas)
-  if (roll <= 68) {
+  // 60-67 (8%): Live d20 Skill-Check Dilemmas
+  if (roll <= 67) {
     const pick = pickBiomeUnseen(SKILL_DILEMMA_EVENTS, terrain, timeOfDay, seenEventIds, turnCount + roll);
     return {
       roll,
@@ -836,6 +838,28 @@ export function rollOverlandD100(params: {
       pendingEvent: {
         id: `${pick.id}_${uid('ev', rng)}`,
         kind: 'DILEMMA',
+        d100Roll: roll,
+        title: pick.title,
+        subtitle: pick.subtitle,
+        prose: pick.prose,
+        choices: pick.choices,
+        resolved: false,
+      },
+    };
+  }
+
+  // 68-74 (7%): Weird & Gothic Curiosities (Phantom Carriage, Werewolf/Vampire Bites, Bone-Dice Stranger!)
+  if (roll <= 74) {
+    const pick = pickBiomeUnseen(GOTHIC_CURIOSITY_EVENTS, terrain, timeOfDay, seenEventIds, turnCount + roll);
+    return {
+      roll,
+      isAmbush: false,
+      xpGain: 0,
+      goldGain: 0,
+      summary: `[d100=${roll}] Strange Encounter: ${pick.title}!`,
+      pendingEvent: {
+        id: `${pick.id}_${uid('cur', rng)}`,
+        kind: pick.kind === 'DILEMMA' ? 'DILEMMA' : 'OMEN',
         d100Roll: roll,
         title: pick.title,
         subtitle: pick.subtitle,
@@ -1008,10 +1032,25 @@ export function resolveOverlandChoice(params: {
         const cleansed = cleanseHeroAilments(heroes);
         xpGain = 30;
         outcomeText = `SUCCESS (${rollTag})! Party restores +5 HP${cleansed > 0 ? ` and cures ${cleansed} Wild Ailment(s)` : ''} (+30 XP)!`;
+      } else if (choiceId === 'fend_werewolf' || choiceId === 'resist_vampire') {
+        for (const h of heroes) h.heroCoins = Math.min(3, h.heroCoins + 1);
+        xpGain = 40;
+        outcomeText = `SUCCESS (${rollTag})! You drive the creature back into the night! Every hero gains +1 Hero Coin & +40 XP!`;
       }
     } else {
       // FAILED SKILL CHECK — real tabletop stakes!
-      if (choiceMeta.riskCombat) {
+      if (choiceId === 'fend_werewolf' || choiceId === 'resist_vampire') {
+        const curseKind = choiceId === 'fend_werewolf' ? 'WEREWOLF' : 'VAMPIRE';
+        const victim =
+          heroes.find((h) => !h.darkCurse) ?? bestHero ?? heroes[0];
+        if (victim) {
+          victim.hp = Math.max(1, victim.hp - 2);
+          victim.darkCurse = { kind: curseKind, stage: 'BITTEN', hexesLeft: 6 };
+        }
+        xpGain = 20;
+        const icon = curseKind === 'WEREWOLF' ? '🐺' : '🦇';
+        outcomeText = `FAILED (${rollTag})! ${icon} ${victim?.name ?? 'A hero'} is BITTEN by the ${curseKind.toLowerCase()} (-2 HP)! Reach a Town Temple within 6 hexes or transform!`;
+      } else if (choiceMeta.riskCombat) {
         triggerCombat = true;
         ev.escalatedCombat = true;
         xpGain = 10;
@@ -1029,6 +1068,39 @@ export function resolveOverlandChoice(params: {
         xpGain = 15;
         outcomeText = `FAILED (${rollTag})! A hazard snaps for 2 HP to the party, though you salvage ${g}g & +15 XP.`;
       }
+    }
+  } else if (choiceId === 'board_phantom_carriage') {
+    const allPassable = Object.values(overland.hexes).filter(
+      (h) => h.passable && h.id !== overland.currentHexId && !h.settlementId && !h.dungeonId
+    );
+    const unexplored = allPassable.filter((h) => !h.visited);
+    const pool = unexplored.length > 0 ? unexplored : allPassable;
+    if (pool.length > 0) {
+      const dest = pool[Math.floor(rng() * pool.length)];
+      overland.currentHexId = dest.id;
+      dest.visited = true;
+    }
+    for (const h of heroes) h.heroCoins = Math.min(3, h.heroCoins + 1);
+    xpGain = 30;
+    const marked = rng() < 0.35 ? grantTreasureMap(overland, rng) : null;
+    outcomeText = `The ghostly horses gallop through cold mist and vanish! You step out at an unfamiliar stretch of wilds (${overland.currentHexId}) — inside the velvet pouch rest +1 Hero Coin each & +30 XP${marked ? `, plus a Buried Treasure ✕ marked at (${marked})!` : '!'}`;
+  } else if (choiceId === 'let_carriage_pass') {
+    xpGain = 15;
+    outcomeText = 'You hold your ground as the eerie presence fades into the fog (+15 XP).';
+  } else if (choiceId === 'gamble_bone_dice') {
+    if (partyGold < 10) return { ok: false, reason: 'Requires 10g.' };
+    newGold -= 10;
+    const d20 = rollDie(20, rng);
+    if (d20 >= 11) {
+      const { rarity, exploded } = rollExplodingRarity(partyLevel + 1, d20 === 20, rng);
+      const relic = generateProceduralLoot(rarity, exploded, rng);
+      const recipient = heroes[Math.floor(rng() * Math.max(1, heroes.length))] ?? heroes[0];
+      const place = recipient ? applyLootToHero(recipient, relic) : 'BACKPACK';
+      xpGain = 30;
+      outcomeText = `Bone Dice roll d20(${d20}) — YOU WIN! The skeleton cackles and hands ${relic.name} (${relic.rarity ?? 'BLUE'}) to ${recipient?.name ?? 'party'} (${place}) + 30 XP!`;
+    } else {
+      xpGain = 15;
+      outcomeText = `Bone Dice roll d20(${d20}) — the skeleton sweeps up your 10g with a bony grin (+15 XP).`;
     }
   } else if (choiceId === 'jackpot_path_relic') {
     const pathItem = rollUnownedPathItem(heroes, undefined, rng);

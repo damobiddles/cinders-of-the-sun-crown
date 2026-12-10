@@ -32,7 +32,7 @@ interface Props {
   quests: GhostQuestState[];
   bounties: BountyState[];
   onAction: (
-    action: 'PUB_REST' | 'TEMPLE_HEAL' | 'SHRINE_CLEANSE' | 'BUY_ITEM',
+    action: 'PUB_REST' | 'TEMPLE_HEAL' | 'SHRINE_CLEANSE' | 'TEMPLE_LIFT_CURSE' | 'BUY_ITEM',
     heroId?: string,
     itemId?: string
   ) => void;
@@ -556,6 +556,38 @@ export const TownHubModal: React.FC<Props> = ({
                 <HeartPulse size={15} /> Full Party Heal (20g)
               </button>
             </div>
+
+            {heroes.some((h) => Boolean(h.darkCurse)) && (
+              <div className="parchment-card" style={{ padding: 16, borderColor: 'rgba(248, 113, 113, 0.5)' }}>
+                <strong style={{ color: '#fca5a5' }}>Dawn-Temple Exorcism — Lift Dark Curse (20g)</strong>
+                <div style={{ fontSize: '0.82rem', color: '#cbd5e1', marginBottom: 10 }}>
+                  Purify a Werewolf or Vampire bite before transformation — or lift a full transformation if you wish to return to mortal form.
+                </div>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  {heroes
+                    .filter((h) => Boolean(h.darkCurse))
+                    .map((h) => {
+                      const c = h.darkCurse!;
+                      const icon = c.kind === 'WEREWOLF' ? '🐺' : '🦇';
+                      const label =
+                        c.stage === 'BITTEN'
+                          ? `${icon} Cure ${h.name}'s Bite (${c.hexesLeft} hexes left) — 20g`
+                          : `${icon} Lift ${h.name}'s ${c.kind === 'WEREWOLF' ? 'Werewolf' : 'Vampire'} Curse — 20g`;
+                      return (
+                        <button
+                          key={h.id}
+                          type="button"
+                          className="btn btn-gold"
+                          disabled={partyGold < 20}
+                          onClick={() => onAction('TEMPLE_LIFT_CURSE', h.id)}
+                        >
+                          {label}
+                        </button>
+                      );
+                    })}
+                </div>
+              </div>
+            )}
 
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 10 }}>
               {filteredItems.map((item) => (

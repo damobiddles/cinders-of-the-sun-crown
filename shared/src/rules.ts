@@ -45,6 +45,38 @@ export function inflictHeroAilment(hero: Hero, ailment: AilmentType): boolean {
   return true;
 }
 
+export function tickDarkCursesOnHexMove(heroes: Hero[]): string[] {
+  const notes: string[] = [];
+  for (const h of heroes) {
+    if (!h.darkCurse || h.darkCurse.stage !== 'BITTEN') continue;
+    h.darkCurse.hexesLeft = Math.max(0, h.darkCurse.hexesLeft - 1);
+    if (h.darkCurse.hexesLeft <= 0) {
+      h.darkCurse.stage = 'TRANSFORMED';
+      if (h.darkCurse.kind === 'WEREWOLF') {
+        notes.push(
+          `🐺 TRANSFORMATION! ${h.name} howls under the moon and becomes a WEREWOLF (+2 STR, +2 Melee DMG, -1 AC, Savage Claws)! Visit any Town Temple to lift the curse.`
+        );
+      } else {
+        notes.push(
+          `🦇 TRANSFORMATION! ${h.name}'s pulse stills as they become a VAMPIRE (+2 DEX, +2 Lifesteal on hit)! Visit any Town Temple to lift the curse.`
+        );
+      }
+    } else if (h.darkCurse.hexesLeft <= 2) {
+      const icon = h.darkCurse.kind === 'WEREWOLF' ? '🐺' : '🦇';
+      notes.push(
+        `${icon} ${h.name}'s ${h.darkCurse.kind.toLowerCase()} bite burns! Reach a Town Temple within ${h.darkCurse.hexesLeft} hex${h.darkCurse.hexesLeft === 1 ? '' : 'es'} or transform!`
+      );
+    }
+  }
+  return notes;
+}
+
+export function cureHeroDarkCurse(hero: Hero): boolean {
+  if (!hero.darkCurse) return false;
+  hero.darkCurse = null;
+  return true;
+}
+
 export function cleanseHeroAilments(heroes: Hero[]): number {
   let count = 0;
   for (const h of heroes) {
@@ -211,9 +243,28 @@ export function getHeroAllAbilities(hero: Hero): Ability[] {
   const grantedPath = (hero.pathItems ?? [])
     .map((item) => item.grantedAbility)
     .filter((ab): ab is Ability => Boolean(ab));
+  const curseAbilities: Ability[] =
+    hero.darkCurse?.stage === 'TRANSFORMED' && hero.darkCurse.kind === 'WEREWOLF'
+      ? [
+          {
+            id: 'werewolf_savage_claws',
+            name: 'Savage Claws',
+            kind: 'MELEE',
+            stat: 'STR',
+            effortDie: 8,
+            targetScope: 'ENEMY',
+            difficultyOffset: 0,
+            bonusDamage: 2,
+            cooldownMax: 0,
+            cooldownRemaining: 0,
+            description: 'Lycanthrope fury: rend a foe with razor claws (d8+2 STR Melee).',
+          },
+        ]
+      : [];
   return [
     ...(extraWeaponStrike ? [extraWeaponStrike] : []),
     ...baseAbilities,
+    ...curseAbilities,
     ...grantedLoot,
     ...grantedPath,
   ];
@@ -226,13 +277,21 @@ export function getHeroCritThreshold(hero: Hero): number {
 
 export function getHeroLifesteal(hero: Hero): number {
   const allGear = [...hero.loot, ...(hero.pathItems ?? [])];
-  return allGear.reduce((sum, item) => sum + (item.lifestealOnHit ?? 0), 0);
+  const gearSteal = allGear.reduce((sum, item) => sum + (item.lifestealOnHit ?? 0), 0);
+  const vampSteal =
+    hero.darkCurse?.stage === 'TRANSFORMED' && hero.darkCurse.kind === 'VAMPIRE' ? 2 : 0;
+  return gearSteal + vampSteal;
 }
 
 export function getHeroStat(hero: Hero, stat: StatKey): number {
   const allGear = [...hero.loot, ...(hero.pathItems ?? [])];
   const lootBonus = allGear.reduce((sum, item) => sum + (item.statBonus?.[stat] ?? 0), 0);
-  return hero.stats[stat] + lootBonus;
+  const curseBonus =
+    hero.darkCurse?.stage === 'TRANSFORMED'
+      ? (hero.darkCurse.kind === 'WEREWOLF' && stat === 'STR' ? 2 : 0) +
+        (hero.darkCurse.kind === 'VAMPIRE' && stat === 'DEX' ? 2 : 0)
+      : 0;
+  return hero.stats[stat] + lootBonus + curseBonus;
 }
 
 export function getActiveZoneSynergy(hero: Hero): string | null {
@@ -259,6 +318,8 @@ export function getEffectiveAC(hero: Hero, allHeroes?: Hero[]): number {
   const synergyAc = hero.classId === 'WARRIOR' && hero.zone === 'DEFENSIVE' ? 1 : 0;
   const lastStandAc = allHeroes && isLastStandActive(hero, allHeroes) ? 2 : 0;
   const mirePenalty = hero.ailments?.includes('MIRE_ROT') ? 1 : 0;
+  const werewolfPenalty =
+    hero.darkCurse?.stage === 'TRANSFORMED' && hero.darkCurse.kind === 'WEREWOLF' ? 1 : 0;
   return (
     10 +
     con +
@@ -268,7 +329,8 @@ export function getEffectiveAC(hero: Hero, allHeroes?: Hero[]): number {
     ZONE_META[hero.zone].acMod +
     synergyAc +
     lastStandAc -
-    mirePenalty
+    mirePenalty -
+    werewolfPenalty
   );
 }
 
@@ -408,6 +470,12 @@ function getHeroEffortBonus(hero: Hero, kind: AbilityKind): number {
     return sum + b;
   }, 0);
   const pathMastery = (hero.pathItems?.length ?? 0) >= 6 ? 2 : 0;
+  const werewolfMelee =
+    hero.darkCurse?.stage === 'TRANSFORMED' &&
+    hero.darkCurse.kind === 'WEREWOLF' &&
+    kind === 'MELEE'
+      ? 2
+      : 0;
   const rangerSynergy = hero.classId === 'RANGER' && hero.zone === 'RANGED' && kind === 'BALLISTIC' ? 1 : 0;
   const clericSynergy =
     hero.classId === 'CLERIC' &&
@@ -416,7 +484,7 @@ function getHeroEffortBonus(hero: Hero, kind: AbilityKind): number {
       ? 1
       : 0;
   const frostPenalty = hero.ailments?.includes('FROST_CHILL') ? 1 : 0;
-  return lootSum + pathMastery + (hero.effortBonusLevel ?? 0) + rangerSynergy + clericSynergy - frostPenalty;
+  return lootSum + pathMastery + werewolfMelee + (hero.effortBonusLevel ?? 0) + rangerSynergy + clericSynergy - frostPenalty;
 }
 
 export function resolveHeroAbility(params: {

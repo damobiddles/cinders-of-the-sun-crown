@@ -118,6 +118,12 @@ export interface PendingPathDiscovery {
   sourceLabel: string;
 }
 
+export interface DarkCurseState {
+  kind: 'WEREWOLF' | 'VAMPIRE';
+  stage: 'BITTEN' | 'TRANSFORMED';
+  hexesLeft: number;
+}
+
 export interface PotionItem {
   id: string;
   name: string;
@@ -195,6 +201,7 @@ export interface Hero {
   pathItems?: PathItem[]; // Dedicated 6-Slot Path Altar
   pathTitle?: string | null; // Earned at 6/6 Path Mastery
   ailments: AilmentType[];
+  darkCurse?: DarkCurseState | null;
   bleedRounds?: number;
   poisonRounds?: number;
   webbedRounds?: number;

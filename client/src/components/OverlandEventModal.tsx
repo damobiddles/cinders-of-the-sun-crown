@@ -214,7 +214,7 @@ export const OverlandEventModal: React.FC<Props> = ({
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginBottom: 8 }}>
             {event.choices.map((c) => {
               const goldCost =
-                c.id === 'tip' || c.id === 'tip_map' || c.id === 'offer' ? 10 : 0;
+                c.id === 'tip' || c.id === 'tip_map' || c.id === 'offer' || c.id === 'gamble_bone_dice' ? 10 : 0;
               const cannotAfford = goldCost > 0 && partyGold < goldCost;
               const voters =
                 activeVote?.kind === 'OVERLAND_EVENT_CHOICE'
