@@ -528,8 +528,15 @@ export default function App() {
           );
         }
 
-        if (primaryEvt.isCrit) {
-          triggerBanner('NAT 20 ULTIMATE!', primaryEvt.summary, 'GOLD');
+        // Delay NAT 20 / Crit banners until the 3D dice finish spinning so alerts never spoil the roll!
+        // Duel Clash crits fire via DuelClashOverlay.onImpact right after the dice settle.
+        if (primaryEvt.isCrit && clashEvents.length === 0) {
+          const delayMs = primaryEvt.d20Roll !== undefined ? 1450 : 0;
+          scheduleTimer(
+            'critBanner',
+            () => triggerBanner('NAT 20 ULTIMATE!', primaryEvt.summary, 'GOLD'),
+            delayMs
+          );
         } else if (latest.vfxKind === 'HAZARD') {
           triggerBanner('ROOM HAZARD!', latest.summary, 'CRIMSON');
         }
@@ -1031,6 +1038,11 @@ export default function App() {
             heroes={room.heroes}
             canContinue={canContinueClash}
             continueOwnerLabel={continueOwnerLabel}
+            onImpact={(evt) => {
+              if (evt.isCrit) {
+                triggerBanner('NAT 20 ULTIMATE!', evt.summary, 'GOLD');
+              }
+            }}
             onFinalBlowImpact={() => {
               triggerVictoryHornOnce(
                 pendingVictory?.id,

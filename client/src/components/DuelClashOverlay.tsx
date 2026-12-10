@@ -13,6 +13,7 @@ interface Props {
   heroes: Hero[];
   canContinue?: boolean;
   continueOwnerLabel?: string;
+  onImpact?: (event: CombatEvent) => void;
   onFinalBlowImpact?: () => void;
   onContinue: () => void;
 }
@@ -34,6 +35,7 @@ export const DuelClashOverlay: React.FC<Props> = ({
   heroes,
   canContinue = true,
   continueOwnerLabel,
+  onImpact,
   onFinalBlowImpact,
   onContinue,
 }) => {
@@ -89,6 +91,7 @@ export const DuelClashOverlay: React.FC<Props> = ({
     // ~750ms suspense pause after dice land face-up before the flourish hits
     const tImpact = setTimeout(() => {
       soundEngine.playClashImpact(event, targetHeroPortrait);
+      onImpact?.(event);
       setStage((s) => (s < 4 ? 4 : s));
       // ~650ms after flourish, smoothly fade up Continue ->
       const tContinue = setTimeout(() => {
@@ -97,7 +100,7 @@ export const DuelClashOverlay: React.FC<Props> = ({
       settledTimersRef.current.push(tContinue);
     }, 750);
     settledTimersRef.current.push(tImpact);
-  }, [event, targetHeroPortrait]);
+  }, [event, targetHeroPortrait, onImpact]);
 
   useEffect(() => {
     if (stage < 5 || !canContinue) return;
