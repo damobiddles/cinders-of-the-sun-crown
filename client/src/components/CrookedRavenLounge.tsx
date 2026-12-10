@@ -1,0 +1,578 @@
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  BLUE_FEATHER_GHOSTS,
+  type GhostQuestState,
+  type Hero,
+} from '@four-zones/shared';
+import {
+  Beer,
+  Dices,
+  DoorOpen,
+  MessageCircle,
+  MessageCircleOff,
+  Music,
+  ScrollText,
+  SkipForward,
+  Volume2,
+  X,
+} from 'lucide-react';
+import { soundEngine } from '../audio/soundEngine.ts';
+
+interface Props {
+  heroes: Hero[];
+  partyGold: number;
+  quests: GhostQuestState[];
+  recentLog: string[];
+  onPlayGhostDice: (ghostId: string, heroId: string, wager: number) => void;
+  onAcceptQuest: (questId: string) => void;
+  onTurnInQuest: (questId: string, heroId: string) => void;
+  onBuyGhostRound: () => void;
+  onLeave: () => void;
+}
+
+interface SmokePuff {
+  x: number;
+  y: number;
+  r: number;
+  vx: number;
+  vy: number;
+  alpha: number;
+  life: number;
+  maxLife: number;
+}
+
+interface GlowMote {
+  x: number;
+  y: number;
+  r: number;
+  vx: number;
+  vy: number;
+  phase: number;
+  color: string;
+}
+
+export const CrookedRavenLounge: React.FC<Props> = ({
+  heroes,
+  partyGold,
+  quests,
+  recentLog,
+  onPlayGhostDice,
+  onAcceptQuest,
+  onTurnInQuest,
+  onBuyGhostRound,
+  onLeave,
+}) => {
+  const [bgSrc, setBgSrc] = useState('/assets/art/crooked-raven-interior.webp');
+  const [drawer, setDrawer] = useState<'NONE' | 'DICE' | 'QUESTS'>('NONE');
+  const [selectedHeroId, setSelectedHeroId] = useState<string>(heroes[0]?.id ?? '');
+  const [selectedGhostId, setSelectedGhostId] = useState<string>(BLUE_FEATHER_GHOSTS[0]?.id ?? 'liblo');
+  const [wager, setWager] = useState<number>(10);
+  const [volume, setVolume] = useState<number>(0.55);
+  const [chatterMuted, setChatterMuted] = useState<boolean>(false);
+  const [trackTitle, setTrackTitle] = useState<string>(() => soundEngine.getTavernTrackTitle());
+
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const selectedHero = heroes.find((h) => h.id === selectedHeroId) ?? heroes[0];
+  const latestDiceLine = [...recentLog]
+    .reverse()
+    .find((line) => line.includes('Dice') || line.includes('2d6') || line.includes('wager') || line.includes('Liblo'));
+
+  // Start ambient tavern music + random unattributed natural voice chatter on mount
+  useEffect(() => {
+    soundEngine.startTavernLounge(volume);
+    const unsub = soundEngine.onTavernTrackChange(setTrackTitle);
+    return () => {
+      unsub();
+      soundEngine.stopTavernLounge();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Live animated wafting smoke & glowing magical motes
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    let animId = 0;
+    let w = (canvas.width = window.innerWidth);
+    let h = (canvas.height = window.innerHeight);
+
+    const onResize = () => {
+      w = canvas.width = window.innerWidth;
+      h = canvas.height = window.innerHeight;
+    };
+    window.addEventListener('resize', onResize);
+
+    const smokePuffs: SmokePuff[] = Array.from({ length: 18 }, () => ({
+      x: Math.random() * w,
+      y: h * (0.35 + Math.random() * 0.65),
+      r: 55 + Math.random() * 110,
+      vx: -0.18 + Math.random() * 0.42,
+      vy: -0.22 - Math.random() * 0.35,
+      alpha: 0.03 + Math.random() * 0.045,
+      life: Math.random() * 600,
+      maxLife: 450 + Math.random() * 350,
+    }));
+
+    const motes: GlowMote[] = Array.from({ length: 42 }, (_, i) => ({
+      x: Math.random() * w,
+      y: Math.random() * h,
+      r: 1.5 + Math.random() * 2.8,
+      vx: -0.2 + Math.random() * 0.4,
+      vy: -0.18 - Math.random() * 0.42,
+      phase: Math.random() * Math.PI * 2,
+      color: i % 3 === 0 ? '147, 197, 253' : i % 3 === 1 ? '253, 224, 71' : '196, 181, 253',
+    }));
+
+    const tick = (t: number) => {
+      ctx.clearRect(0, 0, w, h);
+
+      // Soft wafting smoke wisps
+      for (const s of smokePuffs) {
+        s.x += s.vx + Math.sin(t * 0.0005 + s.y * 0.01) * 0.16;
+        s.y += s.vy;
+        s.life += 1;
+        if (s.y < -s.r || s.life > s.maxLife) {
+          s.x = Math.random() * w;
+          s.y = h + s.r * 0.5;
+          s.life = 0;
+        }
+        const fade = Math.sin((s.life / s.maxLife) * Math.PI);
+        const grad = ctx.createRadialGradient(s.x, s.y, s.r * 0.1, s.x, s.y, s.r);
+        grad.addColorStop(0, `rgba(216, 224, 240, ${s.alpha * fade})`);
+        grad.addColorStop(1, 'rgba(216, 224, 240, 0)');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Magical glowing motes & embers
+      for (const m of motes) {
+        m.x += m.vx + Math.sin(t * 0.001 + m.phase) * 0.25;
+        m.y += m.vy;
+        if (m.y < -12) {
+          m.y = h + 12;
+          m.x = Math.random() * w;
+        }
+        if (m.x < -12) m.x = w + 12;
+        if (m.x > w + 12) m.x = -12;
+
+        const twinkle = 0.45 + 0.55 * Math.sin(t * 0.0028 + m.phase);
+        const glow = ctx.createRadialGradient(m.x, m.y, 0.2, m.x, m.y, m.r * 4.2);
+        glow.addColorStop(0, `rgba(${m.color}, ${0.85 * twinkle})`);
+        glow.addColorStop(0.45, `rgba(${m.color}, ${0.32 * twinkle})`);
+        glow.addColorStop(1, `rgba(${m.color}, 0)`);
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.arc(m.x, m.y, m.r * 4.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      animId = requestAnimationFrame(tick);
+    };
+
+    animId = requestAnimationFrame(tick);
+    return () => {
+      cancelAnimationFrame(animId);
+      window.removeEventListener('resize', onResize);
+    };
+  }, []);
+
+  const readyOrActiveQuests = quests.filter((q) => q.status !== 'COMPLETED');
+
+  return (
+    <div
+      role="dialog"
+      aria-label="The Crooked Raven Tavern Lounge"
+      style={{
+        position: 'fixed',
+        inset: 0,
+        zIndex: 65,
+        background: '#080a10',
+        overflow: 'hidden',
+      }}
+    >
+      {/* Full-Bleed Tavern Artwork */}
+      <img
+        src={bgSrc}
+        alt="The Crooked Raven Tavern"
+        onError={() => {
+          if (bgSrc !== '/assets/art/crooked-raven.webp') {
+            setBgSrc('/assets/art/crooked-raven.webp');
+          }
+        }}
+        style={{
+          position: 'absolute',
+          inset: 0,
+          width: '100%',
+          height: '100%',
+          objectFit: 'cover',
+          filter: 'brightness(0.84) saturate(1.06)',
+        }}
+      />
+
+      {/* Warm Hearth & Edge Vignette */}
+      <div
+        aria-hidden="true"
+        style={{
+          position: 'absolute',
+          inset: 0,
+          background:
+            'radial-gradient(ellipse at 50% 45%, rgba(251, 191, 36, 0.06) 0%, rgba(8, 10, 18, 0.42) 68%, rgba(6, 8, 14, 0.82) 100%)',
+          pointerEvents: 'none',
+        }}
+      />
+
+      {/* Animated Wafting Smoke & Magical Glowing Motes */}
+      <canvas
+        ref={canvasRef}
+        aria-hidden="true"
+        style={{
+          position: 'absolute',
+          inset: 0,
+          width: '100%',
+          height: '100%',
+          pointerEvents: 'none',
+        }}
+      />
+
+      {/* Subtle Top-Left Tavern Plaque */}
+      <div
+        style={{
+          position: 'absolute',
+          top: 18,
+          left: 20,
+          zIndex: 3,
+          padding: '10px 16px',
+          borderRadius: 12,
+          background: 'rgba(11, 14, 24, 0.72)',
+          border: '1px solid rgba(191, 167, 238, 0.32)',
+          backdropFilter: 'blur(8px)',
+          maxWidth: 'min(420px, 90vw)',
+        }}
+      >
+        <div style={{ fontSize: '0.68rem', textTransform: 'uppercase', letterSpacing: '0.1em', color: '#c4b5fd', fontWeight: 700 }}>
+          Hidden Forest-Lake Sanctuary
+        </div>
+        <h1 className="font-display" style={{ margin: '2px 0 2px', fontSize: '1.3rem', color: '#fde68a' }}>
+          The Crooked Raven
+        </h1>
+        <div style={{ fontSize: '0.76rem', color: '#cbd5e1', fontStyle: 'italic' }}>
+          Pull up a stool, listen to old friends chatter by the hearth, and roll the bones.
+        </div>
+      </div>
+
+      {/* Top-Right Now Playing Pill */}
+      <div
+        style={{
+          position: 'absolute',
+          top: 18,
+          right: 20,
+          zIndex: 3,
+          display: 'flex',
+          alignItems: 'center',
+          gap: 8,
+          padding: '7px 12px',
+          borderRadius: 999,
+          background: 'rgba(11, 14, 24, 0.72)',
+          border: '1px solid rgba(191, 167, 238, 0.28)',
+          backdropFilter: 'blur(8px)',
+          fontSize: '0.76rem',
+          color: '#e2e8f0',
+        }}
+      >
+        <Music size={13} color="#c4b5fd" />
+        <span>{trackTitle}</span>
+        <button
+          type="button"
+          className="btn"
+          style={{ padding: '2px 7px', fontSize: '0.7rem', minHeight: 24 }}
+          title="Next tavern track"
+          onClick={() => setTrackTitle(soundEngine.nextTavernTrack())}
+        >
+          <SkipForward size={12} />
+        </button>
+      </div>
+
+      {/* Compact Floating Corner Drawer: 2d6 Tavern Dice */}
+      {drawer === 'DICE' && (
+        <div
+          className="stone-panel"
+          style={{
+            position: 'absolute',
+            bottom: 84,
+            left: 20,
+            zIndex: 4,
+            width: 'min(410px, calc(100vw - 40px))',
+            maxHeight: '62vh',
+            overflowY: 'auto',
+            padding: 16,
+            background: 'rgba(12, 16, 28, 0.88)',
+            backdropFilter: 'blur(10px)',
+            borderColor: 'rgba(159, 132, 212, 0.45)',
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+            <strong className="font-display" style={{ color: '#fde68a', fontSize: '1.05rem', display: 'flex', alignItems: 'center', gap: 6 }}>
+              <Dices size={16} color="#c4b5fd" /> Tavern Dice (2d6)
+            </strong>
+            <button type="button" className="btn" style={{ padding: '4px 8px' }} onClick={() => setDrawer('NONE')}>
+              <X size={14} />
+            </button>
+          </div>
+
+          <div style={{ fontSize: '0.76rem', color: '#cbd5e1', marginBottom: 10 }}>
+            Pick a seat and wager gold on 2d6 against the old regulars (ties reroll at Liblo’s table!).
+          </div>
+
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 10 }}>
+            {heroes.map((h) => (
+              <button
+                key={h.id}
+                type="button"
+                className={`btn ${selectedHero?.id === h.id ? 'btn-gold' : ''}`}
+                style={{ padding: '4px 10px', fontSize: '0.74rem' }}
+                onClick={() => setSelectedHeroId(h.id)}
+              >
+                {h.name} ({h.gold ?? 0}g)
+              </button>
+            ))}
+          </div>
+
+          <div style={{ fontSize: '0.74rem', color: '#94a3b8', marginBottom: 6 }}>Opponent at the Table:</div>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 12 }}>
+            {BLUE_FEATHER_GHOSTS.map((g) => (
+              <button
+                key={g.id}
+                type="button"
+                className={`btn ${selectedGhostId === g.id ? 'btn-gold' : ''}`}
+                style={{ padding: '4px 9px', fontSize: '0.73rem' }}
+                onClick={() => setSelectedGhostId(g.id)}
+              >
+                {g.name}
+              </button>
+            ))}
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12, flexWrap: 'wrap' }}>
+            <span style={{ fontSize: '0.76rem', color: '#cbd5e1' }}>Wager:</span>
+            {[5, 10, 25].map((amt) => (
+              <button
+                key={amt}
+                type="button"
+                className={`btn ${wager === amt ? 'btn-gold' : ''}`}
+                style={{ padding: '4px 10px', fontSize: '0.75rem' }}
+                onClick={() => setWager(amt)}
+              >
+                {amt}g
+              </button>
+            ))}
+            <button
+              type="button"
+              className="btn btn-gold"
+              style={{ marginLeft: 'auto', padding: '6px 14px' }}
+              disabled={!selectedHero || (selectedHero.gold ?? 0) < wager}
+              onClick={() => {
+                if (!selectedHero) return;
+                soundEngine.playDiceRoll();
+                onPlayGhostDice(selectedGhostId, selectedHero.id, wager);
+              }}
+            >
+              <Dices size={14} /> Roll 2d6 ({wager}g)
+            </button>
+          </div>
+
+          {latestDiceLine && (
+            <div
+              style={{
+                padding: '8px 10px',
+                borderRadius: 8,
+                background: 'rgba(139, 92, 246, 0.16)',
+                border: '1px solid rgba(196, 181, 253, 0.38)',
+                color: '#f5f3ff',
+                fontSize: '0.78rem',
+              }}
+            >
+              {latestDiceLine}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Compact Floating Corner Drawer: Tavern Quests */}
+      {drawer === 'QUESTS' && (
+        <div
+          className="stone-panel"
+          style={{
+            position: 'absolute',
+            bottom: 84,
+            left: 20,
+            zIndex: 4,
+            width: 'min(440px, calc(100vw - 40px))',
+            maxHeight: '62vh',
+            overflowY: 'auto',
+            padding: 16,
+            background: 'rgba(12, 16, 28, 0.88)',
+            backdropFilter: 'blur(10px)',
+            borderColor: 'rgba(159, 132, 212, 0.45)',
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+            <strong className="font-display" style={{ color: '#fde68a', fontSize: '1.05rem', display: 'flex', alignItems: 'center', gap: 6 }}>
+              <ScrollText size={16} color="#c4b5fd" /> Tavern Quests
+            </strong>
+            <button type="button" className="btn" style={{ padding: '4px 8px' }} onClick={() => setDrawer('NONE')}>
+              <X size={14} />
+            </button>
+          </div>
+
+          {quests.length === 0 ? (
+            <div style={{ fontSize: '0.8rem', color: '#94a3b8' }}>No tavern quests posted right now.</div>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              {quests.map((q) => (
+                <div
+                  key={q.id}
+                  style={{
+                    padding: '10px 12px',
+                    borderRadius: 9,
+                    background: 'rgba(15, 20, 34, 0.78)',
+                    border: '1px solid rgba(191, 167, 238, 0.25)',
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                    <strong style={{ fontSize: '0.84rem', color: '#f8fafc' }}>{q.title}</strong>
+                    <span className="badge" style={{ fontSize: '0.68rem', background: 'rgba(139, 92, 246, 0.2)', color: '#ddd6fe' }}>
+                      {q.status}
+                    </span>
+                  </div>
+                  <div style={{ fontSize: '0.76rem', color: '#cbd5e1', margin: '4px 0 8px' }}>{q.description}</div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.74rem' }}>
+                    <span style={{ color: '#fde68a' }}>
+                      Reward: {q.rewardGold}g • {q.rewardXp} XP ({q.progress}/{q.goal})
+                    </span>
+                    {q.status === 'AVAILABLE' && (
+                      <button type="button" className="btn btn-gold" style={{ padding: '4px 10px', fontSize: '0.74rem' }} onClick={() => onAcceptQuest(q.id)}>
+                        Accept
+                      </button>
+                    )}
+                    {q.status === 'READY' && selectedHero && (
+                      <button
+                        type="button"
+                        className="btn btn-gold"
+                        style={{ padding: '4px 10px', fontSize: '0.74rem' }}
+                        onClick={() => onTurnInQuest(q.id, selectedHero.id)}
+                      >
+                        Claim ({selectedHero.name})
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Sleek Translucent Bottom Sanctuary Dock */}
+      <div
+        style={{
+          position: 'absolute',
+          bottom: 16,
+          left: '50%',
+          transform: 'translateX(-50%)',
+          zIndex: 5,
+          display: 'flex',
+          alignItems: 'center',
+          gap: 8,
+          flexWrap: 'wrap',
+          justifyContent: 'center',
+          padding: '10px 14px',
+          borderRadius: 14,
+          background: 'rgba(11, 14, 24, 0.82)',
+          border: '1px solid rgba(191, 167, 238, 0.34)',
+          backdropFilter: 'blur(10px)',
+          boxShadow: '0 12px 32px rgba(0, 0, 0, 0.65)',
+          maxWidth: 'calc(100vw - 24px)',
+        }}
+      >
+        <button
+          type="button"
+          className={`btn ${drawer === 'DICE' ? 'btn-gold' : ''}`}
+          onClick={() => setDrawer((d) => (d === 'DICE' ? 'NONE' : 'DICE'))}
+        >
+          <Dices size={15} /> Roll Dice
+        </button>
+
+        <button
+          type="button"
+          className={`btn ${drawer === 'QUESTS' ? 'btn-gold' : ''}`}
+          onClick={() => setDrawer((d) => (d === 'QUESTS' ? 'NONE' : 'QUESTS'))}
+        >
+          <ScrollText size={15} /> Quests ({readyOrActiveQuests.length})
+        </button>
+
+        <button
+          type="button"
+          className="btn"
+          disabled={partyGold < 15}
+          title="Buy a round for the tavern (15g) — restores party HP & cleanses ailments!"
+          onClick={onBuyGhostRound}
+        >
+          <Beer size={15} /> Buy a Round (15g)
+        </button>
+
+        {/* Discord-friendly Tavern Volume & Chatter Controls */}
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 6,
+            padding: '4px 10px',
+            borderRadius: 9,
+            background: 'rgba(20, 25, 40, 0.78)',
+            border: '1px solid rgba(255, 255, 255, 0.12)',
+          }}
+        >
+          <Volume2 size={14} color="#c4b5fd" />
+          <input
+            type="range"
+            min={0}
+            max={1}
+            step={0.05}
+            value={volume}
+            aria-label="Tavern Ambience Volume"
+            onChange={(e) => {
+              const v = Number(e.target.value);
+              setVolume(v);
+              soundEngine.setTavernVolume(v);
+            }}
+            style={{ width: 76, accentColor: '#9f84d4', cursor: 'pointer' }}
+          />
+          <button
+            type="button"
+            className="btn"
+            style={{ padding: '3px 8px', fontSize: '0.72rem', minHeight: 26 }}
+            title={chatterMuted ? 'Unmute background tavern chatter' : 'Mute background tavern chatter'}
+            onClick={() => {
+              const next = !chatterMuted;
+              setChatterMuted(next);
+              soundEngine.setTavernChatterMuted(next);
+            }}
+          >
+            {chatterMuted ? <MessageCircleOff size={13} /> : <MessageCircle size={13} />}
+            {chatterMuted ? 'Chatter Off' : 'Chatter On'}
+          </button>
+        </div>
+
+        <button type="button" className="btn btn-gold" onClick={onLeave}>
+          <DoorOpen size={15} /> Leave Tavern
+        </button>
+      </div>
+    </div>
+  );
+};

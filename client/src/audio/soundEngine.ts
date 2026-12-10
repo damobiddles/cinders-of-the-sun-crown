@@ -14,6 +14,28 @@ const AMBIENCE_URLS: Record<Exclude<AmbienceState, 'NONE'>, string> = {
   SANCTUM: '/assets/audio/amb-sanctum.mp3',
 };
 
+export const TAVERN_PLAYLIST = [
+  { url: '/assets/audio/music-tavern-1.mp3', title: 'Celtics in Disguise' },
+  { url: '/assets/audio/music-tavern-2.mp3', title: 'A Space for Reflection' },
+  { url: '/assets/audio/music-tavern-3.mp3', title: 'Moonlit' },
+  { url: '/assets/audio/music-tavern-4.mp3', title: 'Omfamnad' },
+] as const;
+
+const TAVERN_VOICE_CLIPS: string[] = [
+  '/assets/audio/voices/voice-benjamin.mp3',
+  '/assets/audio/voices/voice-diana-1.mp3',
+  '/assets/audio/voices/voice-diana-2.mp3',
+  '/assets/audio/voices/voice-dwight.mp3',
+  '/assets/audio/voices/voice-helen-1.mp3',
+  '/assets/audio/voices/voice-helen-2.mp3',
+  '/assets/audio/voices/voice-jeremy.mp3',
+  '/assets/audio/voices/voice-marie-1.mp3',
+  '/assets/audio/voices/voice-marie-2.mp3',
+  '/assets/audio/voices/voice-mia.mp3',
+  '/assets/audio/voices/voice-sean-1.mp3',
+  '/assets/audio/voices/voice-sean-2.mp3',
+];
+
 class SoundEngine {
   private ctx: AudioContext | null = null;
   private muted = false;
@@ -28,6 +50,18 @@ class SoundEngine {
   private ambienceAudio: HTMLAudioElement | null = null;
   private activeSfxAudio: HTMLAudioElement | null = null;
   private fanfareAudio: HTMLAudioElement | null = null;
+
+  // The Crooked Raven — Ambient Tavern Lounge audio channels
+  private tavernActive = false;
+  private tavernVolume = 0.55;
+  private tavernChatterMuted = false;
+  private tavernTrackIdx = 0;
+  private tavernMusicAudio: HTMLAudioElement | null = null;
+  private tavernWallaAudio: HTMLAudioElement | null = null;
+  private tavernVoiceAudio: HTMLAudioElement | null = null;
+  private tavernVoiceTimer: ReturnType<typeof setTimeout> | null = null;
+  private lastTavernVoiceIdx = -1;
+  private tavernTrackListeners = new Set<(title: string) => void>();
 
   private ensureContext(): AudioContext | null {
     if (this.muted) return null;
@@ -68,6 +102,9 @@ class SoundEngine {
     if (muted && this.fanfareAudio) {
       this.fanfareAudio.pause();
     }
+    if (this.tavernActive) {
+      this.applyTavernVolumes();
+    }
     this.syncMusic();
     this.syncAmbience();
   }
@@ -102,7 +139,7 @@ class SoundEngine {
   }
 
   private syncMusic(): void {
-    if (this.muted || !this.musicEnabled || this.currentMusicState === 'NONE' || !this.unlocked) {
+    if (this.tavernActive || this.muted || !this.musicEnabled || this.currentMusicState === 'NONE' || !this.unlocked) {
       if (this.musicAudio) {
         this.musicAudio.pause();
       }
@@ -196,38 +233,158 @@ class SoundEngine {
     this.playClip('/assets/audio/sfx-loot.mp3', 0.5);
   }
 
-  playGhostVoice(url: string): void {
+  /** Pure, natural voice playback — zero ghost/reverb filter */
+  playGhostVoice(url: string, volume = 0.62): void {
     if (this.muted || !this.unlocked) return;
-    const ctx = this.ensureContext();
     const audio = new Audio(url);
-    audio.volume = 0.72;
-    if (ctx) {
-      try {
-        const src = ctx.createMediaElementSource(audio);
-        const filter = ctx.createBiquadFilter();
-        filter.type = 'bandpass';
-        filter.frequency.value = 1150;
-        filter.Q.value = 0.7;
-
-        const dry = ctx.createGain();
-        dry.gain.value = 0.85;
-
-        const delay = ctx.createDelay();
-        delay.delayTime.value = 0.16;
-        const wet = ctx.createGain();
-        wet.gain.value = 0.38;
-
-        src.connect(filter);
-        filter.connect(dry);
-        dry.connect(ctx.destination);
-        filter.connect(delay);
-        delay.connect(wet);
-        wet.connect(ctx.destination);
-      } catch {
-        // Fallback to direct playback if media element source fails
-      }
-    }
+    audio.volume = Math.max(0, Math.min(1, volume));
     void audio.play().catch(() => {});
+  }
+
+  getTavernTrackTitle(): string {
+    return TAVERN_PLAYLIST[this.tavernTrackIdx]?.title ?? 'Celtics in Disguise';
+  }
+
+  onTavernTrackChange(cb: (title: string) => void): () => void {
+    this.tavernTrackListeners.add(cb);
+    return () => this.tavernTrackListeners.delete(cb);
+  }
+
+  private emitTavernTrack(): void {
+    const title = this.getTavernTrackTitle();
+    for (const cb of this.tavernTrackListeners) cb(title);
+  }
+
+  private applyTavernVolumes(): void {
+    const master = this.muted ? 0 : this.tavernVolume;
+    if (this.tavernMusicAudio) this.tavernMusicAudio.volume = Math.min(1, master * 0.42);
+    if (this.tavernWallaAudio) this.tavernWallaAudio.volume = Math.min(1, master * 0.34);
+    if (this.tavernVoiceAudio) {
+      this.tavernVoiceAudio.volume = this.tavernChatterMuted ? 0 : Math.min(1, master * 0.78);
+    }
+  }
+
+  private playCurrentTavernTrack(): void {
+    if (!this.tavernActive) return;
+    if (this.tavernMusicAudio) {
+      this.tavernMusicAudio.pause();
+      this.tavernMusicAudio.onended = null;
+    }
+    const track = TAVERN_PLAYLIST[this.tavernTrackIdx];
+    const audio = new Audio(track.url);
+    audio.volume = this.muted ? 0 : Math.min(1, this.tavernVolume * 0.42);
+    audio.onended = () => {
+      if (!this.tavernActive) return;
+      this.tavernTrackIdx = (this.tavernTrackIdx + 1) % TAVERN_PLAYLIST.length;
+      this.playCurrentTavernTrack();
+    };
+    this.tavernMusicAudio = audio;
+    this.emitTavernTrack();
+    void audio.play().catch(() => {});
+  }
+
+  private scheduleNextTavernVoice(initial = false): void {
+    if (!this.tavernActive) return;
+    if (this.tavernVoiceTimer) clearTimeout(this.tavernVoiceTimer);
+    // Relaxed pub rhythm: first chatter in 4-8s, then every 12-22s
+    const delayMs = initial
+      ? 4000 + Math.floor(Math.random() * 4000)
+      : 12000 + Math.floor(Math.random() * 10000);
+    this.tavernVoiceTimer = setTimeout(() => {
+      this.tavernVoiceTimer = null;
+      if (!this.tavernActive) return;
+      if (!this.muted && !this.tavernChatterMuted && this.unlocked) {
+        let idx = Math.floor(Math.random() * TAVERN_VOICE_CLIPS.length);
+        if (idx === this.lastTavernVoiceIdx) {
+          idx = (idx + 1) % TAVERN_VOICE_CLIPS.length;
+        }
+        this.lastTavernVoiceIdx = idx;
+        const audio = new Audio(TAVERN_VOICE_CLIPS[idx]);
+        audio.volume = Math.min(1, this.tavernVolume * 0.78);
+        audio.onended = () => {
+          if (this.tavernVoiceAudio === audio) this.tavernVoiceAudio = null;
+          this.scheduleNextTavernVoice(false);
+        };
+        audio.onerror = () => {
+          if (this.tavernVoiceAudio === audio) this.tavernVoiceAudio = null;
+          this.scheduleNextTavernVoice(false);
+        };
+        this.tavernVoiceAudio = audio;
+        void audio.play().catch(() => {
+          this.scheduleNextTavernVoice(false);
+        });
+      } else {
+        this.scheduleNextTavernVoice(false);
+      }
+    }, delayMs);
+  }
+
+  startTavernLounge(volume = 0.55): void {
+    if (this.tavernActive) return;
+    this.tavernActive = true;
+    this.tavernVolume = volume;
+    this.unlocked = true;
+    // Pause regular overland/dungeon audio cleanly
+    if (this.musicAudio) this.musicAudio.pause();
+    if (this.ambienceAudio) this.ambienceAudio.pause();
+
+    // Rotating 4-track tavern music (starts with Celtics in Disguise)
+    this.playCurrentTavernTrack();
+
+    // Optional soft tavern walla layer (gracefully silent if file not yet added)
+    const walla = new Audio('/assets/audio/amb-tavern-walla.mp3');
+    walla.loop = true;
+    walla.volume = this.muted ? 0 : Math.min(1, this.tavernVolume * 0.34);
+    walla.onerror = () => {
+      if (this.tavernWallaAudio === walla) this.tavernWallaAudio = null;
+    };
+    this.tavernWallaAudio = walla;
+    void walla.play().catch(() => {});
+
+    // Random unattributed natural voice chatter in the background
+    this.scheduleNextTavernVoice(true);
+  }
+
+  stopTavernLounge(): void {
+    if (!this.tavernActive) return;
+    this.tavernActive = false;
+    if (this.tavernVoiceTimer) {
+      clearTimeout(this.tavernVoiceTimer);
+      this.tavernVoiceTimer = null;
+    }
+    if (this.tavernMusicAudio) {
+      this.tavernMusicAudio.pause();
+      this.tavernMusicAudio.onended = null;
+      this.tavernMusicAudio = null;
+    }
+    if (this.tavernWallaAudio) {
+      this.tavernWallaAudio.pause();
+      this.tavernWallaAudio = null;
+    }
+    if (this.tavernVoiceAudio) {
+      this.tavernVoiceAudio.pause();
+      this.tavernVoiceAudio = null;
+    }
+    this.syncMusic();
+    this.syncAmbience();
+  }
+
+  setTavernVolume(volume: number): void {
+    this.tavernVolume = Math.max(0, Math.min(1, volume));
+    this.applyTavernVolumes();
+  }
+
+  setTavernChatterMuted(muted: boolean): void {
+    this.tavernChatterMuted = muted;
+    this.applyTavernVolumes();
+  }
+
+  nextTavernTrack(): string {
+    this.tavernTrackIdx = (this.tavernTrackIdx + 1) % TAVERN_PLAYLIST.length;
+    if (this.tavernActive) {
+      this.playCurrentTavernTrack();
+    }
+    return this.getTavernTrackTitle();
   }
 
   playDiceRoll(): void {

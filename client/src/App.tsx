@@ -53,6 +53,9 @@ import {
 const TownHubModal = lazy(() =>
   import('./components/TownHubModal.tsx').then((m) => ({ default: m.TownHubModal }))
 );
+const CrookedRavenLounge = lazy(() =>
+  import('./components/CrookedRavenLounge.tsx').then((m) => ({ default: m.CrookedRavenLounge }))
+);
 const RulesGuideModal = lazy(() =>
   import('./components/RulesGuideModal.tsx').then((m) => ({ default: m.RulesGuideModal }))
 );
@@ -1417,7 +1420,49 @@ export default function App() {
 
         {/* Town / Crooked Raven & Lazy-Loaded Modals */}
         <Suspense fallback={null}>
-        {room.phase === 'TOWN' && room.overland && (room.overland.inCrookedRaven || room.overland.activeSettlementId) && (
+        {/* The Crooked Raven — Full-Bleed Atmospheric Tavern Lounge */}
+        {room.phase === 'TOWN' && room.overland?.inCrookedRaven && (
+          <CrookedRavenLounge
+            heroes={room.heroes}
+            partyGold={room.partyGold ?? 0}
+            quests={room.overland.quests ?? []}
+            recentLog={room.overland.overlandLog ?? []}
+            onPlayGhostDice={(ghostId, heroId, wager) =>
+              getSocket().emit(
+                'inn:playDice',
+                { ghostId, heroId, wager },
+                (r: { ok: boolean; error?: string }) => showError(r?.error)
+              )
+            }
+            onAcceptQuest={(questId) =>
+              getSocket().emit(
+                'inn:acceptQuest',
+                { questId },
+                (r: { ok: boolean; error?: string }) => showError(r?.error)
+              )
+            }
+            onTurnInQuest={(questId, heroId) =>
+              getSocket().emit(
+                'inn:turnInQuest',
+                { questId, heroId },
+                (r: { ok: boolean; error?: string }) => showError(r?.error)
+              )
+            }
+            onBuyGhostRound={() =>
+              getSocket().emit('inn:buyGhostRound', (r: { ok: boolean; error?: string }) =>
+                showError(r?.error)
+              )
+            }
+            onLeave={() =>
+              getSocket().emit('overland:leaveTown', (r: { ok: boolean; error?: string }) =>
+                showError(r?.error)
+              )
+            }
+          />
+        )}
+
+        {/* Regular Town Settlements */}
+        {room.phase === 'TOWN' && room.overland && !room.overland.inCrookedRaven && room.overland.activeSettlementId && (
           <TownHubModal
             settlement={
               room.overland.activeSettlementId
