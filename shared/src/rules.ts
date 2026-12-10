@@ -890,7 +890,7 @@ export function spendHeroCoin(params: {
   const last = hero.lastAttempt;
   if (!last) return { ok: false, reason: 'Perform an action this turn first.' };
 
-  const ability = hero.abilities.find((a) => a.id === last.abilityId);
+  const ability = getHeroAllAbilities(hero).find((a) => a.id === last.abilityId);
   if (!ability) return { ok: false, reason: 'Previous ability unavailable.' };
 
   if (mode === 'REROLL') {
@@ -948,9 +948,22 @@ export function spendHeroCoin(params: {
         ally.hp = Math.min(ally.maxHp, ally.hp + val);
         if (ally.hp > 0) ally.dyingTimer = null;
       }
+    } else if (ability.targetScope === 'ENEMY_LANE') {
+      const living = enemies.filter((e) => e.hp > 0);
+      for (const foe of living) foe.hp = Math.max(0, foe.hp - val);
+      const lifesteal = getHeroLifesteal(hero);
+      if (living.length > 0 && lifesteal > 0 && hero.hp > 0 && hero.hp < hero.maxHp) {
+        hero.hp = Math.min(hero.maxHp, hero.hp + lifesteal);
+      }
     } else {
       const enemy = enemies.find((e) => e.id === last.targetId && e.hp > 0);
-      if (enemy) enemy.hp = Math.max(0, enemy.hp - val);
+      if (enemy) {
+        enemy.hp = Math.max(0, enemy.hp - val);
+        const lifesteal = getHeroLifesteal(hero);
+        if (lifesteal > 0 && hero.hp > 0 && hero.hp < hero.maxHp) {
+          hero.hp = Math.min(hero.maxHp, hero.hp + lifesteal);
+        }
+      }
     }
 
     last.isHit = true;
@@ -986,7 +999,9 @@ export function spendHeroCoin(params: {
   if (!last.isHit || last.ultimateAdded || ability.kind === 'HEAL_PRAYER') {
     return { ok: false, reason: 'Ultimate Coin can only boost a damaging hit once per action.' };
   }
-  const target = enemies.find((e) => e.id === last.targetId && e.hp > 0);
+  const target =
+    enemies.find((e) => e.id === last.targetId && e.hp > 0) ??
+    (ability.targetScope === 'ENEMY_LANE' ? enemies.find((e) => e.hp > 0) : undefined);
   if (!target) return { ok: false, reason: 'Target is already defeated.' };
 
   hero.heroCoins -= 1;
