@@ -105,13 +105,19 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--gold-bright); o
   text-decoration: none;
   font-size: 0.8rem;
   font-weight: 700;
-  color: #1a1207;
-  background: linear-gradient(180deg, #fde047 0%, #eab308 100%);
-  border: 1px solid #fef08a;
-  box-shadow: 0 4px 14px rgba(234, 179, 8, 0.25);
+  color: #f5f3ff;
+  background: linear-gradient(180deg, #52397e 0%, #38245b 100%);
+  border: 1px solid #9f84d4;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(237, 233, 254, 0.24);
   min-height: 36px;
+  transition: transform 0.1s ease, border-color 0.12s ease, background 0.12s ease, box-shadow 0.12s ease;
 }
-.kofi-btn:hover { filter: brightness(1.06); }
+.kofi-btn:hover {
+  background: linear-gradient(180deg, #624696 0%, #452d70 100%);
+  border-color: #bfa7ee;
+  box-shadow: 0 6px 18px rgba(159, 132, 212, 0.3);
+  transform: translateY(-1px);
+}
 
 .page-wrap {
   max-width: 900px;
@@ -156,9 +162,17 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--gold-bright); o
   border-radius: 9px;
   text-decoration: none;
   font-weight: 700;
-  color: #1a1207;
-  background: linear-gradient(180deg, #fde047 0%, #eab308 100%);
-  border: 1px solid #fef08a;
+  color: #f5f3ff;
+  background: linear-gradient(180deg, #52397e 0%, #38245b 100%);
+  border: 1px solid #9f84d4;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(237, 233, 254, 0.24);
+  transition: transform 0.1s ease, border-color 0.12s ease, background 0.12s ease, box-shadow 0.12s ease;
+}
+.play-btn:hover {
+  background: linear-gradient(180deg, #624696 0%, #452d70 100%);
+  border-color: #bfa7ee;
+  box-shadow: 0 6px 18px rgba(159, 132, 212, 0.3);
+  transform: translateY(-1px);
 }
 
 table { width: 100%; border-collapse: collapse; margin-top: 10px; }
