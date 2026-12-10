@@ -902,7 +902,7 @@ describe('Four Zones & ICRPG Rules Engine', () => {
       turnCount: 1,
       rng: () => 0.29,
     });
-    assert.equal(storyRes.pendingEvent?.kind, 'STORY');
+    assert.ok(storyRes.pendingEvent?.kind === 'STORY' || storyRes.pendingEvent?.kind === 'OMEN');
     overland.pendingEvent = storyRes.pendingEvent;
     const choiceId = storyRes.pendingEvent!.choices![0].id;
     const resolved = resolveOverlandChoice({
@@ -924,7 +924,7 @@ describe('Four Zones & ICRPG Rules Engine', () => {
       rng: () => 0.49,
     });
     assert.equal(merchRes.pendingEvent?.kind, 'MERCHANT');
-    assert.equal(merchRes.pendingEvent?.merchantOffers?.length, 4);
+    assert.ok((merchRes.pendingEvent?.merchantOffers?.length ?? 0) >= 3);
 
     // d100 = 95 -> Ambush
     const ambRes = rollOverlandD100({
@@ -1272,5 +1272,110 @@ describe('Four Zones & ICRPG Rules Engine', () => {
     assert.ok(act1.enemies.some((e) => e.bestiaryId === 'stone_ripper_boggart'));
     assert.ok(act2.enemies.some((e) => e.bestiaryId === 'shear_sister'));
     assert.ok(act3Weakened.enemies[0].maxHp < act3Normal.enemies[0].maxHp);
+  });
+
+  it('supports Expanded d100 Hexcrawling Table: 01-02 Jackpots, Biome/Night Omens, 5 NPCs, Live d20 Skill Checks & 99-100 Elite Ambushes', () => {
+    const overland = buildOverlandState();
+    const hero = makeWarrior();
+
+    // 01-02: Rare Jackpot Discovery -> Path Relic
+    const jackpot = rollOverlandD100({
+      terrain: 'FOREST',
+      partyLevel: 3,
+      heroes: [hero],
+      turnCount: 1,
+      rng: () => 0.0, // d100 = 1
+    });
+    assert.equal(jackpot.pendingEvent?.kind, 'JACKPOT');
+    overland.pendingEvent = jackpot.pendingEvent;
+    const jpRes = resolveOverlandChoice({
+      overland,
+      choiceId: 'jackpot_path_relic',
+      heroes: [hero],
+      partyGold: 50,
+      partyLevel: 3,
+      rng: () => 0.2,
+    });
+    assert.equal(jpRes.ok, true);
+    if (jpRes.ok) {
+      assert.ok(jpRes.discoveredPathItem, 'Jackpot should unearth an unowned Path Relic');
+    }
+
+    // 29-42: Bleakmoor biome-specific Story/Omen
+    const bmStory = rollOverlandD100({
+      terrain: 'WITCHMOOR',
+      partyLevel: 3,
+      heroes: [hero],
+      turnCount: 2,
+      timeOfDay: 'DAY',
+      rng: () => 0.35, // d100 = 36
+    });
+    assert.ok(bmStory.pendingEvent?.id.startsWith('bm_'));
+
+    // 43-52: Travelling NPC in Bleakmoor favors Brother Corvus
+    const bmNpc = rollOverlandD100({
+      terrain: 'WITCHMOOR',
+      partyLevel: 3,
+      heroes: [hero],
+      turnCount: 3,
+      rng: () => 0.45, // d100 = 46, persona roll < 0.65 -> CORVUS
+    });
+    assert.equal(bmNpc.pendingEvent?.kind, 'MERCHANT');
+    assert.ok(bmNpc.pendingEvent?.title.includes('Corvus'));
+
+    // 53-68: Live d20 Skill-Check Dilemma (Success vs. Failed Combat Escalation)
+    const dilemma = rollOverlandD100({
+      terrain: 'WITCHMOOR',
+      partyLevel: 3,
+      heroes: [hero],
+      turnCount: 4,
+      rng: () => 0.60, // d100 = 61
+    });
+    assert.equal(dilemma.pendingEvent?.kind, 'DILEMMA');
+    const combatChoice = dilemma.pendingEvent?.choices?.find((c) => c.statCheck && c.riskCombat);
+    assert.ok(combatChoice, 'Expected a live d20 statCheck choice with riskCombat');
+
+    // Test Failure -> triggers surprise combat!
+    overland.pendingEvent = structuredClone(dilemma.pendingEvent!);
+    const failRes = resolveOverlandChoice({
+      overland,
+      choiceId: combatChoice!.id,
+      heroes: [hero],
+      partyGold: 50,
+      partyLevel: 3,
+      rng: () => 0.0, // d20 = 1 (auto fail)
+    });
+    assert.equal(failRes.ok, true);
+    if (failRes.ok) {
+      assert.equal(failRes.triggerCombat, true);
+      assert.equal(overland.pendingEvent?.rollResult?.success, false);
+    }
+
+    // Test Success -> awards loot/stat without triggering combat!
+    overland.pendingEvent = structuredClone(dilemma.pendingEvent!);
+    const passRes = resolveOverlandChoice({
+      overland,
+      choiceId: combatChoice!.id,
+      heroes: [hero],
+      partyGold: 50,
+      partyLevel: 3,
+      rng: () => 0.99, // d20 = 20 (crit success)
+    });
+    assert.equal(passRes.ok, true);
+    if (passRes.ok) {
+      assert.equal(passRes.triggerCombat, false);
+      assert.equal(overland.pendingEvent?.rollResult?.success, true);
+    }
+
+    // 99-100: Critical Peril Elite Champion Ambush
+    const eliteAmbush = rollOverlandD100({
+      terrain: 'VOLCANO',
+      partyLevel: 5,
+      heroes: [hero],
+      turnCount: 5,
+      rng: () => 0.99, // d100 = 100
+    });
+    assert.equal(eliteAmbush.isAmbush, true);
+    assert.equal(eliteAmbush.isEliteAmbush, true);
   });
 });

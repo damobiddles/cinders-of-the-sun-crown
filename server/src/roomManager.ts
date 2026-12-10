@@ -1769,6 +1769,54 @@ export class RoomManager {
     if (res.xpGain > 0) {
       this.grantVictoryRewards(room, res.xpGain, 0);
     }
+    if (res.discoveredPathItem) {
+      const discoverer =
+        room.heroes.find((h) => h.ownerPlayerId === playerId) ?? room.heroes[0];
+      if (discoverer) {
+        room.pendingPathDiscovery = {
+          id: uid('pd'),
+          item: res.discoveredPathItem,
+          finderHeroId: discoverer.id,
+          sourceLabel: 'd100 Rare Reliquary',
+        };
+      }
+    }
+    if (res.triggerCombat) {
+      const hex = room.overland.hexes[room.overland.currentHexId];
+      const terrain = hex?.terrain ?? 'GRASSLAND';
+      const ambush = buildOverlandAmbush(
+        terrain,
+        getAveragePartyLevel(room.heroes),
+        room.heroes.length,
+        getAverageGearScore(room.heroes),
+        room.overland.timeOfDay
+      );
+      room.overland.pendingEvent = null;
+      room.overland.pendingCombatReturnPhase = 'OVERLAND';
+      room.room = {
+        roomIndex: 0,
+        totalRooms: 1,
+        name: `Failed Check Ambush: ${ambush.title}`,
+        subtitle: 'Overland Skill-Check Escalation',
+        targetNumber: ambush.targetNumber,
+        round: 1,
+        hazard: null,
+      };
+      room.enemies = ambush.enemies;
+      room.phase = 'COMBAT';
+      room.combatLog.push({
+        id: uid('evt'),
+        timestamp: Date.now(),
+        round: 1,
+        actorName: 'Overland Table',
+        actorSide: 'GM',
+        summary: res.outcomeText,
+      });
+      room.turnOrder = buildTurnOrder(room);
+      room.activeTurnIndex = 0;
+      this.applyPathMasteryCombatStart(room);
+      this.prepareActiveHeroTurn(room);
+    }
     saveCampaignToDisk(room);
     return { ok: true, room };
   }

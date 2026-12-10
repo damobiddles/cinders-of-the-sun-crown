@@ -4,9 +4,11 @@ import type {
   LandmarkNode,
   OverlandEventState,
   OverlandState,
+  PathItem,
   RoamingBossNode,
   StatKey,
   TerrainType,
+  TimeOfDay,
   TravellingMerchantOffer,
 } from './types.js';
 import {
@@ -20,6 +22,15 @@ import {
   type RngFn,
 } from './rules.js';
 import { generateProceduralLoot, rollExplodingRarity } from './lootGenerator.js';
+import { rollUnownedPathItem } from './paths.js';
+import {
+  ATMOSPHERIC_FLAVOR_BY_TERRAIN,
+  JACKPOT_EVENTS,
+  NIGHT_ATMOSPHERIC_LINES,
+  SKILL_DILEMMA_EVENTS,
+  STORY_AND_OMEN_EVENTS,
+  type OverlandTableTemplate,
+} from './overlandTableData.js';
 
 export function buildInitialLandmarks(): Record<string, LandmarkNode> {
   const list: LandmarkNode[] = [
@@ -385,15 +396,208 @@ export function triggerLandmarkDiscovery(params: {
 function buildTravellingMerchantEvent(
   partyLevel: number,
   roll: number,
+  terrain: TerrainType,
+  timeOfDay: TimeOfDay,
   rng: RngFn
 ): OverlandEventState {
+  // Choose among 5 distinct Travelling NPCs, weighted by biome & time of day
+  type MerchantPersona = 'BARNABY' | 'VESPERA' | 'OONA' | 'THRAIN' | 'CORVUS';
+  let persona: MerchantPersona;
+  const pickRoll = rng();
+  if (terrain === 'WITCHMOOR' && pickRoll < 0.65) {
+    persona = 'CORVUS';
+  } else if ((terrain === 'MOUNTAIN' || terrain === 'VOLCANO' || terrain === 'BARREN') && pickRoll < 0.55) {
+    persona = 'THRAIN';
+  } else if (timeOfDay === 'NIGHT' && pickRoll < 0.5) {
+    persona = rng() < 0.55 ? 'VESPERA' : 'CORVUS';
+  } else {
+    const all: MerchantPersona[] = ['BARNABY', 'VESPERA', 'OONA', 'THRAIN', 'CORVUS'];
+    persona = all[Math.floor(rng() * all.length)];
+  }
+
   const r1 = rollExplodingRarity(partyLevel, false, rng);
-  const r2 = rollExplodingRarity(partyLevel + 2, false, rng);
+  const r2 = rollExplodingRarity(partyLevel + 2, persona === 'VESPERA', rng);
   const relic1 = generateProceduralLoot(r1.rarity, r1.exploded, rng);
   const relic2 = generateProceduralLoot(r2.rarity, r2.exploded, rng);
-  const price1 = Math.max(25, 28 + partyLevel * 8);
-  const price2 = Math.max(40, 44 + partyLevel * 10);
+  const price1 = Math.max(24, 26 + partyLevel * 8);
+  const price2 = Math.max(38, 42 + partyLevel * 10);
 
+  if (persona === 'VESPERA') {
+    const r3 = rollExplodingRarity(partyLevel + 3, true, rng);
+    const relic3 = generateProceduralLoot(r3.rarity, r3.exploded, rng);
+    return {
+      id: uid('oe', rng),
+      kind: 'MERCHANT',
+      d100Roll: roll,
+      title: 'Vespera the Relic Peddler',
+      subtitle: 'Travelling Curio Broker',
+      prose:
+        'A hooded figure sits beside a lantern of pale violet glass, velvet trays glittering with salvaged curios. "No common iron here, wanderers — only relics pulled from forgotten seals."',
+      merchantOffers: [
+        {
+          id: uid('mo', rng),
+          name: 'Torn Treasure Map (Marks ✕)',
+          cost: 18,
+          description: 'Reveals a hidden Buried Treasure hex (✕) with guaranteed Exploding Loot & Gold!',
+          kind: 'TREASURE_MAP',
+        },
+        {
+          id: uid('mo', rng),
+          name: relic2.name,
+          cost: price2,
+          description: `[${relic2.rarity ?? 'BLUE'}] ${relic2.description}`,
+          kind: 'LOOT',
+          loot: relic2,
+        },
+        {
+          id: uid('mo', rng),
+          name: relic3.name,
+          cost: Math.max(50, price2 + 16),
+          description: `[${relic3.rarity ?? 'PURPLE'}] ${relic3.description}`,
+          kind: 'LOOT',
+          loot: relic3,
+        },
+      ],
+      resolved: false,
+    };
+  }
+
+  if (persona === 'OONA') {
+    return {
+      id: uid('oe', rng),
+      kind: 'MERCHANT',
+      d100Roll: roll,
+      title: 'Sister Oona, Wandering Dawn-Healer',
+      subtitle: 'Pilgrim Herbalist',
+      prose:
+        'A silver-haired temple sister tends a kettle of steaming rosemary broth beside a milestone. "The wilds bite deep, children of the Dawn. Let me mend your wounds before dusk."',
+      merchantOffers: [
+        {
+          id: uid('mo', rng),
+          name: 'Sanctuary Herb-Draft',
+          cost: 12,
+          description: 'Restores +8 HP and cleanses all Wild Ailments for one hero.',
+          kind: 'POTION',
+          healAmount: 8,
+        },
+        {
+          id: uid('mo', rng),
+          name: 'Sun-Crown Elixir',
+          cost: 22,
+          description: 'Restores +16 HP (Full Mend for most heroes) and cleanses all Wild Ailments.',
+          kind: 'POTION',
+          healAmount: 16,
+        },
+        {
+          id: uid('mo', rng),
+          name: relic1.name,
+          cost: price1,
+          description: `[${relic1.rarity ?? 'GREEN'}] ${relic1.description}`,
+          kind: 'LOOT',
+          loot: relic1,
+        },
+      ],
+      resolved: false,
+    };
+  }
+
+  if (persona === 'THRAIN') {
+    const forgedWeapon = {
+      ...relic2,
+      slot: 'WEAPON' as const,
+      name: `Thrain’s ${relic2.name}`,
+      effortBonus: Math.max(2, (relic2.effortBonus ?? 1) + 1),
+    };
+    const forgedArmor = {
+      ...relic1,
+      slot: 'ARMOR' as const,
+      name: `Clan-Forged ${relic1.name}`,
+      acBonus: Math.max(2, (relic1.acBonus ?? 1) + 1),
+    };
+    return {
+      id: uid('oe', rng),
+      kind: 'MERCHANT',
+      d100Roll: roll,
+      title: 'Thrain Iron-Keg, Exiled Dwarf Smith',
+      subtitle: 'Wandering Forge-Cart',
+      prose:
+        'Sparks hiss from a portable charcoal brazier towed by a stubborn mountain pony. A scarred dwarf eyes your gear and grunts: "Human steel bends too easily. Buy proper iron."',
+      merchantOffers: [
+        {
+          id: uid('mo', rng),
+          name: 'Mountain Fire-Ale',
+          cost: 16,
+          description: 'Restores +7 HP and burns away all Wild Ailments.',
+          kind: 'POTION',
+          healAmount: 7,
+        },
+        {
+          id: uid('mo', rng),
+          name: forgedArmor.name,
+          cost: price1 + 4,
+          description: `[${forgedArmor.rarity ?? 'BLUE'}] +${forgedArmor.acBonus} AC • ${forgedArmor.description}`,
+          kind: 'LOOT',
+          loot: forgedArmor,
+        },
+        {
+          id: uid('mo', rng),
+          name: forgedWeapon.name,
+          cost: price2 + 4,
+          description: `[${forgedWeapon.rarity ?? 'PURPLE'}] +${forgedWeapon.effortBonus} Effort • ${forgedWeapon.description}`,
+          kind: 'LOOT',
+          loot: forgedWeapon,
+        },
+      ],
+      resolved: false,
+    };
+  }
+
+  if (persona === 'CORVUS') {
+    const wardCharm = {
+      ...relic2,
+      slot: 'TRINKET' as const,
+      name: `Corvus’s Silver-Salt ${relic2.name}`,
+      acBonus: Math.max(1, relic2.acBonus ?? 1),
+      effortBonus: Math.max(1, relic2.effortBonus ?? 1),
+    };
+    return {
+      id: uid('oe', rng),
+      kind: 'MERCHANT',
+      d100Roll: roll,
+      title: 'Brother Corvus, Travelling Witch-Hunter',
+      subtitle: 'Cold-Iron Peddler',
+      prose:
+        'Clad in a rain-darkened greatcoat clinking with salt-flasks and silver links, Corvus tips his wide hat. "Bad night to walk without cold iron, friends. Stock up while the moon is thin."',
+      merchantOffers: [
+        {
+          id: uid('mo', rng),
+          name: 'Dark-Sight & Salt Tonic',
+          cost: 16,
+          description: 'Restores +8 HP and purges every Wild Ailment & witch-chill.',
+          kind: 'POTION',
+          healAmount: 8,
+        },
+        {
+          id: uid('mo', rng),
+          name: 'Hunter’s Marked Map (Marks ✕)',
+          cost: 20,
+          description: 'Reveals a hidden Buried Treasure hex (✕) with Exploding Loot & Gold!',
+          kind: 'TREASURE_MAP',
+        },
+        {
+          id: uid('mo', rng),
+          name: wardCharm.name,
+          cost: price2,
+          description: `[${wardCharm.rarity ?? 'BLUE'}] ${wardCharm.description}`,
+          kind: 'LOOT',
+          loot: wardCharm,
+        },
+      ],
+      resolved: false,
+    };
+  }
+
+  // Default: Barnaby's Wandering Caravan
   const offers: TravellingMerchantOffer[] = [
     {
       id: uid('mo', rng),
@@ -435,223 +639,52 @@ function buildTravellingMerchantEvent(
     title: "Barnaby's Wandering Caravan",
     subtitle: 'Travelling Merchant on the Road',
     prose:
-      'A lantern-hung mule cart creaks out of the mist. "Humans! Still breathing, too!" grins Barnaby, flipping open velvet-lined chests. "Fresh salvage from the border ruins—even got a treasure map!"',
+      'A lantern-hung mule cart creaks out of the mist. "Humans! Still breathing, too!" grins Barnaby, flipping open velvet-lined chests. "Fresh salvage from the border ruins — even got a treasure map!"',
     merchantOffers: offers,
     resolved: false,
   };
 }
 
-const STORY_BEATS = [
-  {
-    id: 'dawnwatch_cairn',
-    title: 'Fallen Dawnwatch Standard',
-    subtitle: 'History of the First Seal',
-    prose:
-      'A tattered gold-and-slate pennant clings to a broken lance. Scratched into the steel are twelve human names—the rearguard who held this pass so refugees could reach Alderhold.',
-    choices: [
-      { id: 'salute', label: 'Salute & Tend the Cairn', hint: 'Every hero gains +1 Hero Coin' },
-      { id: 'salvage', label: 'Salvage Their War-Chest', hint: 'Gain Gold & +25 XP' },
-    ],
-  },
-  {
-    id: 'elder_banner',
-    title: 'Cursed Elven Way-Marker',
-    subtitle: 'Lore of the Elder Pact',
-    prose:
-      'Pale silver script glows along a carved birch trunk—an elven boundary oath binding the forest to the Ash-Warden. The air smells of ozone and old frost.',
-    choices: [
-      { id: 'study', label: 'Decipher the Oath', hint: '+35 XP & +2 HP to all heroes' },
-      { id: 'shatter', label: 'Shatter the Rune-Stone', hint: 'Gain Gold & +1 Hero Coin to leader' },
-    ],
-  },
-  {
-    id: 'wandering_chronicler',
-    title: 'The Blind Chronicler',
-    subtitle: 'Living History of the Realm',
-    prose:
-      'An old human storyteller warms his hands over a smokeless brazier. "Share a crust of bread, travelers, and I will mark a buried cache on your map."',
-    choices: [
-      { id: 'listen', label: 'Share Camp & Listen', hint: 'Heal +4 HP party-wide & +30 XP' },
-      { id: 'tip_map', label: 'Toss 10g for His Treasure Map', hint: 'Spend 10g → Reveals ✕ Treasure + 35 XP!' },
-    ],
-  },
-  {
-    id: 'ghostly_procession',
-    title: 'Ghostly Dawnwatch Procession',
-    subtitle: 'Echoes of the Sundering',
-    prose:
-      'Translucent blue-lit horsemen ride silently through the mist without disturbing a blade of grass. Their captain dips his banner toward your party.',
-    choices: [
-      { id: 'salute', label: 'Kneel in Honor', hint: '+1 Hero Coin to all heroes & +20 XP' },
-      { id: 'study', label: 'Follow Their Trail Briefly', hint: '+35 XP & +2 HP all' },
-    ],
-  },
-  {
-    id: 'sunken_longship',
-    title: 'Beached Human Longship',
-    subtitle: 'Relic of the Coast Guard',
-    prose:
-      'Half-buried in reeds sits an ancient clinker-built warship, its mast snapped by some forgotten sea-storm during the Elder War.',
-    choices: [
-      { id: 'salvage', label: 'Search the Captain’s Cabin', hint: 'Gain Gold & +25 XP' },
-      { id: 'map_free', label: 'Inspect the Chart Table', hint: 'Reveals a Buried Treasure ✕ on your map!' },
-    ],
-  },
-  {
-    id: 'dwarven_tunnel',
-    title: 'Collapsed Dwarven Smuggler Bore',
-    subtitle: 'Lore of the Iron Roots',
-    prose:
-      'Runic iron braces prop up a half-caved hillside tunnel. Fresh bootprints show dwarven raiders still slip beneath the valleys at night.',
-    choices: [
-      { id: 'shatter', label: 'Collapse the Support Beam', hint: 'Gain Gold & +1 Hero Coin' },
-      { id: 'study', label: 'Chart Their Patrol Marks', hint: '+35 XP & +2 HP all' },
-    ],
-  },
-  {
-    id: 'elven_moonglade',
-    title: 'Withered Elven Moon-Glade',
-    subtitle: 'Before the Corruption',
-    prose:
-      'A circle of white-barked trees stands dead and silent. At its center lies a cracked silver basin still holding a thimble of untainted dew.',
-    choices: [
-      { id: 'drink', label: 'Share the Silver Dew', hint: 'Heal +3 HP all & cleanse Wild Ailments' },
-      { id: 'salvage', label: 'Collect the Silver Basin', hint: 'Gain Gold & +25 XP' },
-    ],
-  },
-  {
-    id: 'broken_sun_bell',
-    title: 'The Cracked Sun-Bell',
-    subtitle: 'Relic of Alderhold',
-    prose:
-      'A bronze abbey bell lies half-sunk in clover. Its inscription reads: "Ring when the Fourth Seal wakes."',
-    choices: [
-      { id: 'salute', label: 'Strike the Bell Once', hint: 'Its golden chime grants +1 Hero Coin all!' },
-      { id: 'listen', label: 'Rest Beside the Abbey Ruins', hint: '+4 HP to all heroes & +30 XP' },
-    ],
-  },
-  {
-    id: 'hermit_observatory',
-    title: 'The Star-Gazer’s Tower',
-    subtitle: 'Forgotten Astronomy',
-    prose:
-      'A brass astrolabe still spins atop a crumbling stone spire, pointing toward the Caldera’s crimson plume.',
-    choices: [
-      { id: 'study', label: 'Read the Star Charts', hint: '+35 XP & +2 HP all' },
-      { id: 'map_free', label: 'Take the Folded Survey Map', hint: 'Reveals a Buried Treasure ✕ on your map!' },
-    ],
-  },
-  {
-    id: 'ash_roadsign',
-    title: 'Ash-Stained Crossroads Sign',
-    subtitle: 'Traveler’s Warning',
-    prose:
-      'Charred arrows point toward Alderhold, Stonehelm, and an unmarked trail scratched with a tiny crooked raven.',
-    choices: [
-      { id: 'leave_safe', label: 'Pocket a Traveler’s Offering', hint: 'Safe +20g & +15 XP' },
-      { id: 'salute', label: 'Carve Your Party’s Mark', hint: '+1 Hero Coin all & +20 XP' },
-    ],
-  },
-];
-
-const DILEMMAS = [
-  {
-    id: 'trapped_strongbox',
-    title: 'Ironbound Strongbox in the Mud',
-    subtitle: 'Risk vs. Reward',
-    prose:
-      'Half-buried beside an overturned dwarven wagon lies a rune-latched strongbox. Its lock ticks faintly like a coiled spring.',
-    choices: [
-      { id: 'pry_bold', label: 'Force the Latch (Bold)', hint: 'Chance for Exploding Loot—or 2 HP trap!' },
-      { id: 'leave_safe', label: 'Pocket Loose Coins & Move On', hint: 'Safe +20g & +15 XP' },
-    ],
-  },
-  {
-    id: 'smoldering_shrine',
-    title: 'Flickering Roadside Shrine',
-    subtitle: 'Wayfarer Dilemma',
-    prose:
-      'An overgrown basin of dawn-water still glows softly beneath ivy. A tarnished offering bowl sits at its base.',
-    choices: [
-      { id: 'drink', label: 'Drink & Cleanse Ailments', hint: 'Heal +3 HP all & cure Wild Ailments' },
-      { id: 'offer', label: 'Offer 10g for a Blessing', hint: 'Spend 10g → +1 random Stat permanently!' },
-    ],
-  },
-  {
-    id: 'hollow_oak_map',
-    title: 'Smuggler’s Hollow Oak',
-    subtitle: 'Hidden Stash',
-    prose:
-      'Stuffed inside a lightning-split oak is a wax-sealed scroll tube and a leather coin-pouch.',
-    choices: [
-      { id: 'map_free', label: 'Unroll the Wax-Sealed Map', hint: 'Marks a Buried Treasure ✕ on your map!' },
-      { id: 'salvage', label: 'Take the Heavy Coin-Pouch', hint: 'Gain Gold & +25 XP' },
-    ],
-  },
-  {
-    id: 'stranded_pilgrim',
-    title: 'Stranded Dawn-Pilgrim',
-    subtitle: 'Mercy on the Road',
-    prose:
-      'A limping human courier clutches a satchel of temple herbs, begging for water and a moment’s escort past the ridge.',
-    choices: [
-      { id: 'tip', label: 'Share 10g & Provisions', hint: 'Spend 10g → +50 XP & +1 Hero Coin all!' },
-      { id: 'listen', label: 'Tend His Wounds Together', hint: '+4 HP to all heroes & +30 XP' },
-    ],
-  },
-  {
-    id: 'alchemist_cart',
-    title: 'Abandoned Alchemist Cart',
-    subtitle: 'Volatile Discovery',
-    prose:
-      'Cracked glass vials hiss with violet vapor inside an overturned wagon. One intact chest gleams beneath the canvas.',
-    choices: [
-      { id: 'pry_bold', label: 'Reach for the Intact Chest (Bold)', hint: 'Chance for Exploding Loot—or 2 HP burn!' },
-      { id: 'drink', label: 'Grab Safe Cleansing Tonics', hint: 'Heal +3 HP all & cure Wild Ailments' },
-    ],
-  },
-  {
-    id: 'whispering_well',
-    title: 'The Whispering Well',
-    subtitle: 'Ancient Gamble',
-    prose:
-      'Echoing voices drift up from a mossy stone well: "Drop bright gold, mortals, and claim strength beyond steel."',
-    choices: [
-      { id: 'offer', label: 'Toss 10g Down the Well', hint: 'Spend 10g → +1 random Stat permanently!' },
-      { id: 'leave_safe', label: 'Keep Your Coin & Move On', hint: 'Safe +20g found nearby & +15 XP' },
-    ],
-  },
-  {
-    id: 'cursed_toll_bridge',
-    title: 'Halfling Toll-Snare',
-    subtitle: 'Roadside Trap',
-    prose:
-      'A tripwire strung with brass bells blocks a narrow stone bridge—no cutthroats are in sight yet, just their hidden stash.',
-    choices: [
-      { id: 'pry_bold', label: 'Disarm & Raid the Stash (Bold)', hint: 'Chance for Exploding Loot—or 2 HP snare!' },
-      { id: 'shatter', label: 'Cut the Wire & Sprint Across', hint: 'Gain Gold & +1 Hero Coin' },
-    ],
-  },
-  {
-    id: 'sleeping_wolf_den',
-    title: 'Abandoned Hunter’s Blind',
-    subtitle: 'Quiet Boon',
-    prose:
-      'High in the boughs sits an old human ranger’s lookout stocked with dry firewood and a notched map-board.',
-    choices: [
-      { id: 'listen', label: 'Catch Your Breath in Safety', hint: 'Heal +4 HP party-wide & +30 XP' },
-      { id: 'map_free', label: 'Copy the Notched Treasure Trail', hint: 'Reveals a Buried Treasure ✕ on your map!' },
-    ],
-  },
-];
-
-function pickUnseen<T extends { id: string }>(
-  pool: T[],
+function pickBiomeUnseen(
+  pool: OverlandTableTemplate[],
+  terrain: TerrainType,
+  timeOfDay: TimeOfDay,
   seen: string[],
   seed: number
-): T {
-  const unseen = pool.filter((item) => !seen.includes(item.id));
-  const list = unseen.length > 0 ? unseen : pool;
+): OverlandTableTemplate {
+  const isNight = timeOfDay === 'NIGHT';
+  // Priority 1: Night-only events when it is NIGHT
+  const nightPool = isNight ? pool.filter((e) => e.nightOnly) : [];
+  const unseenNight = nightPool.filter((e) => !seen.includes(e.id));
+  if (isNight && unseenNight.length > 0 && seed % 2 === 0) {
+    const chosen = unseenNight[seed % unseenNight.length];
+    seen.push(chosen.id);
+    return chosen;
+  }
+
+  // Priority 2: Biome-specific events matching current terrain
+  const biomeMatches = pool.filter(
+    (e) => !e.nightOnly && e.terrains && e.terrains.includes(terrain)
+  );
+  const unseenBiome = biomeMatches.filter((e) => !seen.includes(e.id));
+  if (unseenBiome.length > 0) {
+    const chosen = unseenBiome[seed % unseenBiome.length];
+    seen.push(chosen.id);
+    return chosen;
+  }
+
+  // Priority 3: Universal (non-biome-locked, non-night-only) events
+  const universal = pool.filter((e) => !e.nightOnly && (!e.terrains || e.terrains.length === 0));
+  const unseenUniversal = universal.filter((e) => !seen.includes(e.id));
+  if (unseenUniversal.length > 0) {
+    const chosen = unseenUniversal[seed % unseenUniversal.length];
+    seen.push(chosen.id);
+    return chosen;
+  }
+
+  // Fallback: recycle biome-matched or full eligible pool
+  const eligible = [...nightPool, ...biomeMatches, ...universal];
+  const list = eligible.length > 0 ? eligible : pool;
   const chosen = list[seed % list.length];
   if (!seen.includes(chosen.id)) seen.push(chosen.id);
   return chosen;
@@ -662,12 +695,14 @@ export function rollOverlandD100(params: {
   partyLevel: number;
   heroes: Hero[];
   turnCount: number;
+  timeOfDay?: TimeOfDay;
   seenEventIds?: string[];
   scouted?: boolean;
   rng?: RngFn;
 }): {
   roll: number;
   isAmbush: boolean;
+  isEliteAmbush?: boolean;
   xpGain: number;
   goldGain: number;
   summary: string;
@@ -678,6 +713,7 @@ export function rollOverlandD100(params: {
     partyLevel,
     heroes,
     turnCount,
+    timeOfDay = 'DAY',
     seenEventIds = [],
     scouted = false,
     rng = defaultRng,
@@ -686,39 +722,18 @@ export function rollOverlandD100(params: {
   const isRoad = terrain === 'ROAD' || terrain === 'GRASSLAND';
   const ambushStart = (isRoad ? 85 : 79) + (scouted ? 6 : 0);
 
-  // 01-25: Quiet Atmospheric March (fast, no modal)
-  if (roll <= 25) {
-    const flavorByTerrain: Partial<Record<TerrainType, string>> = {
-      FOREST: 'Dappled lantern-light filters through ancient pines.',
-      MOUNTAIN: 'Crisp alpine wind carries distant hawk cries across the ridge.',
-      SWAMP: 'You pick a dry hummock trail above the glowing bog-mist.',
-      VOLCANO: 'Cooled basalt ridges crunch beneath your boots as embers drift past.',
-      RIVER: 'Silverflow rapids murmur alongside the muddy towpath.',
-      LAKE: 'Pale mist curls off the central lake toward distant lanterns.',
-    };
-    const flavor = flavorByTerrain[terrain] ?? `Steady march across the ${terrain.toLowerCase()}.`;
-    return {
-      roll,
-      isAmbush: false,
-      xpGain: 15,
-      goldGain: 0,
-      summary: `[d100=${roll}] ${flavor} (+15 XP).`,
-      pendingEvent: null,
-    };
-  }
-
-  // 26-42: Interactive Story Beat & Realm History (10 unique events)
-  if (roll <= 42) {
-    const pick = pickUnseen(STORY_BEATS, seenEventIds, turnCount + roll);
+  // 01-02: RARE JACKPOT DISCOVERY! (Path Relic, Legendary Shrine, or Sun-Crown Vault)
+  if (roll <= 2) {
+    const pick = pickBiomeUnseen(JACKPOT_EVENTS, terrain, timeOfDay, seenEventIds, turnCount + roll);
     return {
       roll,
       isAmbush: false,
       xpGain: 0,
       goldGain: 0,
-      summary: `[d100=${roll}] Story Beat: ${pick.title}!`,
+      summary: `[d100=${roll}] ★ RARE DISCOVERY: ${pick.title}!`,
       pendingEvent: {
-        id: `${pick.id}_${uid('ev', rng)}`,
-        kind: 'STORY',
+        id: `${pick.id}_${uid('jp', rng)}`,
+        kind: 'JACKPOT',
         d100Roll: roll,
         title: pick.title,
         subtitle: pick.subtitle,
@@ -729,28 +744,94 @@ export function rollOverlandD100(params: {
     };
   }
 
-  // 43-56: Travelling Merchant (Barnaby's Caravan)
-  if (roll <= 56) {
-    const merchant = buildTravellingMerchantEvent(partyLevel, roll, rng);
+  // 03-28: Fast Atmospheric March & Micro-Finds (no modal)
+  if (roll <= 28) {
+    const lines =
+      timeOfDay === 'NIGHT' && roll % 3 === 0
+        ? NIGHT_ATMOSPHERIC_LINES
+        : ATMOSPHERIC_FLAVOR_BY_TERRAIN[terrain] ?? [`Steady march across the ${terrain.toLowerCase()}.`];
+    const flavor = lines[(turnCount + roll) % lines.length];
+
+    // 03-10: Small lucky micro-find (stray silver, wild herbs, or trail cairn)
+    if (roll <= 6) {
+      const strayGold = 10 + partyLevel * 2;
+      return {
+        roll,
+        isAmbush: false,
+        xpGain: 15,
+        goldGain: strayGold,
+        summary: `[d100=${roll}] ${flavor} You spot a weathered coin-pouch along the verge (+${strayGold}g, +15 XP).`,
+        pendingEvent: null,
+      };
+    }
+    if (roll <= 10) {
+      for (const h of heroes) {
+        h.hp = Math.min(h.maxHp, h.hp + 2);
+      }
+      return {
+        roll,
+        isAmbush: false,
+        xpGain: 18,
+        goldGain: 0,
+        summary: `[d100=${roll}] ${flavor} Wild tonic-herbs restore +2 HP to the party (+18 XP).`,
+        pendingEvent: null,
+      };
+    }
+
     return {
       roll,
       isAmbush: false,
-      xpGain: 10,
+      xpGain: 15,
       goldGain: 0,
-      summary: `[d100=${roll}] Travelling Merchant spotted: ${merchant.title}!`,
-      pendingEvent: merchant,
+      summary: `[d100=${roll}] ${flavor} (+15 XP).`,
+      pendingEvent: null,
     };
   }
 
-  // 57-68: Risk-vs-Reward Dilemma (8 unique dilemmas)
-  if (roll <= 68) {
-    const pick = pickUnseen(DILEMMAS, seenEventIds, turnCount + roll);
+  // 29-42: Biome- & Night-Aware Story Beat / Supernatural Omen (28 unique events)
+  if (roll <= 42) {
+    const pick = pickBiomeUnseen(STORY_AND_OMEN_EVENTS, terrain, timeOfDay, seenEventIds, turnCount + roll);
     return {
       roll,
       isAmbush: false,
       xpGain: 0,
       goldGain: 0,
-      summary: `[d100=${roll}] Encounter on the trail: ${pick.title}!`,
+      summary: `[d100=${roll}] ${pick.kind === 'OMEN' ? 'Supernatural Omen' : 'Story Beat'}: ${pick.title}!`,
+      pendingEvent: {
+        id: `${pick.id}_${uid('ev', rng)}`,
+        kind: pick.kind === 'OMEN' ? 'OMEN' : 'STORY',
+        d100Roll: roll,
+        title: pick.title,
+        subtitle: pick.subtitle,
+        prose: pick.prose,
+        choices: pick.choices,
+        resolved: false,
+      },
+    };
+  }
+
+  // 43-52: 5 Distinct Travelling NPCs (biome- & night-weighted)
+  if (roll <= 52) {
+    const merchant = buildTravellingMerchantEvent(partyLevel, roll, terrain, timeOfDay, rng);
+    return {
+      roll,
+      isAmbush: false,
+      xpGain: 10,
+      goldGain: 0,
+      summary: `[d100=${roll}] Travelling NPC spotted: ${merchant.title}!`,
+      pendingEvent: merchant,
+    };
+  }
+
+  // 53-68: Live d20 Skill-Check Dilemmas (22 unique biome/night dilemmas)
+  if (roll <= 68) {
+    const pick = pickBiomeUnseen(SKILL_DILEMMA_EVENTS, terrain, timeOfDay, seenEventIds, turnCount + roll);
+    return {
+      roll,
+      isAmbush: false,
+      xpGain: 0,
+      goldGain: 0,
+      summary: `[d100=${roll}] Trail Dilemma: ${pick.title}!`,
       pendingEvent: {
         id: `${pick.id}_${uid('ev', rng)}`,
         kind: 'DILEMMA',
@@ -764,9 +845,9 @@ export function rollOverlandD100(params: {
     };
   }
 
-  // 69-78: Terrain Hazard / Wild Ailment OR Roadside Waystone
+  // 69-78 (or < ambushStart on Roads/Scouted): Terrain Hazard (incl. Bleakmoor Witch-Fog) OR Wayfarer's Cache
   if (roll < ambushStart) {
-    if (terrain === 'SWAMP' || terrain === 'VOLCANO' || terrain === 'MOUNTAIN') {
+    if (terrain === 'SWAMP' || terrain === 'VOLCANO' || terrain === 'MOUNTAIN' || terrain === 'WITCHMOOR') {
       for (const h of heroes) {
         h.hp = Math.max(1, h.hp - 1);
       }
@@ -777,7 +858,7 @@ export function rollOverlandD100(params: {
           ailmentNote = ` ${victim.name} contracted MIRE ROT (-1 AC)!`;
         } else if (terrain === 'VOLCANO' && inflictHeroAilment(victim, 'ASH_BLIGHT')) {
           ailmentNote = ` ${victim.name} contracted ASH BLIGHT (-1 Attack)!`;
-        } else if (terrain === 'MOUNTAIN' && inflictHeroAilment(victim, 'FROST_CHILL')) {
+        } else if ((terrain === 'MOUNTAIN' || terrain === 'WITCHMOOR') && inflictHeroAilment(victim, 'FROST_CHILL')) {
           ailmentNote = ` ${victim.name} contracted FROST CHILL (-1 Effort)!`;
         }
       }
@@ -786,7 +867,9 @@ export function rollOverlandD100(params: {
           ? 'Bog-Gas Seep! Choking fumes sting for 1 HP'
           : terrain === 'VOLCANO'
             ? 'Ash-Geyser! Scorching cinders graze the party for 1 HP'
-            : 'Freezing Gale! Biting frost drains 1 HP';
+            : terrain === 'WITCHMOOR'
+              ? 'Bleakmoor Witch-Fog! Chilling hex-mist drains 1 HP'
+              : 'Freezing Gale! Biting frost drains 1 HP';
       return {
         roll,
         isAmbush: false,
@@ -805,16 +888,30 @@ export function rollOverlandD100(params: {
       roll,
       isAmbush: false,
       xpGain: 20,
-      goldGain: 10 + partyLevel * 2,
-      summary: `[d100=${roll}] Wayfarer's Cache in ${terrain}: party restores +2 HP, +${10 + partyLevel * 2}g & +20 XP!`,
+      goldGain: 12 + partyLevel * 2,
+      summary: `[d100=${roll}] Wayfarer's Cache in ${terrain}: party restores +2 HP, +${12 + partyLevel * 2}g & +20 XP!`,
       pendingEvent: null,
     };
   }
 
-  // 79/85-100: Ambush!
+  // 99-100: CRITICAL PERIL — SUDDEN ELITE CHAMPION AMBUSH!
+  if (roll >= 99) {
+    return {
+      roll,
+      isAmbush: true,
+      isEliteAmbush: true,
+      xpGain: 0,
+      goldGain: 0,
+      summary: `[d100=${roll}] ☠ CRITICAL PERIL! An Elite Champion stalks out of the ${terrain.toLowerCase()} mist!`,
+      pendingEvent: null,
+    };
+  }
+
+  // 79/85-98: Biome & Night Ambush!
   return {
     roll,
     isAmbush: true,
+    isEliteAmbush: false,
     xpGain: 0,
     goldGain: 0,
     summary: `[d100=${roll}] AMBUSH in ${terrain}! Hostile raiders block your path!`,
@@ -829,12 +926,16 @@ export function resolveOverlandChoice(params: {
   partyGold: number;
   partyLevel: number;
   rng?: RngFn;
-}): {
-  ok: true;
-  newGold: number;
-  xpGain: number;
-  outcomeText: string;
-} | { ok: false; reason: string } {
+}):
+  | {
+      ok: true;
+      newGold: number;
+      xpGain: number;
+      outcomeText: string;
+      triggerCombat?: boolean;
+      discoveredPathItem?: PathItem;
+    }
+  | { ok: false; reason: string } {
   const { overland, choiceId, heroes, partyGold, partyLevel, rng = defaultRng } = params;
   const ev = overland.pendingEvent;
   if (!ev || ev.resolved) return { ok: false, reason: 'No active travel choice.' };
@@ -842,8 +943,131 @@ export function resolveOverlandChoice(params: {
   let newGold = partyGold;
   let xpGain = 0;
   let outcomeText = '';
+  let triggerCombat = false;
+  let discoveredPathItem: PathItem | undefined;
 
-  if (choiceId === 'salute') {
+  const choiceMeta = ev.choices?.find((c) => c.id === choiceId);
+
+  // === LIVE d20 SKILL-CHECK CHOICES ===
+  if (choiceMeta?.statCheck) {
+    const stat = choiceMeta.statCheck;
+    const tn = choiceMeta.targetNumber ?? 12;
+    const bestHero =
+      [...heroes].sort((a, b) => getHeroStat(b, stat) - getHeroStat(a, stat))[0] ?? heroes[0];
+    const bonus = bestHero ? getHeroStat(bestHero, stat) : 1;
+    const roll = rollDie(20, rng);
+    const total = roll + bonus;
+    const success = roll === 20 || (roll !== 1 && total >= tn);
+
+    ev.rollResult = {
+      heroName: bestHero?.name ?? 'Adventurer',
+      stat,
+      roll,
+      bonus,
+      total,
+      targetNumber: tn,
+      success,
+    };
+
+    const rollTag = `${ev.rollResult.heroName} rolls ${stat}: d20(${roll}) + ${bonus} = ${total} vs TN ${tn}`;
+
+    if (success) {
+      if (choiceId === 'check_loot_combat' || choiceId === 'check_loot_trap') {
+        const { rarity, exploded } = rollExplodingRarity(partyLevel + 1, roll === 20, rng);
+        const relic = generateProceduralLoot(rarity, exploded, rng);
+        const recipient = bestHero ?? heroes[0];
+        const place = recipient ? applyLootToHero(recipient, relic) : 'BACKPACK';
+        const g = 22 + partyLevel * 4;
+        newGold += g;
+        xpGain = 35;
+        outcomeText = `SUCCESS (${rollTag})! Claimed ${relic.name} (${relic.rarity ?? 'BLUE'}${exploded ? ' • EXPLODED!' : ''}) for ${recipient?.name ?? 'party'} (${place}), plus +${g}g & +35 XP!`;
+      } else if (choiceId === 'check_stat_combat' || choiceId === 'check_stat_trap') {
+        const stats: StatKey[] = ['STR', 'DEX', 'CON', 'INT', 'WIS'];
+        const boostStat = stats[Math.floor(rng() * stats.length)];
+        if (bestHero) {
+          bestHero.stats[boostStat] = Math.min(10, bestHero.stats[boostStat] + 1);
+        }
+        xpGain = 40;
+        outcomeText = `SUCCESS (${rollTag})! Ancient power surges through ${bestHero?.name ?? 'hero'}: +1 ${boostStat} permanently & +40 XP!`;
+      } else if (choiceId === 'check_map') {
+        const marked = grantTreasureMap(overland, rng);
+        xpGain = 35;
+        outcomeText = marked
+          ? `SUCCESS (${rollTag})! Marked Buried Treasure (✕) at hex (${marked}) & +35 XP!`
+          : `SUCCESS (${rollTag})! Charted the hidden trail (+35 XP)!`;
+      } else if (choiceId === 'check_xp_coin') {
+        for (const h of heroes) h.heroCoins = Math.min(3, h.heroCoins + 1);
+        xpGain = 45;
+        outcomeText = `SUCCESS (${rollTag})! Every hero gains +1 Hero Coin & +45 XP!`;
+      } else if (choiceId === 'check_heal') {
+        for (const h of heroes) {
+          h.hp = Math.min(h.maxHp, h.hp + 5);
+          h.dyingTimer = null;
+        }
+        const cleansed = cleanseHeroAilments(heroes);
+        xpGain = 30;
+        outcomeText = `SUCCESS (${rollTag})! Party restores +5 HP${cleansed > 0 ? ` and cures ${cleansed} Wild Ailment(s)` : ''} (+30 XP)!`;
+      }
+    } else {
+      // FAILED SKILL CHECK — real tabletop stakes!
+      if (choiceMeta.riskCombat) {
+        triggerCombat = true;
+        ev.escalatedCombat = true;
+        xpGain = 10;
+        outcomeText = `FAILED (${rollTag})! Your noise wakes the guardians — AMBUSH! Draw steel!`;
+      } else if (choiceId === 'check_heal') {
+        for (const h of heroes) h.hp = Math.min(h.maxHp, h.hp + 2);
+        const victim = bestHero ?? heroes[0];
+        const ail = victim && inflictHeroAilment(victim, 'MIRE_ROT');
+        xpGain = 15;
+        outcomeText = `FAILED (${rollTag})! The herbs are tainted — only +2 HP restored${ail ? ` and ${victim.name} contracts MIRE ROT (-1 AC)!` : '.'}`;
+      } else {
+        for (const h of heroes) h.hp = Math.max(1, h.hp - 2);
+        const g = 12 + partyLevel * 2;
+        newGold += g;
+        xpGain = 15;
+        outcomeText = `FAILED (${rollTag})! A hazard snaps for 2 HP to the party, though you salvage ${g}g & +15 XP.`;
+      }
+    }
+  } else if (choiceId === 'jackpot_path_relic') {
+    const pathItem = rollUnownedPathItem(heroes, undefined, rng);
+    xpGain = 40;
+    if (pathItem) {
+      discoveredPathItem = pathItem;
+      outcomeText = `RARE PATH RELIC UNEARTHED: ${pathItem.name} (${pathItem.pathId} Path)! Decide who will claim it (+40 XP)!`;
+    } else {
+      const { rarity, exploded } = rollExplodingRarity(partyLevel + 3, true, rng);
+      const relic = generateProceduralLoot(rarity, exploded, rng);
+      const recipient = heroes[0];
+      const place = recipient ? applyLootToHero(recipient, relic) : 'BACKPACK';
+      const g = 55 + partyLevel * 8;
+      newGold += g;
+      outcomeText = `All Path Relics are already claimed — instead you unearth ${relic.name} (${relic.rarity ?? 'GOLD'}) for ${recipient?.name ?? 'party'} (${place}) + ${g}g!`;
+    }
+  } else if (choiceId === 'jackpot_all_blessing') {
+    const stats: StatKey[] = ['STR', 'DEX', 'CON', 'INT', 'WIS'];
+    for (const h of heroes) {
+      const s = stats[Math.floor(rng() * stats.length)];
+      h.stats[s] = Math.min(10, h.stats[s] + 1);
+      h.hp = h.maxHp;
+      h.dyingTimer = null;
+      h.heroCoins = Math.min(3, h.heroCoins + 1);
+    }
+    cleanseHeroAilments(heroes);
+    xpGain = 50;
+    outcomeText =
+      'FOURFOLD DAWNWATCH BLESSING! Every hero gains +1 Permanent Stat, Full HP, Full Cleanse, +1 Hero Coin & +50 XP!';
+  } else if (choiceId === 'jackpot_vault_hoard') {
+    const { rarity, exploded } = rollExplodingRarity(partyLevel + 3, true, rng);
+    const relic = generateProceduralLoot(rarity, exploded, rng);
+    const recipient = heroes[Math.floor(rng() * Math.max(1, heroes.length))] ?? heroes[0];
+    const place = recipient ? applyLootToHero(recipient, relic) : 'BACKPACK';
+    const g = 60 + partyLevel * 10;
+    newGold += g;
+    xpGain = 45;
+    const marked = grantTreasureMap(overland, rng);
+    outcomeText = `SUN-CROWN VAULT LOOTED! ${relic.name} (${relic.rarity ?? 'GOLD'}${exploded ? ' • EXPLODED!' : ''}) → ${recipient?.name ?? 'party'} (${place}), +${g}g, +45 XP${marked ? ` & Buried Treasure ✕ marked at (${marked})` : ''}!`;
+  } else if (choiceId === 'salute') {
     for (const h of heroes) h.heroCoins = Math.min(3, h.heroCoins + 1);
     xpGain = 20;
     outcomeText = 'You honor the fallen. Every hero gains +1 Hero Coin & +20 XP!';
@@ -907,10 +1131,10 @@ export function resolveOverlandChoice(params: {
     xpGain = 15;
     outcomeText = 'Discretion wins the day: +20g in loose silver & +15 XP.';
   } else if (choiceId === 'drink') {
-    for (const h of heroes) h.hp = Math.min(h.maxHp, h.hp + 3);
+    for (const h of heroes) h.hp = Math.min(h.maxHp, h.hp + 4);
     const cleansed = cleanseHeroAilments(heroes);
     xpGain = 20;
-    outcomeText = `Cool dawn-water restores +3 HP to all heroes${cleansed > 0 ? ` and cures ${cleansed} Wild Ailment(s)` : ''}!`;
+    outcomeText = `Cool dawn-water restores +4 HP to all heroes${cleansed > 0 ? ` and cures ${cleansed} Wild Ailment(s)` : ''}!`;
   } else if (choiceId === 'offer') {
     if (partyGold < 10) return { ok: false, reason: 'Requires 10g.' };
     newGold -= 10;
@@ -928,7 +1152,7 @@ export function resolveOverlandChoice(params: {
   ev.outcomeText = outcomeText;
   ev.resolved = true;
   overland.overlandLog.push(outcomeText);
-  return { ok: true, newGold, xpGain, outcomeText };
+  return { ok: true, newGold, xpGain, outcomeText, triggerCombat, discoveredPathItem };
 }
 
 export function buyMerchantOffer(params: {

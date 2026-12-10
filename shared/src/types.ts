@@ -393,6 +393,19 @@ export interface OverlandEventChoice {
   id: string;
   label: string;
   hint: string;
+  statCheck?: StatKey;
+  targetNumber?: number;
+  riskCombat?: boolean;
+}
+
+export interface OverlandSkillRollResult {
+  heroName: string;
+  stat: StatKey;
+  roll: number;
+  bonus: number;
+  total: number;
+  targetNumber: number;
+  success: boolean;
 }
 
 export interface RoamingBossNode {
@@ -417,13 +430,15 @@ export interface TravellingMerchantOffer {
 
 export interface OverlandEventState {
   id: string;
-  kind: 'LANDMARK' | 'STORY' | 'MERCHANT' | 'DILEMMA';
+  kind: 'LANDMARK' | 'STORY' | 'MERCHANT' | 'DILEMMA' | 'JACKPOT' | 'OMEN';
   d100Roll?: number;
   title: string;
   subtitle: string;
   prose: string;
   choices?: OverlandEventChoice[];
   merchantOffers?: TravellingMerchantOffer[];
+  rollResult?: OverlandSkillRollResult;
+  escalatedCombat?: boolean;
   outcomeText?: string;
   resolved?: boolean;
 }

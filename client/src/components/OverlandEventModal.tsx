@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import type { Hero, OverlandEventState, PartyVoteState, PlayerSession } from '@four-zones/shared';
-import { ArrowRight, BookOpen, Coins, Compass, Crown, Sparkles, Store } from 'lucide-react';
+import { ArrowRight, BookOpen, Coins, Compass, Crown, Dices, Moon, Sparkles, Store, Swords } from 'lucide-react';
 
 interface Props {
   event: OverlandEventState;
@@ -36,9 +36,13 @@ export const OverlandEventModal: React.FC<Props> = ({
       ? Store
       : event.kind === 'LANDMARK'
         ? Compass
-        : event.kind === 'STORY'
-          ? BookOpen
-          : Sparkles;
+        : event.kind === 'JACKPOT'
+          ? Crown
+          : event.kind === 'OMEN'
+            ? Moon
+            : event.kind === 'STORY'
+              ? BookOpen
+              : Sparkles;
 
   return (
     <div className="duel-clash-backdrop" role="dialog" aria-label={event.title}>
@@ -48,11 +52,13 @@ export const OverlandEventModal: React.FC<Props> = ({
           maxWidth: 680,
           width: '94vw',
           border:
-            event.kind === 'LANDMARK'
+            event.kind === 'LANDMARK' || event.kind === 'JACKPOT'
               ? '2px solid #facc15'
               : event.kind === 'MERCHANT'
                 ? '2px solid #34d399'
-                : '2px solid rgba(196, 181, 253, 0.55)',
+                : event.kind === 'OMEN'
+                  ? '2px solid #a855f7'
+                  : '2px solid rgba(196, 181, 253, 0.55)',
           maxHeight: '90vh',
           overflowY: 'auto',
         }}
@@ -96,6 +102,44 @@ export const OverlandEventModal: React.FC<Props> = ({
           {event.prose}
         </p>
 
+        {/* Live d20 Skill-Check Roll Readout */}
+        {event.rollResult && (
+          <div
+            style={{
+              marginBottom: 12,
+              padding: '10px 14px',
+              borderRadius: 10,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 10,
+              flexWrap: 'wrap',
+              background: event.rollResult.success
+                ? 'rgba(16, 185, 129, 0.16)'
+                : 'rgba(239, 68, 68, 0.18)',
+              border: event.rollResult.success
+                ? '1px solid rgba(52, 211, 153, 0.55)'
+                : '1px solid rgba(248, 113, 113, 0.55)',
+            }}
+          >
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontWeight: 700, color: '#f8fafc', fontSize: 'var(--text-sm)' }}>
+              <Dices size={16} color={event.rollResult.success ? '#34d399' : '#f87171'} />
+              {event.rollResult.heroName} ({event.rollResult.stat}): d20 ({event.rollResult.roll}) + {event.rollResult.bonus} ={' '}
+              <strong style={{ color: '#fef08a' }}>{event.rollResult.total}</strong> vs TN {event.rollResult.targetNumber}
+            </span>
+            <span
+              className="badge"
+              style={{
+                background: event.rollResult.success ? '#059669' : '#dc2626',
+                color: '#fff',
+                fontWeight: 800,
+              }}
+            >
+              {event.rollResult.success ? '✓ SUCCESS' : '✕ FAILED'}
+            </span>
+          </div>
+        )}
+
         {/* Outcome Box (when resolved) */}
         {event.outcomeText && (
           <div
@@ -103,9 +147,13 @@ export const OverlandEventModal: React.FC<Props> = ({
               marginBottom: 16,
               padding: '12px 14px',
               borderRadius: 10,
-              background: 'rgba(16, 185, 129, 0.14)',
-              border: '1px solid rgba(52, 211, 153, 0.45)',
-              color: '#a7f3d0',
+              background: event.rollResult && !event.rollResult.success
+                ? 'rgba(239, 68, 68, 0.14)'
+                : 'rgba(16, 185, 129, 0.14)',
+              border: event.rollResult && !event.rollResult.success
+                ? '1px solid rgba(248, 113, 113, 0.45)'
+                : '1px solid rgba(52, 211, 153, 0.45)',
+              color: event.rollResult && !event.rollResult.success ? '#fecaca' : '#a7f3d0',
               fontSize: 'var(--text-sm)',
               fontWeight: 600,
             }}
@@ -114,7 +162,7 @@ export const OverlandEventModal: React.FC<Props> = ({
           </div>
         )}
 
-        {/* Story / Dilemma Choices */}
+        {/* Story / Dilemma / Jackpot Choices */}
         {!event.resolved && event.choices && event.choices.length > 0 && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginBottom: 8 }}>
             {event.choices.map((c) => {
@@ -134,19 +182,50 @@ export const OverlandEventModal: React.FC<Props> = ({
                       justifyContent: 'space-between',
                       padding: '12px 14px',
                       textAlign: 'left',
-                      borderColor: voters.length > 0 ? 'var(--gold-bright)' : undefined,
+                      gap: 12,
+                      borderColor: voters.length > 0 ? 'var(--gold-bright)' : c.statCheck ? 'rgba(167, 139, 250, 0.55)' : undefined,
                     }}
                     onClick={() => onChoose(c.id)}
                   >
                     <div>
-                      <span style={{ fontWeight: 700, color: '#f8fafc' }}>{c.label}</span>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                        <span style={{ fontWeight: 700, color: '#f8fafc' }}>{c.label}</span>
+                        {c.statCheck && (
+                          <span
+                            className="badge"
+                            style={{
+                              background: 'rgba(139, 92, 246, 0.24)',
+                              border: '1px solid rgba(196, 181, 253, 0.45)',
+                              color: '#ddd6fe',
+                              fontSize: '0.68rem',
+                              padding: '1px 7px',
+                            }}
+                          >
+                            <Dices size={10} /> {c.statCheck} TN {c.targetNumber ?? 12}
+                          </span>
+                        )}
+                        {c.riskCombat && (
+                          <span
+                            className="badge"
+                            style={{
+                              background: 'rgba(239, 68, 68, 0.2)',
+                              border: '1px solid rgba(248, 113, 113, 0.45)',
+                              color: '#fca5a5',
+                              fontSize: '0.66rem',
+                              padding: '1px 6px',
+                            }}
+                          >
+                            <Swords size={10} /> Risk: Fight
+                          </span>
+                        )}
+                      </div>
                       {voters.length > 0 && (
                         <div style={{ fontSize: 'var(--text-xs)', color: '#fde047', marginTop: 3 }}>
                           Votes ({voters.length}): {voters.join(', ')}
                         </div>
                       )}
                     </div>
-                    <span style={{ fontSize: 'var(--text-xs)', color: '#fde68a' }}>{c.hint}</span>
+                    <span style={{ fontSize: 'var(--text-xs)', color: '#fde68a', textAlign: 'right' }}>{c.hint}</span>
                   </button>
                   {isLeader && activeVote?.kind === 'OVERLAND_EVENT_CHOICE' && onLeaderForceVote && (
                     <button

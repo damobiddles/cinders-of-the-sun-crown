@@ -814,6 +814,7 @@ export function movePartyToHex(params: {
     partyLevel,
     heroes,
     turnCount: overland.turnCount,
+    timeOfDay: overland.timeOfDay,
     seenEventIds: overland.seenEventIds,
     scouted: wasScouted,
     rng,
@@ -822,7 +823,7 @@ export function movePartyToHex(params: {
   const summary = d100.summary;
   const xpGain = d100.xpGain;
   const goldGain = d100.goldGain;
-  const ambush = d100.isAmbush
+  let ambush = d100.isAmbush
     ? buildOverlandAmbush(
         target.terrain,
         partyLevel,
@@ -832,6 +833,27 @@ export function movePartyToHex(params: {
         rng
       )
     : null;
+  if (ambush && d100.isEliteAmbush && ambush.enemies[0]) {
+    const champ = ambush.enemies[0];
+    const affixes: Array<'ENRAGED' | 'ARMORED' | 'THORNS'> = [
+      'ENRAGED',
+      'ARMORED',
+      'THORNS',
+    ];
+    champ.name = `Elite ${champ.name}`;
+    champ.isBoss = true;
+    champ.affix = affixes[(overland.turnCount + d100.roll) % affixes.length];
+    const boostedHp = Math.round(champ.maxHp * 1.45);
+    champ.maxHp = boostedHp;
+    champ.hp = boostedHp;
+    champ.hearts = Math.max(2, Math.ceil(boostedHp / 10));
+    champ.damageBonus += 1;
+    ambush = {
+      ...ambush,
+      title: `☠ Critical Peril: ${champ.name}`,
+      targetNumber: Math.min(18, ambush.targetNumber + 1),
+    };
+  }
   overland.pendingEvent = d100.pendingEvent;
 
   overland.overlandLog.push(summary);
