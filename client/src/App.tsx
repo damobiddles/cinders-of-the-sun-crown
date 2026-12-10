@@ -113,7 +113,7 @@ export default function App() {
   const [pendingVictory, setPendingVictory] = useState<BattleVictorySummary | null>(null);
   const [fanfareActive, setFanfareActive] = useState(false);
   const seenVictoryIdRef = useRef<string | null>(null);
-  const playedVictoryFanfareIdRef = useRef<string | null>(null);
+  const playedVictoryFanfareIdsRef = useRef<Set<string>>(new Set());
   const seenFinalBlowIdRef = useRef<string | null>(null);
   const [underAttackUnitId, setUnderAttackUnitId] = useState<string | null>(null);
   const [popups, setPopups] = useState<Record<string, FloatingPopup>>({});
@@ -217,9 +217,11 @@ export default function App() {
   const lastPathDiscoveryIdRef = useRef<string | null>(null);
   const lastTransformedCountRef = useRef<number>(0);
 
-  const triggerVictoryHornOnce = useCallback((victoryKey: string) => {
-    if (playedVictoryFanfareIdRef.current === victoryKey) return;
-    playedVictoryFanfareIdRef.current = victoryKey;
+  const triggerVictoryHornOnce = useCallback((...victoryKeys: Array<string | undefined | null>) => {
+    const validKeys = victoryKeys.filter((k): k is string => Boolean(k));
+    if (validKeys.length === 0) return;
+    if (validKeys.some((k) => playedVictoryFanfareIdsRef.current.has(k))) return;
+    for (const k of validKeys) playedVictoryFanfareIdsRef.current.add(k);
     setFanfareActive(true);
     soundEngine.setMusicState('NONE');
     soundEngine.setAmbienceState('NONE');
@@ -980,8 +982,11 @@ export default function App() {
           canContinue={canContinueClash}
           continueOwnerLabel={continueOwnerLabel}
           onFinalBlowImpact={() => {
-            const key = pendingVictory?.id ?? room.lastVictorySummary?.id ?? duelQueue[0].id;
-            triggerVictoryHornOnce(key);
+            triggerVictoryHornOnce(
+              pendingVictory?.id,
+              room.lastVictorySummary?.id,
+              duelQueue[0]?.id
+            );
           }}
           onContinue={() => {
             setDuelQueue((prev) => {

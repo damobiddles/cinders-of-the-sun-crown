@@ -79,6 +79,11 @@ class SoundEngine {
   private ambienceAudio: HTMLAudioElement | null = null;
   private activeSfxAudio: HTMLAudioElement | null = null;
   private fanfareAudio: HTMLAudioElement | null = null;
+  private fanfareSource: AudioBufferSourceNode | null = null;
+  private fanfareBuffer: AudioBuffer | null = null;
+  private fanfareLoading = false;
+  private fanfarePlaying = false;
+  private fanfareEndCallbacks: Array<() => void> = [];
 
   // The Crooked Raven — Ambient Tavern Lounge audio channels
   private tavernActive = false;
@@ -110,8 +115,26 @@ class SoundEngine {
   unlock(): void {
     this.unlocked = true;
     this.ensureContext();
+    this.preloadVictoryBuffer();
     this.syncMusic();
     this.syncAmbience();
+  }
+
+  private preloadVictoryBuffer(): void {
+    if (this.fanfareBuffer || this.fanfareLoading) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    this.fanfareLoading = true;
+    void fetch('/assets/audio/sfx-victory.mp3')
+      .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error('fetch failed'))))
+      .then((buf) => ctx.decodeAudioData(buf))
+      .then((decoded) => {
+        this.fanfareBuffer = decoded;
+      })
+      .catch(() => {})
+      .finally(() => {
+        this.fanfareLoading = false;
+      });
   }
 
   isMuted(): boolean {
@@ -128,8 +151,19 @@ class SoundEngine {
 
   setMuted(muted: boolean): void {
     this.muted = muted;
-    if (muted && this.fanfareAudio) {
-      this.fanfareAudio.pause();
+    if (muted) {
+      if (this.fanfareAudio) this.fanfareAudio.pause();
+      if (this.fanfareSource) {
+        try {
+          this.fanfareSource.stop();
+        } catch {
+          // already stopped
+        }
+        this.fanfareSource = null;
+      }
+      this.fanfarePlaying = false;
+      const cbs = this.fanfareEndCallbacks.splice(0);
+      cbs.forEach((cb) => cb());
     }
     if (this.tavernActive) {
       this.applyTavernVolumes();
@@ -253,7 +287,11 @@ class SoundEngine {
   }
 
   playWarHorn(): void {
-    this.playClip('/assets/audio/sfx-warhorn.mp3', 0.48);
+    if (this.muted || !this.unlocked) return;
+    // Dedicated uninterruptible channel so combat SFX never cuts off the battle-start war horn
+    const audio = new Audio('/assets/audio/sfx-warhorn.mp3');
+    audio.volume = 0.48;
+    void audio.play().catch(() => {});
   }
 
   playVictory(onEnded?: () => void): void {
@@ -261,24 +299,50 @@ class SoundEngine {
       onEnded?.();
       return;
     }
-    // Pause background music so the full victory fanfare shines uninterrupted
+    // Pause background music so the full 4.05s victory fanfare shines uninterrupted
     this.setMusicState('NONE');
-    if (this.fanfareAudio) {
-      this.fanfareAudio.pause();
-      this.fanfareAudio.currentTime = 0;
+    this.setAmbienceState('NONE');
+
+    // NEVER cut off or restart a victory horn that is already playing!
+    if (this.fanfarePlaying) {
+      if (onEnded) this.fanfareEndCallbacks.push(onEnded);
+      return;
     }
-    const audio = new Audio('/assets/audio/sfx-victory.mp3');
-    audio.volume = 0.6;
-    this.fanfareAudio = audio;
+
+    this.fanfarePlaying = true;
+    if (onEnded) this.fanfareEndCallbacks.push(onEnded);
+
     let done = false;
     const finish = () => {
       if (done) return;
       done = true;
-      if (this.fanfareAudio === audio) {
-        this.fanfareAudio = null;
-      }
-      onEnded?.();
+      this.fanfarePlaying = false;
+      this.fanfareSource = null;
+      this.fanfareAudio = null;
+      const cbs = this.fanfareEndCallbacks.splice(0);
+      cbs.forEach((cb) => cb());
     };
+
+    // Prefer pre-decoded Web Audio buffer (zero Safari/Chrome stall or buffering cut-out!)
+    const ctx = this.ensureContext();
+    if (ctx && this.fanfareBuffer) {
+      const src = ctx.createBufferSource();
+      src.buffer = this.fanfareBuffer;
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.68, ctx.currentTime);
+      src.connect(gain);
+      gain.connect(ctx.destination);
+      this.fanfareSource = src;
+      src.onended = finish;
+      src.start(0);
+      return;
+    }
+
+    // Fallback to HTMLAudioElement if buffer hasn't decoded yet (and preload for next time)
+    this.preloadVictoryBuffer();
+    const audio = new Audio('/assets/audio/sfx-victory.mp3');
+    audio.volume = 0.65;
+    this.fanfareAudio = audio;
     audio.addEventListener('ended', finish, { once: true });
     audio.addEventListener('error', finish, { once: true });
     void audio.play().catch(finish);
