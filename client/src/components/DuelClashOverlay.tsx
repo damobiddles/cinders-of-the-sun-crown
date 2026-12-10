@@ -373,6 +373,25 @@ export const DuelClashOverlay: React.FC<Props> = ({
                 ) : null}
                 {isNat1 && <div className="clash-flourish-kicker">Oh No! Natural 1</div>}
 
+                <div
+                  style={{
+                    fontSize: '0.7rem',
+                    textTransform: 'uppercase',
+                    letterSpacing: '0.08em',
+                    color: '#c4b5fd',
+                    fontWeight: 700,
+                    marginBottom: 2,
+                  }}
+                >
+                  {event.vfxKind === 'BALLISTIC'
+                    ? '🏹 Ranged Shot'
+                    : event.vfxKind === 'RANGED_SPELL'
+                      ? '✨ Ranged Spell'
+                      : event.vfxKind === 'PRAYER'
+                        ? '🙏 Sacred Prayer'
+                        : '⚔ Melee Strike'}
+                </div>
+
                 <div className="clash-flourish-title font-display">
                   {isFinalBlow
                     ? 'Vanquished!'
@@ -381,10 +400,20 @@ export const DuelClashOverlay: React.FC<Props> = ({
                         ? 'Defeated!'
                         : isCrit
                           ? 'Critical Hit!'
-                          : 'Strike Lands!'
+                          : event.vfxKind === 'BALLISTIC'
+                            ? 'Shot Lands!'
+                            : event.vfxKind === 'RANGED_SPELL'
+                              ? 'Spell Lands!'
+                              : event.vfxKind === 'PRAYER'
+                                ? 'Smite Lands!'
+                                : 'Strike Lands!'
                       : isNat1
                         ? 'Fumbled!'
-                        : 'Missed!'}
+                        : event.vfxKind === 'BALLISTIC'
+                          ? 'Shot Missed!'
+                          : event.vfxKind === 'RANGED_SPELL'
+                            ? 'Spell Missed!'
+                            : 'Missed!'}
                 </div>
 
                 {isHit && (

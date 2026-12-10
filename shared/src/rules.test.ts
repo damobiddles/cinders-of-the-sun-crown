@@ -1455,6 +1455,39 @@ describe('Four Zones & ICRPG Rules Engine', () => {
     if (res.ok) {
       assert.ok(res.events[0].summary.includes('Vampiric Longsword'));
       assert.ok(res.events[0].summary.includes('Lifesteal'));
+      assert.ok(res.events[0].summary.includes('slashes'));
+    }
+
+    // Verify a hero in RANGED zone CANNOT swing an equipped sword
+    hero.zone = 'RANGED';
+    hero.actionRemaining = 1;
+    const rangedSwordCheck = canHeroUseAbility(hero, swordStrike!);
+    assert.equal(rangedSwordCheck.ok, false, 'Equipped melee sword must be blocked in RANGED zone');
+
+    // Verify enemy ranged shot/spell uses accurate verbs ("shoots" / "casts a spell at")
+    const archer: Enemy = {
+      id: 'e_arch',
+      name: 'Goblin Archer',
+      zone: 'ENEMY_BACKLINE',
+      hearts: 1,
+      maxHp: 8,
+      hp: 8,
+      attackBonus: 4,
+      attackKind: 'BALLISTIC',
+      effortDie: 6,
+      damageBonus: 1,
+      intent: 'Shortbow (d6+1)',
+    };
+    const shotRes = resolveEnemyAttack({
+      enemy: archer,
+      targetHero: hero,
+      heroes: [hero],
+      round: 1,
+      rng: () => 0.9,
+    });
+    assert.equal(shotRes.ok, true);
+    if (shotRes.ok) {
+      assert.ok(shotRes.event.summary.includes('shoots'));
     }
   });
 });

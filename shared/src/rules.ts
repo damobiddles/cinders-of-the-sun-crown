@@ -117,6 +117,35 @@ function inferWeaponAttackKind(weapon: LootCard): { kind: AbilityKind; stat: Sta
   return { kind: 'MELEE', stat: 'STR' };
 }
 
+function getActionVerbs(kind: AbilityKind, name = ''): { hit: string; miss: string } {
+  const n = name.toLowerCase();
+  if (kind === 'BALLISTIC') {
+    if (n.includes('crossbow') || n.includes('bolt') || n.includes('fire') || n.includes('bomb')) {
+      return { hit: 'fires at', miss: 'fires at' };
+    }
+    if (n.includes('javelin') || n.includes('spear') || n.includes('dagger') || n.includes('throw')) {
+      return { hit: 'hurls at', miss: 'hurls at' };
+    }
+    return { hit: 'shoots', miss: 'shoots at' };
+  }
+  if (kind === 'RANGED_SPELL') {
+    return { hit: 'casts a spell at', miss: 'casts a spell at' };
+  }
+  if (kind === 'PRAYER') {
+    return { hit: 'smites', miss: 'calls down a prayer on' };
+  }
+  if (n.includes('sword') || n.includes('blade') || n.includes('axe') || n.includes('claw') || n.includes('shears')) {
+    return { hit: 'slashes', miss: 'swings at' };
+  }
+  if (n.includes('spear') || n.includes('lance') || n.includes('dirk') || n.includes('bite') || n.includes('fang')) {
+    return { hit: 'pierces', miss: 'lunges at' };
+  }
+  if (n.includes('hammer') || n.includes('mace') || n.includes('maul') || n.includes('club') || n.includes('slam')) {
+    return { hit: 'smashes', miss: 'swings at' };
+  }
+  return { hit: 'strikes', miss: 'strikes at' };
+}
+
 export function getHeroAllAbilities(hero: Hero): Ability[] {
   const equippedWeapon = hero.loot.find((i) => i.slot === 'WEAPON');
   const baseAbilities = hero.abilities.map((ab) => ({ ...ab }));
@@ -691,7 +720,7 @@ export function resolveHeroAbility(params: {
       actorSide: 'HERO',
       targetId: target.id,
       vfxKind: ability.kind,
-      summary: `${hero.name} attacks ${target.name} with ${ability.name} and misses (${total} vs TN ${tn}).`,
+      summary: `${hero.name} ${getActionVerbs(ability.kind, ability.name).miss} ${target.name} with ${ability.name} and misses (${total} vs TN ${tn}).`,
       d20Roll: d20,
       statBonus,
       targetNumber: tn,
@@ -748,7 +777,7 @@ export function resolveHeroAbility(params: {
     actorSide: 'HERO',
     targetId: target.id,
     vfxKind: ability.kind,
-    summary: `${hero.name} strikes ${target.name} with ${ability.name} for ${dmg} damage${steal > 0 ? ` (+${steal} HP Lifesteal)` : ''}${target.hp === 0 ? ' (DEFEATED!)' : ''}${isCrit ? ' [NAT 20 ULTIMATE +1 Hero Coin!]' : ''}.`,
+    summary: `${hero.name} ${getActionVerbs(ability.kind, ability.name).hit} ${target.name} with ${ability.name} for ${dmg} damage${steal > 0 ? ` (+${steal} HP Lifesteal)` : ''}${target.hp === 0 ? ' (DEFEATED!)' : ''}${isCrit ? ' [NAT 20 ULTIMATE +1 Hero Coin!]' : ''}.`,
     d20Roll: d20,
     statBonus,
     targetNumber: tn,
@@ -1173,6 +1202,9 @@ export function resolveEnemyAttack(params: {
   const total = d20 + effectiveAtkBonus;
   const isHit = isCrit || (d20 !== 1 && total >= ac);
 
+  const enemyVerbs = getActionVerbs(enemy.attackKind, enemy.intent);
+  const intentLabel = enemy.intent ? ` (${enemy.intent.replace(/\s*\([^)]*\)$/, '')})` : '';
+
   if (!isHit) {
     return {
       ok: true,
@@ -1185,7 +1217,7 @@ export function resolveEnemyAttack(params: {
         actorSide: 'ENEMY',
         targetId: targetHero.id,
         vfxKind: enemy.attackKind,
-        summary: `${enemy.name} (${enemy.attackKind}) attacks ${targetHero.name} and misses (${total} vs AC ${ac}).`,
+        summary: `${enemy.name} ${enemyVerbs.miss} ${targetHero.name}${intentLabel} and misses (${total} vs AC ${ac}).`,
         d20Roll: d20,
         statBonus: effectiveAtkBonus,
         targetNumber: ac,
@@ -1251,7 +1283,7 @@ export function resolveEnemyAttack(params: {
       actorSide: 'ENEMY',
       targetId: targetHero.id,
       vfxKind: enemy.attackKind,
-      summary: `${enemy.name} hits ${targetHero.name} for ${dmg} damage (${total} vs AC ${ac})${traitSuffix}${targetHero.hp === 0 ? ' — HERO DOWN (DYING)!' : ''}${isCrit ? ' [CRIT!]' : ''}.`,
+      summary: `${enemy.name} ${enemyVerbs.hit} ${targetHero.name}${intentLabel} for ${dmg} damage (${total} vs AC ${ac})${traitSuffix}${targetHero.hp === 0 ? ' — HERO DOWN (DYING)!' : ''}${isCrit ? ' [CRIT!]' : ''}.`,
       d20Roll: d20,
       statBonus: effectiveAtkBonus,
       targetNumber: ac,
