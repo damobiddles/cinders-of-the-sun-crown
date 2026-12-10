@@ -1,10 +1,30 @@
 import type { CombatEvent } from '@four-zones/shared';
 
 export type MusicState = 'NONE' | 'EXPLORE' | 'COMBAT' | 'BOSS';
-export type AmbienceState = 'NONE' | 'DUNGEON' | 'SANCTUM';
+export type AmbienceState =
+  | 'NONE'
+  | 'DUNGEON'
+  | 'SANCTUM'
+  | 'FOREST'
+  | 'MEADOW'
+  | 'SWAMP'
+  | 'RIVER'
+  | 'SEA'
+  | 'MOUNTAIN'
+  | 'BLEAKMOOR'
+  | 'STORM';
+
+const EXPLORE_TRACKS = [
+  '/assets/audio/music-explore-1.mp3',
+  '/assets/audio/music-explore-2.mp3',
+  '/assets/audio/music-explore.mp3',
+  '/assets/audio/music-explore-3.mp3',
+] as const;
+
+const DARK_EXPLORE_TRACK_IDX = 3; // Nocturnal Breathing (Night / Bleakmoor)
 
 const MUSIC_URLS: Record<Exclude<MusicState, 'NONE'>, string> = {
-  EXPLORE: '/assets/audio/music-explore.mp3',
+  EXPLORE: EXPLORE_TRACKS[0],
   COMBAT: '/assets/audio/music-combat.mp3',
   BOSS: '/assets/audio/music-boss.mp3',
 };
@@ -12,6 +32,14 @@ const MUSIC_URLS: Record<Exclude<MusicState, 'NONE'>, string> = {
 const AMBIENCE_URLS: Record<Exclude<AmbienceState, 'NONE'>, string> = {
   DUNGEON: '/assets/audio/amb-dungeon.mp3',
   SANCTUM: '/assets/audio/amb-sanctum.mp3',
+  FOREST: '/assets/audio/amb-forest.mp3',
+  MEADOW: '/assets/audio/amb-meadow.mp3',
+  SWAMP: '/assets/audio/amb-swamp.mp3',
+  RIVER: '/assets/audio/amb-river.mp3',
+  SEA: '/assets/audio/amb-sea.mp3',
+  MOUNTAIN: '/assets/audio/amb-mountain.mp3',
+  BLEAKMOOR: '/assets/audio/amb-bleakmoor.mp3',
+  STORM: '/assets/audio/amb-storm.mp3',
 };
 
 export const TAVERN_PLAYLIST = [
@@ -22,7 +50,6 @@ export const TAVERN_PLAYLIST = [
 ] as const;
 
 const TAVERN_VOICE_CLIPS: string[] = [
-  '/assets/audio/voices/voice-benjamin.mp3',
   '/assets/audio/voices/voice-diana-1.mp3',
   '/assets/audio/voices/voice-diana-2.mp3',
   '/assets/audio/voices/voice-dwight.mp3',
@@ -45,6 +72,8 @@ class SoundEngine {
 
   private currentMusicState: MusicState = 'NONE';
   private combatTrackIdx = 0;
+  private exploreTrackIdx = 0;
+  private darkExploreMood = false;
   private currentAmbienceState: AmbienceState = 'NONE';
   private musicAudio: HTMLAudioElement | null = null;
   private ambienceAudio: HTMLAudioElement | null = null;
@@ -127,9 +156,19 @@ class SoundEngine {
     if (this.currentMusicState === state) return;
     if (state === 'COMBAT') {
       this.combatTrackIdx = (this.combatTrackIdx + 1) % 3;
+    } else if (state === 'EXPLORE' && !this.darkExploreMood) {
+      this.exploreTrackIdx = (this.exploreTrackIdx + 1) % (EXPLORE_TRACKS.length - 1);
     }
     this.currentMusicState = state;
     this.syncMusic();
+  }
+
+  setExploreMood(isDark: boolean): void {
+    if (this.darkExploreMood === isDark) return;
+    this.darkExploreMood = isDark;
+    if (this.currentMusicState === 'EXPLORE') {
+      this.syncMusic();
+    }
   }
 
   setAmbienceState(state: AmbienceState): void {
@@ -153,12 +192,28 @@ class SoundEngine {
     const url =
       this.currentMusicState === 'COMBAT'
         ? combatTracks[this.combatTrackIdx % combatTracks.length]
-        : MUSIC_URLS[this.currentMusicState];
+        : this.currentMusicState === 'EXPLORE'
+          ? this.darkExploreMood
+            ? EXPLORE_TRACKS[DARK_EXPLORE_TRACK_IDX]
+            : EXPLORE_TRACKS[this.exploreTrackIdx % EXPLORE_TRACKS.length]
+          : MUSIC_URLS[this.currentMusicState];
     if (!this.musicAudio || !this.musicAudio.src.endsWith(url)) {
-      if (this.musicAudio) this.musicAudio.pause();
+      if (this.musicAudio) {
+        this.musicAudio.pause();
+        this.musicAudio.onended = null;
+      }
       this.musicAudio = new Audio(url);
-      this.musicAudio.loop = true;
       this.musicAudio.volume = 0.26;
+      if (this.currentMusicState === 'EXPLORE' && !this.darkExploreMood) {
+        this.musicAudio.loop = false;
+        this.musicAudio.onended = () => {
+          if (this.currentMusicState !== 'EXPLORE' || this.tavernActive || this.muted) return;
+          this.exploreTrackIdx = (this.exploreTrackIdx + 1) % EXPLORE_TRACKS.length;
+          this.syncMusic();
+        };
+      } else {
+        this.musicAudio.loop = true;
+      }
     }
     void this.musicAudio.play().catch(() => {});
   }
@@ -231,6 +286,42 @@ class SoundEngine {
 
   playLoot(): void {
     this.playClip('/assets/audio/sfx-loot.mp3', 0.5);
+  }
+
+  playPotion(): void {
+    this.playClip('/assets/audio/sfx-potion.mp3', 0.52);
+  }
+
+  playEquip(): void {
+    this.playClip('/assets/audio/sfx-equip.mp3', 0.48);
+  }
+
+  playCarriage(): void {
+    this.playClip('/assets/audio/sfx-carriage.mp3', 0.56);
+  }
+
+  playWerewolf(): void {
+    this.playClip('/assets/audio/sfx-werewolf.mp3', 0.55);
+  }
+
+  playTransform(): void {
+    this.playClip('/assets/audio/sfx-transform.mp3', 0.58);
+  }
+
+  playChoir(): void {
+    this.playClip('/assets/audio/sfx-choir.mp3', 0.54);
+  }
+
+  playDemonLaugh(): void {
+    this.playClip('/assets/audio/sfx-demon-laugh.mp3', 0.52);
+  }
+
+  playSinisterOmen(): void {
+    this.playClip('/assets/audio/sfx-sinister-omen.mp3', 0.5);
+  }
+
+  playIceSpell(): void {
+    this.playClip('/assets/audio/sfx-ice-spell.mp3', 0.52);
   }
 
   /** Pure, natural voice playback — zero ghost/reverb filter */
@@ -478,12 +569,16 @@ class SoundEngine {
       }
 
       if (evt.isCrit) {
-        this.playClip('/assets/audio/sfx-warcry.mp3', 0.55);
+        this.playClip(
+          Math.random() < 0.5 ? '/assets/audio/sfx-warcry.mp3' : '/assets/audio/sfx-knight-yell.mp3',
+          0.55
+        );
         return;
       }
 
       if (evt.vfxKind === 'RANGED_SPELL') {
-        this.playClip('/assets/audio/sfx-spell-arcane.mp3', 0.5);
+        const isFrost = /\b(frost|ice|blizzard|chill|glacial|freeze|cold)\b/i.test(evt.summary);
+        this.playClip(isFrost ? '/assets/audio/sfx-ice-spell.mp3' : '/assets/audio/sfx-spell-arcane.mp3', 0.5);
       } else if (evt.vfxKind === 'PRAYER') {
         this.playClip('/assets/audio/sfx-prayer-smite.mp3', 0.48);
       } else if (evt.vfxKind === 'MELEE' || evt.vfxKind === 'BALLISTIC') {
@@ -503,10 +598,19 @@ class SoundEngine {
     if (lower.includes('shear-sister')) {
       return '/assets/audio/sfx-witch-whisper.mp3';
     }
+    if (lower.includes('werewolf') || lower.includes('lycan') || lower.includes('stalker')) {
+      return '/assets/audio/sfx-werewolf.mp3';
+    }
+    if (lower.includes('vampire') || lower.includes('aristocrat') || lower.includes('demon') || lower.includes('fiend')) {
+      return '/assets/audio/sfx-demon-laugh.mp3';
+    }
+    if (lower.includes('bear') || lower.includes('grimfang') || lower.includes('boar')) {
+      return '/assets/audio/sfx-bear.mp3';
+    }
     if (lower.includes('valkor') || lower.includes('skarr') || lower.includes('kragos') || lower.includes('ignis')) {
       return '/assets/audio/sfx-boss-roar.mp3';
     }
-    if (lower.includes('wolf') || lower.includes('winterfang') || lower.includes('boar')) {
+    if (lower.includes('wolf') || lower.includes('winterfang')) {
       return '/assets/audio/sfx-wolf-snarl.mp3';
     }
     if (lower.includes('wraith') || lower.includes('necromancer') || lower.includes('raven')) {
@@ -559,32 +663,42 @@ class SoundEngine {
       this.playClip(this.getMonsterSfxUrl(evt.actorName), 0.54);
     } else if (evt.isCrit) {
       this.playClip('/assets/audio/sfx-sword-clash.mp3', 0.62);
-      setTimeout(() => this.playClip('/assets/audio/sfx-warcry.mp3', 0.52), 140);
+      const yell = Math.random() < 0.5 ? '/assets/audio/sfx-warcry.mp3' : '/assets/audio/sfx-knight-yell.mp3';
+      setTimeout(() => this.playClip(yell, 0.52), 140);
     } else if (evt.vfxKind === 'RANGED_SPELL') {
-      this.playClip('/assets/audio/sfx-spell-arcane.mp3', 0.5);
+      const isFrost = /\b(frost|ice|blizzard|chill|glacial|freeze|cold)\b/i.test(evt.summary);
+      this.playClip(isFrost ? '/assets/audio/sfx-ice-spell.mp3' : '/assets/audio/sfx-spell-arcane.mp3', 0.5);
     } else if (evt.vfxKind === 'PRAYER') {
       this.playClip('/assets/audio/sfx-prayer-smite.mp3', 0.48);
     } else {
       this.playClip('/assets/audio/sfx-sword-clash.mp3', 0.55);
     }
 
-    // Target pain sound synced to impact shake
+    // Target pain sound synced to impact shake (randomized variations from Sounds of Pain)
     if (evt.actorSide === 'ENEMY') {
       const femaleIds = new Set([
         'warrior-1',
         'warrior-3',
+        'warrior-5',
         'ranger-0',
         'ranger-1',
         'ranger-3',
+        'ranger-5',
         'cleric-1',
         'cleric-3',
+        'cleric-5',
         'cleric-default',
+        'mage-5',
         'mage-default',
       ]);
-      const hurtClip =
-        targetHeroPortraitId && femaleIds.has(targetHeroPortraitId)
+      const isFemale = Boolean(targetHeroPortraitId && femaleIds.has(targetHeroPortraitId));
+      const hurtClip = isFemale
+        ? Math.random() < 0.5
           ? '/assets/audio/sfx-hurt-female.mp3'
-          : '/assets/audio/sfx-hurt-male.mp3';
+          : '/assets/audio/sfx-hurt-female-2.mp3'
+        : Math.random() < 0.5
+          ? '/assets/audio/sfx-hurt-male.mp3'
+          : '/assets/audio/sfx-hurt-male-2.mp3';
       setTimeout(() => this.playClip(hurtClip, 0.52), 160);
     } else {
       setTimeout(() => this.playClip('/assets/audio/sfx-goblin-hurt.mp3', 0.46), 160);

@@ -70,7 +70,7 @@ import {
   type OutcomeSplashData,
 } from './components/DmStoryStage.tsx';
 import { REALM_CODEX } from '@four-zones/shared';
-import { soundEngine } from './audio/soundEngine.ts';
+import { soundEngine, type AmbienceState } from './audio/soundEngine.ts';
 import { getHeroPortrait, preloadCombatPortraits } from './assets/artMap.ts';
 import {
   BookMarked,
@@ -208,6 +208,15 @@ export default function App() {
   // 3) All background music stays silent while the horn plays or Victory Summary is open
   // 4) Only after BOTH the horn finishes AND Victory Summary closes does Explore music resume!
   const hasLivingBoss = Boolean(room?.enemies.some((e) => e.isBoss && e.hp > 0));
+  const currentTerrain = room?.overland
+    ? room.overland.hexes[room.overland.currentHexId]?.terrain
+    : undefined;
+  const overlandWeather = room?.overland?.weather;
+  const overlandTime = room?.overland?.timeOfDay;
+  const lastOverlandEventIdRef = useRef<string | null>(null);
+  const lastPathDiscoveryIdRef = useRef<string | null>(null);
+  const lastTransformedCountRef = useRef<number>(0);
+
   const triggerVictoryHornOnce = useCallback((victoryKey: string) => {
     if (playedVictoryFanfareIdRef.current === victoryKey) return;
     playedVictoryFanfareIdRef.current = victoryKey;
@@ -248,19 +257,109 @@ export default function App() {
       return;
     }
 
-    if (
-      room.phase === 'EXPLORE' ||
-      room.phase === 'OVERLAND' ||
-      room.phase === 'TOWN' ||
-      room.phase === 'LOOT_DRAFT'
-    ) {
+    if (room.phase === 'OVERLAND' || room.phase === 'TOWN') {
+      const isDark = overlandTime === 'NIGHT' || currentTerrain === 'WITCHMOOR';
+      soundEngine.setExploreMood(isDark);
+      soundEngine.setMusicState('EXPLORE');
+      let overlandAmbience: AmbienceState = 'MEADOW';
+      if (overlandWeather === 'STORM') {
+        overlandAmbience = 'STORM';
+      } else if (
+        currentTerrain === 'WITCHMOOR' ||
+        overlandWeather === 'MIST' ||
+        overlandTime === 'NIGHT'
+      ) {
+        overlandAmbience = 'BLEAKMOOR';
+      } else if (currentTerrain === 'SWAMP') {
+        overlandAmbience = 'SWAMP';
+      } else if (currentTerrain === 'FOREST') {
+        overlandAmbience = 'FOREST';
+      } else if (currentTerrain === 'RIVER' || currentTerrain === 'LAKE') {
+        overlandAmbience = 'RIVER';
+      } else if (currentTerrain === 'SEA') {
+        overlandAmbience = 'SEA';
+      } else if (
+        currentTerrain === 'MOUNTAIN' ||
+        currentTerrain === 'BARREN' ||
+        currentTerrain === 'VOLCANO'
+      ) {
+        overlandAmbience = 'MOUNTAIN';
+      }
+      soundEngine.setAmbienceState(overlandAmbience);
+    } else if (room.phase === 'EXPLORE' || room.phase === 'LOOT_DRAFT') {
+      soundEngine.setExploreMood(false);
       soundEngine.setMusicState('EXPLORE');
       soundEngine.setAmbienceState('DUNGEON');
     } else if (room.phase === 'VICTORY') {
       soundEngine.setMusicState('NONE');
       soundEngine.setAmbienceState('NONE');
     }
-  }, [room?.phase, hasLivingBoss, duelQueue.length, pendingVictory, fanfareActive, triggerVictoryHornOnce]);
+  }, [
+    room?.phase,
+    hasLivingBoss,
+    duelQueue.length,
+    pendingVictory,
+    fanfareActive,
+    triggerVictoryHornOnce,
+    currentTerrain,
+    overlandWeather,
+    overlandTime,
+  ]);
+
+  // Contextual stingers for special Overland Events, Path Mastery, and Curse Transformations
+  useEffect(() => {
+    const evt = room?.overland?.pendingEvent;
+    if (!evt) {
+      lastOverlandEventIdRef.current = null;
+      return;
+    }
+    if (lastOverlandEventIdRef.current === evt.id) return;
+    lastOverlandEventIdRef.current = evt.id;
+
+    const hay = `${evt.id} ${evt.title}`.toLowerCase();
+    if (hay.includes('carriage')) {
+      soundEngine.playCarriage();
+    } else if (hay.includes('werewolf') || hay.includes('moonlit') || hay.includes('stalker')) {
+      soundEngine.playWerewolf();
+    } else if (hay.includes('vampire') || hay.includes('aristocrat') || hay.includes('crimson')) {
+      soundEngine.playDemonLaugh();
+    } else if (
+      evt.kind === 'JACKPOT' ||
+      hay.includes('sun-crown') ||
+      hay.includes('vault') ||
+      hay.includes('shrine') ||
+      hay.includes('blessing')
+    ) {
+      soundEngine.playChoir();
+    } else if (
+      evt.kind === 'OMEN' ||
+      hay.includes('curse') ||
+      hay.includes('omen') ||
+      hay.includes('witch')
+    ) {
+      soundEngine.playSinisterOmen();
+    }
+  }, [room?.overland?.pendingEvent]);
+
+  useEffect(() => {
+    const disc = room?.pendingPathDiscovery;
+    if (!disc) {
+      lastPathDiscoveryIdRef.current = null;
+      return;
+    }
+    if (lastPathDiscoveryIdRef.current === disc.id) return;
+    lastPathDiscoveryIdRef.current = disc.id;
+    soundEngine.playChoir();
+  }, [room?.pendingPathDiscovery]);
+
+  useEffect(() => {
+    const transformedCount =
+      room?.heroes.filter((h) => h.darkCurse?.stage === 'TRANSFORMED').length ?? 0;
+    if (transformedCount > lastTransformedCountRef.current) {
+      soundEngine.playTransform();
+    }
+    lastTransformedCountRef.current = transformedCount;
+  }, [room?.heroes]);
 
   useEffect(() => {
     const socket = getSocket();
@@ -1366,7 +1465,10 @@ export default function App() {
               getSocket().emit(
                 'hero:drinkPotion',
                 { heroId, potionId },
-                (r: { ok: boolean; error?: string }) => showError(r?.error)
+                (r: { ok: boolean; error?: string }) => {
+                  if (r?.ok) soundEngine.playPotion();
+                  showError(r?.error);
+                }
               )
             }
             onRecovery={() =>
@@ -1522,7 +1624,22 @@ export default function App() {
               getSocket().emit(
                 'town:action',
                 { action, heroId, itemId },
-                (r: { ok: boolean; error?: string }) => showError(r?.error)
+                (r: { ok: boolean; error?: string }) => {
+                  if (r?.ok) {
+                    if (
+                      action === 'TEMPLE_LIFT_CURSE' ||
+                      action === 'TEMPLE_HEAL' ||
+                      action === 'SHRINE_CLEANSE'
+                    ) {
+                      soundEngine.playChoir();
+                    } else if (action === 'BUY_ITEM' && itemId?.toLowerCase().includes('potion')) {
+                      soundEngine.playPotion();
+                    } else if (action === 'BUY_ITEM') {
+                      soundEngine.playEquip();
+                    }
+                  }
+                  showError(r?.error);
+                }
               )
             }
             onPlayGhostDice={(ghostId, heroId, wager) =>
@@ -1656,28 +1773,40 @@ export default function App() {
                 getSocket().emit(
                   'hero:equipItem',
                   { heroId, backpackIndex },
-                  (r: { ok: boolean; error?: string }) => showError(r?.error)
+                  (r: { ok: boolean; error?: string }) => {
+                    if (r?.ok) soundEngine.playEquip();
+                    showError(r?.error);
+                  }
                 )
               }
               onDrinkPotion={(heroId, potionId) =>
                 getSocket().emit(
                   'hero:drinkPotion',
                   { heroId, potionId },
-                  (r: { ok: boolean; error?: string }) => showError(r?.error)
+                  (r: { ok: boolean; error?: string }) => {
+                    if (r?.ok) soundEngine.playPotion();
+                    showError(r?.error);
+                  }
                 )
               }
               onUnequip={(heroId, equippedIndex) =>
                 getSocket().emit(
                   'hero:unequipItem',
                   { heroId, equippedIndex },
-                  (r: { ok: boolean; error?: string }) => showError(r?.error)
+                  (r: { ok: boolean; error?: string }) => {
+                    if (r?.ok) soundEngine.playEquip();
+                    showError(r?.error);
+                  }
                 )
               }
               onGiveItem={(fromHeroId, toHeroId, source, index) =>
                 getSocket().emit(
                   'hero:giveItem',
                   { fromHeroId, toHeroId, source, index },
-                  (r: { ok: boolean; error?: string }) => showError(r?.error)
+                  (r: { ok: boolean; error?: string }) => {
+                    if (r?.ok) soundEngine.playEquip();
+                    showError(r?.error);
+                  }
                 )
               }
               onGiftGold={(fromHeroId, toHeroId, amount) =>
