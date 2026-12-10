@@ -7,3 +7,4 @@ server/data/
 .env.local
 .env.*.local
 *.log
+*.tsbuildinfo

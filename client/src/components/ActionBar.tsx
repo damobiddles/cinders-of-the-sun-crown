@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   RARITY_META,
   canHeroUseAbility,
@@ -7,6 +7,7 @@ import {
   getHeroCritThreshold,
   getHeroLifesteal,
   type Ability,
+  type Enemy,
   type Hero,
 } from '@four-zones/shared';
 import {
@@ -25,6 +26,7 @@ import {
 
 interface Props {
   activeHero: Hero | null;
+  enemies?: Enemy[];
   canControl: boolean;
   isBossFight?: boolean;
   selectedAbility: Ability | null;
@@ -38,6 +40,7 @@ interface Props {
 
 export const ActionBar: React.FC<Props> = React.memo(({
   activeHero,
+  enemies = [],
   canControl,
   isBossFight,
   selectedAbility,
@@ -54,6 +57,23 @@ export const ActionBar: React.FC<Props> = React.memo(({
   useEffect(() => {
     setCollapsed(false);
   }, [activeHero?.id, canControl]);
+
+  const allAbilities = useMemo(
+    () => (activeHero ? getHeroAllAbilities(activeHero) : []),
+    [activeHero]
+  );
+  const equippedWeapon = useMemo(
+    () => activeHero?.loot.find((i) => i.slot === 'WEAPON'),
+    [activeHero]
+  );
+  const lifesteal = useMemo(
+    () => (activeHero ? getHeroLifesteal(activeHero) : 0),
+    [activeHero]
+  );
+  const critThreshold = useMemo(
+    () => (activeHero ? getHeroCritThreshold(activeHero) : 20),
+    [activeHero]
+  );
 
   // Auto-compact single-line strip during Enemy GM turns
   if (!activeHero) {
@@ -102,8 +122,20 @@ export const ActionBar: React.FC<Props> = React.memo(({
   }
 
   const last = activeHero.lastAttempt;
-  const canReroll = Boolean(activeHero.heroCoins > 0 && last && !last.isHit && !last.rerolled);
-  const canUltimate = Boolean(activeHero.heroCoins > 0 && last && last.isHit && !last.ultimateAdded);
+  const lastAbility = last ? allAbilities.find((a) => a.id === last.abilityId) : undefined;
+  const canReroll = Boolean(
+    activeHero.heroCoins > 0 && last && lastAbility && !last.isHit && !last.rerolled
+  );
+  const hasLivingUltTarget = Boolean(
+    last &&
+      lastAbility &&
+      lastAbility.kind !== 'HEAL_PRAYER' &&
+      (enemies.some((e) => e.id === last.targetId && e.hp > 0) ||
+        (lastAbility.targetScope === 'ENEMY_LANE' && enemies.some((e) => e.hp > 0)))
+  );
+  const canUltimate = Boolean(
+    activeHero.heroCoins > 0 && last && last.isHit && !last.ultimateAdded && hasLivingUltTarget
+  );
   const outOfMoveAndAction = activeHero.moveRemaining <= 0 && activeHero.actionRemaining <= 0;
   const compactBtnStyle: React.CSSProperties = {
     padding: '5px 10px',
@@ -257,12 +289,7 @@ export const ActionBar: React.FC<Props> = React.memo(({
           )}
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: 7 }}>
-            {(() => {
-              const equippedWeapon = activeHero.loot.find((i) => i.slot === 'WEAPON');
-              const lifesteal = getHeroLifesteal(activeHero);
-              const critThreshold = getHeroCritThreshold(activeHero);
-              const allAb = getHeroAllAbilities(activeHero);
-              return allAb.map((ab) => {
+            {allAbilities.map((ab) => {
                 const check = canHeroUseAbility(activeHero, ab);
                 const isSelected = selectedAbility?.id === ab.id;
                 const isWeaponAttack = Boolean(
@@ -339,8 +366,7 @@ export const ActionBar: React.FC<Props> = React.memo(({
                     )}
                   </button>
                 );
-              });
-            })()}
+              })}
           </div>
         </>
       )}

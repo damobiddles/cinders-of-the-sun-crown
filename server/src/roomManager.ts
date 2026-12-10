@@ -1115,10 +1115,19 @@ export class RoomManager {
 
     // Pause auto-end if the hero still has a usable Free Action (Hero Coin or Potion while hurt)
     const last = hero.lastAttempt;
+    const lastAbility = last ? getHeroAllAbilities(hero).find((a) => a.id === last.abilityId) : undefined;
+    const hasLivingUltTarget = Boolean(
+      last &&
+        lastAbility &&
+        lastAbility.kind !== 'HEAL_PRAYER' &&
+        (room.enemies.some((e) => e.id === last.targetId && e.hp > 0) ||
+          (lastAbility.targetScope === 'ENEMY_LANE' && room.enemies.some((e) => e.hp > 0)))
+    );
     const hasUsableCoin = Boolean(
       hero.heroCoins > 0 &&
         last &&
-        ((!last.isHit && !last.rerolled) || (last.isHit && !last.ultimateAdded))
+        lastAbility &&
+        ((!last.isHit && !last.rerolled) || (last.isHit && !last.ultimateAdded && hasLivingUltTarget))
     );
     const hasUsablePotion = Boolean(
       (hero.potions?.length ?? 0) > 0 && !hero.potionUsedThisTurn && hero.hp < hero.maxHp

@@ -27,11 +27,8 @@ import { Dice3DOverlay } from './components/Dice3DOverlay.tsx';
 import { AtmosphereLayer } from './components/AtmosphereLayer.tsx';
 import { DungeonFloorplan } from './components/DungeonFloorplan.tsx';
 import { TurnOrderRibbon } from './components/TurnOrderRibbon.tsx';
-import { DuelClashOverlay } from './components/DuelClashOverlay.tsx';
-import { CombatVictoryModal } from './components/CombatVictoryModal.tsx';
 import { OverlandEventModal } from './components/OverlandEventModal.tsx';
 import { BleakmoorNpcModal } from './components/BleakmoorNpcModal.tsx';
-import { OverlandMap } from './components/OverlandMap.tsx';
 import { PartyPresenceBar } from './components/PartyPresenceBar.tsx';
 import { PartyVoteBanner } from './components/PartyVoteBanner.tsx';
 import { PathDiscoveryModal } from './components/PathDiscoveryModal.tsx';
@@ -39,7 +36,6 @@ import { TableChatDrawer } from './components/TableChatDrawer.tsx';
 import { TradeOfferModal } from './components/TradeOfferModal.tsx';
 import { CookieConsentBanner } from './components/CookieConsentBanner.tsx';
 import { SiteHeader } from './components/SiteHeader.tsx';
-import { BugReportModal } from './components/BugReportModal.tsx';
 import {
   getCookieConsent,
   setCookieConsent,
@@ -65,6 +61,18 @@ const CharacterSheetModal = lazy(() =>
 );
 const CodexModal = lazy(() =>
   import('./components/CodexModal.tsx').then((m) => ({ default: m.CodexModal }))
+);
+const OverlandMap = lazy(() =>
+  import('./components/OverlandMap.tsx').then((m) => ({ default: m.OverlandMap }))
+);
+const DuelClashOverlay = lazy(() =>
+  import('./components/DuelClashOverlay.tsx').then((m) => ({ default: m.DuelClashOverlay }))
+);
+const CombatVictoryModal = lazy(() =>
+  import('./components/CombatVictoryModal.tsx').then((m) => ({ default: m.CombatVictoryModal }))
+);
+const BugReportModal = lazy(() =>
+  import('./components/BugReportModal.tsx').then((m) => ({ default: m.BugReportModal }))
 );
 import {
   OutcomeSplashOverlay,
@@ -898,11 +906,13 @@ export default function App() {
           />
         </div>
         {showBugReport && (
-          <BugReportModal
-            roomCode={room?.roomCode}
-            phase={room?.phase ?? 'LOBBY'}
-            onClose={() => setShowBugReport(false)}
-          />
+          <Suspense fallback={null}>
+            <BugReportModal
+              roomCode={room?.roomCode}
+              phase={room?.phase ?? 'LOBBY'}
+              onClose={() => setShowBugReport(false)}
+            />
+          </Suspense>
         )}
         <CookieConsentBanner
           visible={showCookieBanner}
@@ -1012,39 +1022,43 @@ export default function App() {
         banner={banner}
       />
       {duelQueue[0] && (
-        <DuelClashOverlay
-          key={duelQueue[0].id}
-          event={duelQueue[0]}
-          queueRemaining={Math.max(0, duelQueue.length - 1)}
-          enemies={room.enemies}
-          heroes={room.heroes}
-          canContinue={canContinueClash}
-          continueOwnerLabel={continueOwnerLabel}
-          onFinalBlowImpact={() => {
-            triggerVictoryHornOnce(
-              pendingVictory?.id,
-              room.lastVictorySummary?.id,
-              duelQueue[0]?.id
-            );
-          }}
-          onContinue={() => {
-            setDuelQueue((prev) => {
-              const next = prev.slice(1);
-              if (next.length === 0) {
-                getSocket().emit('combat:continueClash', (r: { ok: boolean; error?: string }) =>
-                  showError(r?.error)
-                );
-              }
-              return next;
-            });
-          }}
-        />
+        <Suspense fallback={null}>
+          <DuelClashOverlay
+            key={duelQueue[0].id}
+            event={duelQueue[0]}
+            queueRemaining={Math.max(0, duelQueue.length - 1)}
+            enemies={room.enemies}
+            heroes={room.heroes}
+            canContinue={canContinueClash}
+            continueOwnerLabel={continueOwnerLabel}
+            onFinalBlowImpact={() => {
+              triggerVictoryHornOnce(
+                pendingVictory?.id,
+                room.lastVictorySummary?.id,
+                duelQueue[0]?.id
+              );
+            }}
+            onContinue={() => {
+              setDuelQueue((prev) => {
+                const next = prev.slice(1);
+                if (next.length === 0) {
+                  getSocket().emit('combat:continueClash', (r: { ok: boolean; error?: string }) =>
+                    showError(r?.error)
+                  );
+                }
+                return next;
+              });
+            }}
+          />
+        </Suspense>
       )}
       {duelQueue.length === 0 && pendingVictory && (
-        <CombatVictoryModal
-          summary={pendingVictory}
-          onContinue={() => setPendingVictory(null)}
-        />
+        <Suspense fallback={null}>
+          <CombatVictoryModal
+            summary={pendingVictory}
+            onContinue={() => setPendingVictory(null)}
+          />
+        </Suspense>
       )}
       {duelQueue.length === 0 &&
         !pendingVictory &&
@@ -1393,6 +1407,7 @@ export default function App() {
 
         {/* Overland Realm Map OR Dungeon Floorplan Exploration OR Four-Zone Combat Board */}
         {(room.phase === 'OVERLAND' || room.phase === 'TOWN') && room.overland ? (
+          <Suspense fallback={<div className="stone-panel" style={{ padding: 28, textAlign: 'center', color: '#cbd5e1' }}>Unrolling realm map…</div>}>
           <OverlandMap
             overland={room.overland}
             heroes={room.heroes}
@@ -1440,6 +1455,7 @@ export default function App() {
               )
             }
           />
+          </Suspense>
         ) : room.phase === 'EXPLORE' && room.dungeon ? (
           <DungeonFloorplan
             dungeon={room.dungeon}
@@ -1523,6 +1539,7 @@ export default function App() {
         {room.phase === 'COMBAT' && (
           <ActionBar
             activeHero={activeHero}
+            enemies={room.enemies}
             canControl={canControlActive}
             isBossFight={room.enemies.some((e) => e.isBoss && e.hp > 0)}
             selectedAbility={selectedAbility}
@@ -2034,11 +2051,13 @@ export default function App() {
           </div>
         )}
         {showBugReport && (
-          <BugReportModal
-            roomCode={room.roomCode}
-            phase={room.phase}
-            onClose={() => setShowBugReport(false)}
-          />
+          <Suspense fallback={null}>
+            <BugReportModal
+              roomCode={room.roomCode}
+              phase={room.phase}
+              onClose={() => setShowBugReport(false)}
+            />
+          </Suspense>
         )}
         <CookieConsentBanner
           visible={showCookieBanner}
