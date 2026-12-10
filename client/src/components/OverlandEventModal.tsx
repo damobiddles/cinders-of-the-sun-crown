@@ -28,6 +28,7 @@ export const OverlandEventModal: React.FC<Props> = ({
   onDismiss,
 }) => {
   const [selectedHeroId, setSelectedHeroId] = useState<string>(heroes[0]?.id ?? '');
+  const [purchaseNotice, setPurchaseNotice] = useState<string | null>(null);
   const selectedHero = heroes.find((h) => h.id === selectedHeroId) ?? heroes[0];
 
   const Icon =
@@ -187,8 +188,32 @@ export const OverlandEventModal: React.FC<Props> = ({
               </span>
             </div>
 
+            {purchaseNotice && (
+              <div
+                style={{
+                  marginBottom: 10,
+                  padding: '8px 12px',
+                  borderRadius: 8,
+                  background: 'rgba(16, 185, 129, 0.16)',
+                  border: '1px solid rgba(52, 211, 153, 0.5)',
+                  color: '#6ee7b7',
+                  fontSize: 'var(--text-xs)',
+                  fontWeight: 700,
+                }}
+              >
+                {purchaseNotice}
+              </div>
+            )}
+
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              {event.merchantOffers.map((offer) => (
+              {event.merchantOffers.map((offer) => {
+                const kindBadge =
+                  offer.kind === 'POTION'
+                    ? 'Instant Use (Heals Now)'
+                    : offer.kind === 'TREASURE_MAP'
+                      ? 'Marks Map ✕'
+                      : 'Gear Card (Equipped / Backpack)';
+                return (
                 <div
                   key={offer.id}
                   className="parchment-card"
@@ -202,7 +227,20 @@ export const OverlandEventModal: React.FC<Props> = ({
                   }}
                 >
                   <div>
-                    <strong style={{ fontSize: 'var(--text-sm)', color: '#f8fafc' }}>{offer.name}</strong>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                      <strong style={{ fontSize: 'var(--text-sm)', color: '#f8fafc' }}>{offer.name}</strong>
+                      <span
+                        className="badge"
+                        style={{
+                          background: 'rgba(250, 204, 21, 0.14)',
+                          color: '#fde68a',
+                          fontSize: '0.64rem',
+                          padding: '1px 7px',
+                        }}
+                      >
+                        {kindBadge}
+                      </span>
+                    </div>
                     <div style={{ fontSize: 'var(--text-xs)', color: '#cbd5e1', marginTop: 2 }}>
                       {offer.description}
                     </div>
@@ -212,12 +250,23 @@ export const OverlandEventModal: React.FC<Props> = ({
                     className="btn btn-gold"
                     disabled={offer.sold || (selectedHero?.gold ?? 0) < offer.cost || !selectedHero}
                     style={{ whiteSpace: 'nowrap' }}
-                    onClick={() => selectedHero && onBuyOffer(offer.id, selectedHero.id)}
+                    onClick={() => {
+                      if (!selectedHero) return;
+                      onBuyOffer(offer.id, selectedHero.id);
+                      const note =
+                        offer.kind === 'POTION'
+                          ? `✓ ${selectedHero.name} drank ${offer.name} immediately (HP restored & ailments cleansed)!`
+                          : offer.kind === 'TREASURE_MAP'
+                            ? `✓ ${selectedHero.name} bought ${offer.name} — look for the glowing ✕ on your Overland Map!`
+                            : `✓ ${selectedHero.name} bought ${offer.name} — auto-equipped if a slot was open, otherwise placed in ${selectedHero.name}'s Backpack (check Gear & Trade)!`;
+                      setPurchaseNotice(note);
+                    }}
                   >
                     {offer.sold ? 'Sold ✓' : `Buy (${offer.cost}g)`}
                   </button>
                 </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         )}

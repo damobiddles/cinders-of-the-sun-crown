@@ -1,5 +1,6 @@
 import React from 'react';
 import {
+  RARITY_META,
   canHeroUseAbility,
   getEffectiveAC,
   getHeroAllAbilities,
@@ -103,51 +104,103 @@ export const ActionBar: React.FC<Props> = ({
       )}
 
       {canControl && (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 10 }}>
-          {getHeroAllAbilities(activeHero).map((ab) => {
-            const check = canHeroUseAbility(activeHero, ab);
-            const isSelected = selectedAbility?.id === ab.id;
-            return (
-              <button
-                key={ab.id}
-                disabled={!check.ok}
-                onClick={() => onSelectAbility(isSelected ? null : ab)}
-                className={`btn ${isSelected ? 'btn-gold' : ''}`}
-                style={{
-                  flexDirection: 'column',
-                  alignItems: 'flex-start',
-                  textAlign: 'left',
-                  padding: '11px 14px',
-                  height: '100%',
-                  borderRadius: 11,
-                  boxShadow: isSelected
-                    ? '0 0 22px rgba(250, 204, 21, 0.35)'
-                    : '0 4px 12px rgba(0, 0, 0, 0.3)',
-                }}
-                title={check.ok ? ab.description : check.reason}
-              >
-                <div style={{ display: 'flex', width: '100%', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-                  <span className="font-display" style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, fontSize: 'var(--text-base)' }}>
-                    <Swords size={14} /> {ab.name}
-                  </span>
+        <>
+          {activeHero.loot.length > 0 && (
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 6,
+                flexWrap: 'wrap',
+                marginBottom: 10,
+                padding: '6px 10px',
+                borderRadius: 8,
+                background: 'rgba(15, 20, 32, 0.72)',
+                border: '1px solid rgba(250, 204, 21, 0.22)',
+                fontSize: '0.74rem',
+              }}
+            >
+              <span style={{ color: '#fde68a', fontWeight: 700 }}>Active Gear:</span>
+              {activeHero.loot.map((item, idx) => {
+                const meta = RARITY_META[item.rarity ?? 'WHITE'];
+                return (
                   <span
+                    key={`${item.id}_${idx}`}
                     className="badge"
+                    title={`${item.name} (${item.slot}): ${item.description}`}
                     style={{
-                      background: isSelected ? 'rgba(15, 23, 42, 0.25)' : 'rgba(167, 139, 250, 0.18)',
-                      border: '1px solid rgba(255,255,255,0.18)',
-                      fontSize: 'var(--text-xs)',
+                      background: 'rgba(20, 24, 38, 0.92)',
+                      border: `1px solid ${meta.border}`,
+                      color: meta.color,
+                      fontSize: '0.68rem',
+                      padding: '2px 8px',
                     }}
                   >
-                    {ab.stat} • d{ab.effortDie}
+                    {item.slot === 'WEAPON' ? '⚔ ' : item.slot === 'ARMOR' ? '🛡 ' : '✦ '}
+                    {item.name}
                   </span>
-                </div>
-                <div style={{ fontSize: 'var(--text-sm)', fontWeight: 400, opacity: 0.88, marginTop: 4 }}>
-                  {check.ok ? ab.description : check.reason}
-                </div>
-              </button>
-            );
-          })}
-        </div>
+                );
+              })}
+            </div>
+          )}
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 10 }}>
+            {(() => {
+              const equippedWeapon = activeHero.loot.find((i) => i.slot === 'WEAPON');
+              const allAb = getHeroAllAbilities(activeHero);
+              const primaryAttackId = allAb.find(
+                (a) => a.kind === 'MELEE' || a.kind === 'BALLISTIC' || a.kind === 'RANGED_SPELL'
+              )?.id;
+              return allAb.map((ab) => {
+                const check = canHeroUseAbility(activeHero, ab);
+                const isSelected = selectedAbility?.id === ab.id;
+                const displayName =
+                  equippedWeapon && ab.id === primaryAttackId && !equippedWeapon.grantedAbility
+                    ? `${equippedWeapon.name} (${ab.name})`
+                    : ab.name;
+                return (
+                  <button
+                    key={ab.id}
+                    disabled={!check.ok}
+                    onClick={() => onSelectAbility(isSelected ? null : ab)}
+                    className={`btn ${isSelected ? 'btn-gold' : ''}`}
+                    style={{
+                      flexDirection: 'column',
+                      alignItems: 'flex-start',
+                      textAlign: 'left',
+                      padding: '11px 14px',
+                      height: '100%',
+                      borderRadius: 11,
+                      boxShadow: isSelected
+                        ? '0 0 22px rgba(250, 204, 21, 0.35)'
+                        : '0 4px 12px rgba(0, 0, 0, 0.3)',
+                    }}
+                    title={check.ok ? ab.description : check.reason}
+                  >
+                    <div style={{ display: 'flex', width: '100%', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                      <span className="font-display" style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, fontSize: 'var(--text-base)' }}>
+                        <Swords size={14} /> {displayName}
+                      </span>
+                      <span
+                        className="badge"
+                        style={{
+                          background: isSelected ? 'rgba(15, 23, 42, 0.25)' : 'rgba(167, 139, 250, 0.18)',
+                          border: '1px solid rgba(255,255,255,0.18)',
+                          fontSize: 'var(--text-xs)',
+                        }}
+                      >
+                        {ab.stat} • d{ab.effortDie}
+                      </span>
+                    </div>
+                    <div style={{ fontSize: 'var(--text-sm)', fontWeight: 400, opacity: 0.88, marginTop: 4 }}>
+                      {check.ok ? ab.description : check.reason}
+                    </div>
+                  </button>
+                );
+              });
+            })()}
+          </div>
+        </>
       )}
 
       {selectedAbility && (

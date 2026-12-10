@@ -327,41 +327,57 @@ export default function App() {
       }
       prevAwaitingClashAckRef.current = Boolean(nextRoom.awaitingClashAck);
 
-      // Process newest CombatEvent for 3D Dice, SFX, Popups & Projectile VFX
+      // Process ALL new CombatEvents since lastSeenEventIdRef so a trailing Bleed/Poison/Regen tick
+      // in the same server packet NEVER swallows an attack's Duel Clash portrait showcase!
       const latest = nextRoom.combatLog[nextRoom.combatLog.length - 1];
       if (latest && latest.id !== lastSeenEventIdRef.current) {
+        const prevIdx = lastSeenEventIdRef.current
+          ? nextRoom.combatLog.findIndex((e) => e.id === lastSeenEventIdRef.current)
+          : -1;
+        const newEvents =
+          prevIdx >= 0 ? nextRoom.combatLog.slice(prevIdx + 1) : [latest];
         lastSeenEventIdRef.current = latest.id;
-        soundEngine.playCombatEvent(latest);
 
-        if (latest.d20Roll !== undefined || latest.effortRoll !== undefined) {
-          setDiceEvent(latest);
+        const clashEvents = newEvents.filter(
+          (ev) =>
+            (ev.actorSide === 'HERO' || ev.actorSide === 'ENEMY') &&
+            Boolean(ev.targetId || ev.targetIds?.[0]) &&
+            ev.vfxKind !== 'HEAL_PRAYER' &&
+            ev.vfxKind !== 'MOVE' &&
+            ev.vfxKind !== 'RECOVERY' &&
+            ev.vfxKind !== 'HAZARD'
+        );
+        if (clashEvents.length > 0) {
+          setDuelQueue((prev) => {
+            const seenIds = new Set(prev.map((e) => e.id));
+            const additions = clashEvents.filter((e) => !seenIds.has(e.id));
+            return additions.length > 0 ? [...prev, ...additions] : prev;
+          });
+        }
+
+        const primaryEvt = clashEvents[clashEvents.length - 1] ?? latest;
+        soundEngine.playCombatEvent(primaryEvt);
+
+        if (primaryEvt.d20Roll !== undefined || primaryEvt.effortRoll !== undefined) {
+          setDiceEvent(primaryEvt);
           setTimeout(() => {
-            setDiceEvent((cur) => (cur?.id === latest.id ? null : cur));
+            setDiceEvent((cur) => (cur?.id === primaryEvt.id ? null : cur));
           }, 3400);
         }
 
-        if (latest.isCrit) {
-          triggerBanner('NAT 20 ULTIMATE!', latest.summary, 'GOLD');
+        if (primaryEvt.isCrit) {
+          triggerBanner('NAT 20 ULTIMATE!', primaryEvt.summary, 'GOLD');
         } else if (latest.vfxKind === 'HAZARD') {
           triggerBanner('ROOM HAZARD!', latest.summary, 'CRIMSON');
         }
 
-        // Unified Center-Stage Duel Clash Showcase (waits for manual Continue)
-        if (
-          (latest.actorSide === 'HERO' || latest.actorSide === 'ENEMY') &&
-          latest.targetId &&
-          latest.vfxKind !== 'HEAL_PRAYER' &&
-          latest.vfxKind !== 'MOVE' &&
-          latest.vfxKind !== 'RECOVERY'
-        ) {
-          setDuelQueue((prev) => (prev.some((e) => e.id === latest.id) ? prev : [...prev, latest]));
-        }
-
         // Target hero highlight when an enemy strikes
-        if (latest.actorSide === 'ENEMY' && latest.targetId) {
-          setUnderAttackUnitId(latest.targetId);
+        const enemyStrike = clashEvents.find((e) => e.actorSide === 'ENEMY');
+        const enemyTargetId = enemyStrike?.targetId ?? enemyStrike?.targetIds?.[0];
+        if (enemyTargetId) {
+          setUnderAttackUnitId(enemyTargetId);
           setTimeout(() => {
-            setUnderAttackUnitId((cur) => (cur === latest.targetId ? null : cur));
+            setUnderAttackUnitId((cur) => (cur === enemyTargetId ? null : cur));
           }, 2200);
         }
 

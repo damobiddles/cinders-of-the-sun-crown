@@ -112,20 +112,26 @@ export const DuelClashOverlay: React.FC<Props> = ({
     return () => clearInterval(id);
   }, [stage, canContinue, triggerContinue]);
 
-  if (!event.targetId || (event.actorSide !== 'HERO' && event.actorSide !== 'ENEMY')) {
+  const primaryTargetId = event.targetId ?? event.targetIds?.[0];
+  if (!primaryTargetId || (event.actorSide !== 'HERO' && event.actorSide !== 'ENEMY')) {
     return null;
   }
-  if (event.vfxKind === 'HEAL_PRAYER' || event.vfxKind === 'MOVE' || event.vfxKind === 'RECOVERY') {
+  if (
+    event.vfxKind === 'HEAL_PRAYER' ||
+    event.vfxKind === 'MOVE' ||
+    event.vfxKind === 'RECOVERY' ||
+    event.vfxKind === 'HAZARD'
+  ) {
     return null;
   }
 
   const isHeroAttack = event.actorSide === 'HERO';
   const heroAttacker = isHeroAttack ? heroes.find((h) => h.id === event.actorId) : null;
   const enemyTarget = isHeroAttack
-    ? (enemies.find((e) => e.id === event.targetId) ?? event.targetSnapshot ?? null)
+    ? (enemies.find((e) => e.id === primaryTargetId) ?? event.targetSnapshot ?? null)
     : null;
   const enemyAttacker = !isHeroAttack ? enemies.find((e) => e.id === event.actorId) : null;
-  const heroTarget = !isHeroAttack ? heroes.find((h) => h.id === event.targetId) : null;
+  const heroTarget = !isHeroAttack ? heroes.find((h) => h.id === primaryTargetId) : null;
 
   if (isHeroAttack && (!heroAttacker || !enemyTarget)) return null;
   if (!isHeroAttack && (!enemyAttacker || !heroTarget)) return null;
