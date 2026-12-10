@@ -7,7 +7,7 @@ export const SITE_CONFIG = {
   companyNumber: '00000000',
   jurisdiction: 'Registered in England & Wales',
   registeredOffice: '123 Dawnwatch Way, London, EC1A 1BB, United Kingdom',
-  contactEmail: 'privacy@cindersofthesuncrown.example',
+  contactEmail: 'adbenture.help@gmail.com',
 } as const;
 
 export type CookieConsentValue = 'accepted' | 'rejected' | null;
