@@ -6,7 +6,7 @@
     <title>Updates &amp; Devlog | Cinders of the Sun-Crown Releases</title>
     <meta
       name="description"
-      content="Read the latest Cinders of the Sun-Crown devlog and patch notes: Pale Parchment cartography, 6 Character Paths, 2–4 player co-op, and wilds camping."
+      content="Read the latest Cinders of the Sun-Crown patch notes: The Crooked Raven lounge, 53-event d100 hexcrawling, Gothic Storybook art, Bleakmoor Witch-Fells, and combat polish."
     />
     <link rel="canonical" href="https://cindersofthesuncrown.netlify.app/updates" />
     <link rel="icon" type="image/svg+xml" href="/sun-crown-favicon.svg" />
@@ -55,16 +55,107 @@
       <main id="main-content">
         <section class="glass-card">
           <h1>Updates &amp; Devlog</h1>
-          <p>Follow the latest milestones and playtest builds of <strong>Cinders of the Sun-Crown</strong>.</p>
+          <p>
+            Follow every release, balance pass, and bug fix for <strong>Cinders of the Sun-Crown</strong>.
+            Each entry is tagged <span class="tag tag-new">New</span>, <span class="tag tag-better">Better</span>, or <span class="tag tag-fixed">Fixed</span> so you can scan changes at a glance.
+          </p>
         </section>
 
+        <!-- RELEASE 1 -->
         <article class="glass-card">
-          <h2>Launch Prep — Pale Parchment Atlas &amp; Character Paths</h2>
-          <ul>
-            <li><strong>Pale Parchment Cartography:</strong> Rebuilt the 24×16 Overland Map with hand-drawn black-and-red ink terrain sketches, thin gold hex borders, Aged Parchment Fog of War, and a dashed crimson hover march arrow.</li>
-            <li><strong>6 Character Paths (36 Unique Relics):</strong> Hunt 6 new Elite Path Lairs (Druid, Necromancer, Barbarian, Sorcerer, Paladin, Shadowblade), socket relics into your dedicated 6-Slot Path Altar, earn 6/6 Titles, or forsake your path with <em>Shatter to Ash</em>.</li>
-            <li><strong>2–4 Player Co-Op &amp; Clock-Synced Dice:</strong> Added destination &amp; story voting with Party Leader tiebreak, personal gold pouches, 2-way trades, drop-in AI seat claiming, table chat, and synchronized deterministic 60fps dice rolls.</li>
-            <li><strong>Wilds Exploration Overhaul:</strong> Added Scout Ahead, Make Camp (with Night-Watch Ambush risk), Buried Treasure Maps (✕), 3 patrolling Roaming Terrors, and an 18-event deduplicated <code>d100</code> travel table.</li>
+          <div class="release-head">
+            <h2>The Crooked Raven Lounge &amp; Combat Polish</h2>
+            <time class="release-date" datetime="2026-12-10">10 December 2026</time>
+          </div>
+          <ul class="changelog-list">
+            <li>
+              <span class="tag tag-new">New</span>
+              <span><strong>Full-Bleed Crooked Raven Sanctuary:</strong> Relax in an atmospheric tavern lounge with animated wafting hearth smoke, glowing magical motes, a 4-track rotating tavern playlist (starting with <em>Celtics in Disguise</em>), natural random background voice chatter, a Discord-friendly volume slider, and compact corner drawers for 2d6 Tavern Dice &amp; Quests.</span>
+            </li>
+            <li>
+              <span class="tag tag-new">New</span>
+              <span><strong>Real Backpack Consumable Potions:</strong> Buying potions and tonics now stows them into your Backpack (up to 5 per character) — drink anytime from your Character Sheet or as a 1/turn Free Action right from the Combat Action Bar.</span>
+            </li>
+            <li>
+              <span class="tag tag-new">New</span>
+              <span><strong>8 New Gothic Storybook Hero Portraits (24 Total):</strong> Expanded the Character Builder with 8 new ink-outlined portraits (2 per class), huge <code>96×96px</code> portrait cards, a <code>144×144px</code> live preview, and class filter tabs.</span>
+            </li>
+            <li>
+              <span class="tag tag-new">New</span>
+              <span><strong>53-Event Biome &amp; Night d100 Hexcrawling Table:</strong> Added biome- and night-specific Story Beats &amp; Omens, 5 distinct Travelling NPCs, live <code>d20</code> Skill-Check Dilemmas with combat escalation on failure, <code>01–02</code> Rare Path Relic Jackpots, and <code>99–100</code> Elite Champion Ambushes.</span>
+            </li>
+            <li>
+              <span class="tag tag-better">Better</span>
+              <span><strong>Gothic Moonlit Violet Buttons &amp; 3-Tab Home Lobby:</strong> Replaced bright yellow-gold buttons with calm, WCAG AA <strong>Gothic Moonlit Violet</strong> across the game and website, reorganized the Lobby into 3 clean tabs, and replaced the default player name with a clear required prompt.</span>
+            </li>
+            <li>
+              <span class="tag tag-better">Better</span>
+              <span><strong>Smart Tactical AI Lanes &amp; Accurate Combat Verbs:</strong> AI companions now shift lanes tactically (Warriors push Forward when healthy and drop back to Defensive to shield Ranged allies), and combat logs &amp; Duel Clashes now show exact verbs (<em>shoots</em>, <em>fires</em>, <em>casts a spell</em>, <em>slashes</em>, <em>pierces</em>, <em>smites</em>) plus an Attack Type badge.</span>
+            </li>
+            <li>
+              <span class="tag tag-fixed">Fixed</span>
+              <span><strong>Equipped Weapons &amp; Lifesteal in Combat:</strong> Newly purchased weapons now auto-equip (moving starter gear to your Backpack), display their exact name and live <em>Lifesteal +X HP</em> / <em>Crit 19+</em> badges on the Action Bar, and strictly block melee swords from firing in the Ranged zone.</span>
+            </li>
+            <li>
+              <span class="tag tag-fixed">Fixed</span>
+              <span><strong>Victory Horn Sequence, Smooth Continue Bar &amp; Missed Clashes:</strong> Battle music now cuts cleanly on the Final Blow visual impact as the full 4.05s Victory Horn rings out uninterrupted, the Continue bar glides at 60fps in Moonlit Lavender, and fast AI follow-up clashes are no longer skipped.</span>
+            </li>
+          </ul>
+        </article>
+
+        <!-- RELEASE 2 -->
+        <article class="glass-card">
+          <div class="release-head">
+            <h2>The Bleakmoor Witch-Fells &amp; 29-Foe Bestiary</h2>
+            <time class="release-date" datetime="2026-12-09">9 December 2026</time>
+          </div>
+          <ul class="changelog-list">
+            <li>
+              <span class="tag tag-new">New</span>
+              <span><strong>The Bleakmoor (Northern Witch-Fells):</strong> Expanded the overland map to 24×20 with a haunted northern witchcraft region, 2 friendly NPCs (Master Alden Grime &amp; Morwenna Blackshoe), 5 witchcraft foes, and a 3-Act story culminating in Mother Griselda of the Thirteen Pits.</span>
+            </li>
+            <li>
+              <span class="tag tag-new">New</span>
+              <span><strong>29-Foe Dark-Fantasy Bestiary &amp; Codex:</strong> Added undead, dire wolves, goblin sappers, cave trolls, obsidian gargoyles, mire hags, 7 Signature Monster Traits (Bleed, Poison, Life Drain, Web Pin, Regenerate, Pack Frenzy, Splash Bomb), and bespoke gothic storybook portraits.</span>
+            </li>
+            <li>
+              <span class="tag tag-better">Better</span>
+              <span><strong>Leader-Driven Travel &amp; Co-Op Party Hub:</strong> Streamlined overland travel with Party Leader hex movement + non-leader map suggestion pings, universal co-op voting for world choices, and 4-hero gear gifting &amp; 2-way trades.</span>
+            </li>
+            <li>
+              <span class="tag tag-better">Better</span>
+              <span><strong>Deep Responsiveness &amp; Persistent Server Saves:</strong> Removed heavy SVG/backdrop filters, memoized the 480-hex overland grid, added fast-path overland step packets, and enabled permanent server-side campaign storage alongside private browser snapshots.</span>
+            </li>
+            <li>
+              <span class="tag tag-fixed">Fixed</span>
+              <span><strong>Character Deduplication &amp; Delete Confirmation:</strong> Prevented duplicate saved characters on reload and added a confirmation dialog before deleting characters or campaigns.</span>
+            </li>
+          </ul>
+        </article>
+
+        <!-- RELEASE 3 -->
+        <article class="glass-card">
+          <div class="release-head">
+            <h2>Launch Prep — Pale Parchment Atlas &amp; Character Paths</h2>
+            <time class="release-date" datetime="2026-12-08">8 December 2026</time>
+          </div>
+          <ul class="changelog-list">
+            <li>
+              <span class="tag tag-new">New</span>
+              <span><strong>Pale Parchment Cartography:</strong> Hand-drawn black-and-red ink terrain sketches, thin gold hex borders, Aged Parchment Fog of War, and a dashed crimson hover march arrow.</span>
+            </li>
+            <li>
+              <span class="tag tag-new">New</span>
+              <span><strong>6 Character Paths (36 Unique Relics):</strong> Hunt 6 Elite Path Lairs (Druid, Necromancer, Barbarian, Sorcerer, Paladin, Shadowblade), socket relics into your dedicated 6-Slot Path Altar, earn 6/6 Titles, or forsake your path with <em>Shatter to Ash</em>.</span>
+            </li>
+            <li>
+              <span class="tag tag-new">New</span>
+              <span><strong>2–4 Player Co-Op &amp; Clock-Synced Dice:</strong> Added room codes, personal gold pouches, drop-in AI seat claiming, table chat, and synchronized deterministic 60fps dice rolls.</span>
+            </li>
+            <li>
+              <span class="tag tag-new">New</span>
+              <span><strong>Wilds Exploration Overhaul:</strong> Added Scout Ahead, Make Camp (with Night-Watch Ambush risk), Buried Treasure Maps (✕), and 3 patrolling Roaming Terrors.</span>
+            </li>
           </ul>
         </article>
       </main>
