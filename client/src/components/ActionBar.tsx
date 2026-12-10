@@ -38,7 +38,10 @@ export const ActionBar: React.FC<Props> = React.memo(({
 }) => {
   if (!activeHero) {
     return (
-      <div className="stone-panel" style={{ padding: 16, textAlign: 'center', color: '#cbd5e1' }}>
+      <div
+        className="stone-panel combat-action-bar-sticky"
+        style={{ padding: 14, textAlign: 'center', color: '#cbd5e1' }}
+      >
         AI Game Master is resolving enemy actions...
       </div>
     );
@@ -51,7 +54,7 @@ export const ActionBar: React.FC<Props> = React.memo(({
   );
 
   return (
-    <div className="stone-panel" style={{ padding: 14 }}>
+    <div className="stone-panel combat-action-bar-sticky" style={{ padding: 14 }}>
       <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 12, marginBottom: 12 }}>
         <div>
           <span className="font-display" style={{ fontSize: 'var(--text-lg)', color: 'var(--gold-bright)', fontWeight: 700 }}>
