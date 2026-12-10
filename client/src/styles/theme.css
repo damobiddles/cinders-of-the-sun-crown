@@ -610,6 +610,23 @@ select:focus-visible {
   100% { opacity: 1; transform: translateY(0); }
 }
 
+@keyframes clashCountdownBar {
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0); }
+}
+
+.clash-countdown-fill {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  transform-origin: left center;
+  background: linear-gradient(90deg, #c4b5fd, #ede9fe);
+  animation: clashCountdownBar 4000ms linear forwards;
+  will-change: transform;
+}
+
 /* Crisp 2D Spinning SVG Polyhedral Dice */
 .die2d-wrap {
   position: relative;

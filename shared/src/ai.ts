@@ -69,10 +69,14 @@ export function runCompanionAiTurn(params: {
 
   if (hero.hp <= 0) return events;
 
-  // 1. Tactical zone positioning
-  const rangedNeedsGuard =
-    heroes.some((h) => h.zone === 'RANGED' && h.hp > 0) &&
-    !heroes.some((h) => h.zone === 'DEFENSIVE' && h.hp > 0);
+  // 1. Smart tactical zone positioning
+  const hasRangedAlly = heroes.some((h) => h.zone === 'RANGED' && h.hp > 0);
+  const otherDefenders = heroes.some(
+    (h) => h.id !== hero.id && h.zone === 'DEFENSIVE' && h.hp > 0
+  );
+  const rangedNeedsGuard = hasRangedAlly && !heroes.some((h) => h.zone === 'DEFENSIVE' && h.hp > 0);
+  const isWounded = hero.hp <= Math.floor(hero.maxHp * 0.45);
+  const isHealthy = hero.hp >= Math.ceil(hero.maxHp * 0.7);
 
   if (hero.classId === 'MAGE' || hero.classId === 'RANGER') {
     if (hero.zone === 'FORWARD' && hero.moveRemaining > 0) {
@@ -85,12 +89,36 @@ export function runCompanionAiTurn(params: {
       const mv = moveHeroToZone(hero, 'RANGED', round, rng);
       if (mv.ok) events.push(mv.event);
     }
-  } else if (hero.classId === 'WARRIOR' || hero.classId === 'CLERIC') {
-    if (hero.zone === 'RANGED' && hero.moveRemaining > 0) {
+  } else if (hero.classId === 'WARRIOR' && hero.moveRemaining > 0) {
+    if (hero.zone === 'RANGED') {
       const mv = moveHeroToZone(hero, 'DEFENSIVE', round, rng);
       if (mv.ok) events.push(mv.event);
-    } else if (hero.zone === 'OPEN' && rangedNeedsGuard && hero.moveRemaining > 0) {
+    } else if (isWounded || rangedNeedsGuard) {
+      if (hero.zone === 'FORWARD') {
+        const mv = moveHeroToZone(hero, 'OPEN', round, rng);
+        if (mv.ok) events.push(mv.event);
+      } else if (hero.zone === 'OPEN') {
+        const mv = moveHeroToZone(hero, 'DEFENSIVE', round, rng);
+        if (mv.ok) events.push(mv.event);
+      }
+    } else if (isHealthy && (!hasRangedAlly || otherDefenders)) {
+      if (hero.zone === 'DEFENSIVE') {
+        const mv = moveHeroToZone(hero, 'OPEN', round, rng);
+        if (mv.ok) events.push(mv.event);
+      } else if (hero.zone === 'OPEN') {
+        const mv = moveHeroToZone(hero, 'FORWARD', round, rng);
+        if (mv.ok) events.push(mv.event);
+      }
+    }
+  } else if (hero.classId === 'CLERIC' && hero.moveRemaining > 0) {
+    if (hero.zone === 'RANGED') {
       const mv = moveHeroToZone(hero, 'DEFENSIVE', round, rng);
+      if (mv.ok) events.push(mv.event);
+    } else if ((rangedNeedsGuard || isWounded) && hero.zone === 'OPEN') {
+      const mv = moveHeroToZone(hero, 'DEFENSIVE', round, rng);
+      if (mv.ok) events.push(mv.event);
+    } else if (isWounded && hero.zone === 'FORWARD') {
+      const mv = moveHeroToZone(hero, 'OPEN', round, rng);
       if (mv.ok) events.push(mv.event);
     }
   }

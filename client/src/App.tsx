@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import {
   getEffectiveAC,
   getValidEnemyTargetsForHero,
@@ -203,10 +203,22 @@ export default function App() {
   }, [room, playerId]);
 
   // Reactive Music & Victory Fanfare choreography:
-  // 1) Keep Combat/Boss music playing through the entire Final Blow clash
-  // 2) The moment Final Blow closes into Battle Victory & Spoils, pause music & play the full Victory Fanfare uninterrupted
-  // 3) Only fade into Explore music after BOTH the fanfare has finished AND the Victory modal is dismissed
+  // 1) Battle/Boss music plays during combat until the Final Blow lands visually
+  // 2) On Final Blow visual impact (onFinalBlowImpact), battle music stops & the full 4.05s Victory Horn plays immediately
+  // 3) All background music stays silent while the horn plays or Victory Summary is open
+  // 4) Only after BOTH the horn finishes AND Victory Summary closes does Explore music resume!
   const hasLivingBoss = Boolean(room?.enemies.some((e) => e.isBoss && e.hp > 0));
+  const triggerVictoryHornOnce = useCallback((victoryKey: string) => {
+    if (playedVictoryFanfareIdRef.current === victoryKey) return;
+    playedVictoryFanfareIdRef.current = victoryKey;
+    setFanfareActive(true);
+    soundEngine.setMusicState('NONE');
+    soundEngine.setAmbienceState('NONE');
+    soundEngine.playVictory(() => {
+      setFanfareActive(false);
+    });
+  }, []);
+
   useEffect(() => {
     if (!room || room.phase === 'LOBBY') {
       soundEngine.setMusicState('NONE');
@@ -214,27 +226,25 @@ export default function App() {
       return;
     }
 
-    // Still showing a combat clash (including the Final Blow): hold combat music!
+    // Hold ALL background music silent while the Victory Horn is ringing or Victory Summary is open
+    if (fanfareActive) {
+      soundEngine.setMusicState('NONE');
+      soundEngine.setAmbienceState('NONE');
+      return;
+    }
+
+    // Still showing a combat clash (before Final Blow horn fires) or in active COMBAT: play battle music
     if (duelQueue.length > 0 || room.phase === 'COMBAT') {
       soundEngine.setMusicState(hasLivingBoss ? 'BOSS' : 'COMBAT');
       soundEngine.setAmbienceState('SANCTUM');
       return;
     }
 
-    // Final Blow just finished -> Battle Victory & Spoils is now showing: play full Victory Fanfare once!
-    if (pendingVictory && playedVictoryFanfareIdRef.current !== pendingVictory.id) {
-      playedVictoryFanfareIdRef.current = pendingVictory.id;
-      setFanfareActive(true);
-      soundEngine.setAmbienceState('NONE');
-      soundEngine.playVictory(() => {
-        setFanfareActive(false);
-      });
-      return;
-    }
-
-    // Hold background music silent while the Victory Fanfare is playing or Victory modal is still open
-    if (fanfareActive || pendingVictory) {
+    // Fallback: if Victory Summary opened without a Final Blow clash (e.g. Bleed/Poison kill), play horn now
+    if (pendingVictory) {
+      triggerVictoryHornOnce(pendingVictory.id);
       soundEngine.setMusicState('NONE');
+      soundEngine.setAmbienceState('NONE');
       return;
     }
 
@@ -250,7 +260,7 @@ export default function App() {
       soundEngine.setMusicState('NONE');
       soundEngine.setAmbienceState('NONE');
     }
-  }, [room?.phase, hasLivingBoss, duelQueue.length, pendingVictory, fanfareActive]);
+  }, [room?.phase, hasLivingBoss, duelQueue.length, pendingVictory, fanfareActive, triggerVictoryHornOnce]);
 
   useEffect(() => {
     const socket = getSocket();
@@ -338,16 +348,13 @@ export default function App() {
       }
       prevRangedExposedRef.current = rangedExposedNow;
 
-      // If the active player/Leader just acknowledged a clash, sync-clear duelQueue for co-op spectators
-      if (prevAwaitingClashAckRef.current && !nextRoom.awaitingClashAck) {
-        setDuelQueue([]);
-      }
-      prevAwaitingClashAckRef.current = Boolean(nextRoom.awaitingClashAck);
-
-      // Process ALL new CombatEvents since lastSeenEventIdRef so a trailing Bleed/Poison/Regen tick
-      // in the same server packet NEVER swallows an attack's Duel Clash portrait showcase!
+      // Process ALL new CombatEvents FIRST so a fast AI follow-up turn in the same packet
+      // is NEVER wiped when awaitingClashAck flips true -> false!
       const latest = nextRoom.combatLog[nextRoom.combatLog.length - 1];
+      let hasNewCombatEvents = false;
+      let incomingClashEvents: CombatEvent[] = [];
       if (latest && latest.id !== lastSeenEventIdRef.current) {
+        hasNewCombatEvents = true;
         const prevIdx = lastSeenEventIdRef.current
           ? nextRoom.combatLog.findIndex((e) => e.id === lastSeenEventIdRef.current)
           : -1;
@@ -355,7 +362,7 @@ export default function App() {
           prevIdx >= 0 ? nextRoom.combatLog.slice(prevIdx + 1) : [latest];
         lastSeenEventIdRef.current = latest.id;
 
-        const clashEvents = newEvents.filter(
+        incomingClashEvents = newEvents.filter(
           (ev) =>
             (ev.actorSide === 'HERO' || ev.actorSide === 'ENEMY') &&
             Boolean(ev.targetId || ev.targetIds?.[0]) &&
@@ -364,6 +371,20 @@ export default function App() {
             ev.vfxKind !== 'RECOVERY' &&
             ev.vfxKind !== 'HAZARD'
         );
+      }
+
+      // Only clear stale spectator clashes when awaitingClashAck flips false AND no fresh clash arrived
+      if (
+        prevAwaitingClashAckRef.current &&
+        !nextRoom.awaitingClashAck &&
+        incomingClashEvents.length === 0
+      ) {
+        setDuelQueue((prev) => prev.filter((e) => Boolean(e.isFinalBlow)));
+      }
+      prevAwaitingClashAckRef.current = Boolean(nextRoom.awaitingClashAck);
+
+      if (latest && hasNewCombatEvents) {
+        const clashEvents = incomingClashEvents;
         if (clashEvents.length > 0) {
           setDuelQueue((prev) => {
             const seenIds = new Set(prev.map((e) => e.id));
@@ -859,6 +880,10 @@ export default function App() {
           heroes={room.heroes}
           canContinue={canContinueClash}
           continueOwnerLabel={continueOwnerLabel}
+          onFinalBlowImpact={() => {
+            const key = pendingVictory?.id ?? room.lastVictorySummary?.id ?? duelQueue[0].id;
+            triggerVictoryHornOnce(key);
+          }}
           onContinue={() => {
             setDuelQueue((prev) => {
               const next = prev.slice(1);

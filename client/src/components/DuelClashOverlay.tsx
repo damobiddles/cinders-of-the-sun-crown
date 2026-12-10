@@ -13,6 +13,7 @@ interface Props {
   heroes: Hero[];
   canContinue?: boolean;
   continueOwnerLabel?: string;
+  onFinalBlowImpact?: () => void;
   onContinue: () => void;
 }
 
@@ -33,12 +34,14 @@ export const DuelClashOverlay: React.FC<Props> = ({
   heroes,
   canContinue = true,
   continueOwnerLabel,
+  onFinalBlowImpact,
   onContinue,
 }) => {
   const hasDice = event.d20Roll !== undefined || event.effortRoll !== undefined;
   const [stage, setStage] = useState<1 | 2 | 3 | 4 | 5>(1);
-  const [remainingMs, setRemainingMs] = useState(AUTO_CONTINUE_MS);
+  const [secondsLeft, setSecondsLeft] = useState<number>(Math.ceil(AUTO_CONTINUE_MS / 1000));
   const continuedRef = useRef(false);
+  const finalBlowFiredRef = useRef(false);
 
   const [diceSettled, setDiceSettled] = useState(false);
 
@@ -108,19 +111,29 @@ export const DuelClashOverlay: React.FC<Props> = ({
     return () => window.removeEventListener('keydown', onKey);
   }, [stage, canContinue, triggerContinue]);
 
+  // Fire Victory Horn on the exact visual impact of a Final Blow (stage === 4)!
+  useEffect(() => {
+    if (stage >= 4 && isFinalBlow && !finalBlowFiredRef.current) {
+      finalBlowFiredRef.current = true;
+      onFinalBlowImpact?.();
+    }
+  }, [stage, isFinalBlow, onFinalBlowImpact]);
+
   useEffect(() => {
     if (stage < 5 || !canContinue) return;
+    setSecondsLeft(Math.ceil(AUTO_CONTINUE_MS / 1000));
     const startedAt = Date.now();
-    setRemainingMs(AUTO_CONTINUE_MS);
-    const id = setInterval(() => {
-      const left = Math.max(0, AUTO_CONTINUE_MS - (Date.now() - startedAt));
-      setRemainingMs(left);
-      if (left <= 0) {
-        clearInterval(id);
-        triggerContinue();
-      }
-    }, 50);
-    return () => clearInterval(id);
+    const tickId = setInterval(() => {
+      const leftSec = Math.max(1, Math.ceil((AUTO_CONTINUE_MS - (Date.now() - startedAt)) / 1000));
+      setSecondsLeft(leftSec);
+    }, 250);
+    const doneId = setTimeout(() => {
+      triggerContinue();
+    }, AUTO_CONTINUE_MS);
+    return () => {
+      clearInterval(tickId);
+      clearTimeout(doneId);
+    };
   }, [stage, canContinue, triggerContinue]);
 
   const primaryTargetId = event.targetId ?? event.targetIds?.[0];
@@ -421,23 +434,12 @@ export const DuelClashOverlay: React.FC<Props> = ({
                       : queueRemaining > 0
                         ? `Continue (${queueRemaining} more)`
                         : 'Continue'}{' '}
-                    <span style={{ opacity: 0.8, fontWeight: 600 }}>
-                      ({Math.max(1, Math.ceil(remainingMs / 1000))}s)
+                    <span style={{ opacity: 0.82, fontWeight: 600 }}>
+                      ({secondsLeft}s)
                     </span>
                   </span>{' '}
                   <ArrowRight size={16} />
-                  <span
-                    aria-hidden="true"
-                    style={{
-                      position: 'absolute',
-                      left: 0,
-                      bottom: 0,
-                      height: 3,
-                      width: `${Math.max(0, Math.min(100, (remainingMs / AUTO_CONTINUE_MS) * 100))}%`,
-                      background: 'linear-gradient(90deg, #fef08a, #f59e0b)',
-                      transition: 'width 50ms linear',
-                    }}
-                  />
+                  <span aria-hidden="true" className="clash-countdown-fill" />
                 </button>
               ) : (
                 <div
