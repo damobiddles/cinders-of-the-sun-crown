@@ -118,8 +118,8 @@ export const BattlefieldBoard: React.FC<Props> = React.memo(({
           </div>
         )}
 
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6, gap: 8 }}>
-          <span style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6, gap: 8, minWidth: 0 }}>
+          <span style={{ display: 'flex', alignItems: 'center', gap: 9, minWidth: 0, flex: 1 }}>
             <img
               src={getHeroPortrait(h.classId, h.portraitId)}
               alt={`${h.name} portrait`}
@@ -137,9 +137,14 @@ export const BattlefieldBoard: React.FC<Props> = React.memo(({
                 flexShrink: 0,
               }}
             />
-            <span style={{ display: 'flex', flexDirection: 'column', lineHeight: 1.2 }}>
-              <strong className="font-display" style={{ fontSize: 'var(--text-base)', color: '#f8fafc' }}>{h.name}</strong>
-              <span style={{ fontSize: 'var(--text-xs)', fontWeight: 600, color: '#cbd5e1' }}>
+            <span style={{ display: 'flex', flexDirection: 'column', lineHeight: 1.2, minWidth: 0, overflow: 'hidden' }}>
+              <strong
+                className="font-display"
+                style={{ fontSize: 'var(--text-base)', color: '#f8fafc', overflowWrap: 'anywhere' }}
+              >
+                {h.name}
+              </strong>
+              <span style={{ fontSize: 'var(--text-xs)', fontWeight: 600, color: '#cbd5e1', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                 Lv{h.level ?? 1} {h.classId}
               </span>
             </span>
@@ -152,13 +157,15 @@ export const BattlefieldBoard: React.FC<Props> = React.memo(({
               color: '#f8fafc',
               fontSize: 'var(--text-xs)',
               padding: '3px 8px',
+              flexShrink: 0,
+              whiteSpace: 'nowrap',
             }}
           >
             <Shield size={11} /> {ac}
           </span>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 'var(--text-sm)' }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '2px 6px', fontSize: 'var(--text-sm)' }}>
           <span style={{ display: 'flex', alignItems: 'center', gap: 4, color: h.hp <= 0 ? '#f87171' : '#86efac', fontWeight: 700 }}>
             {h.hp <= 0 ? <Skull size={13} /> : <Heart size={13} />}
             {h.hp <= 0 ? `DYING (${h.dyingTimer ?? 0}t)` : `${h.hp}/${h.maxHp}`}
@@ -292,8 +299,8 @@ export const BattlefieldBoard: React.FC<Props> = React.memo(({
                   </div>
                 )}
 
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6, gap: 8 }}>
-                  <span style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6, gap: 8, minWidth: 0 }}>
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 9, minWidth: 0, flex: 1 }}>
                     <img
                       src={getEnemyPortrait(e)}
                       alt={`${e.name} portrait`}
@@ -311,27 +318,32 @@ export const BattlefieldBoard: React.FC<Props> = React.memo(({
                         flexShrink: 0,
                       }}
                     />
-                    <span style={{ display: 'flex', flexDirection: 'column', lineHeight: 1.2 }}>
-                      <strong className="font-display" style={{ fontSize: 'var(--text-base)', color: e.isBoss ? '#fcd34d' : '#fecaca' }}>
+                    <span style={{ display: 'flex', flexDirection: 'column', lineHeight: 1.2, minWidth: 0, overflow: 'hidden' }}>
+                      <strong
+                        className="font-display"
+                        style={{ fontSize: 'var(--text-base)', color: e.isBoss ? '#fcd34d' : '#fecaca', overflowWrap: 'anywhere' }}
+                      >
                         {e.name}
                       </strong>
-                      <span style={{ fontSize: 'var(--text-xs)', color: '#cbd5e1' }}>
+                      <span style={{ fontSize: 'var(--text-xs)', color: '#cbd5e1', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                         +{e.attackBonus} {e.attackKind === 'MELEE' ? 'Melee' : 'Ranged'}
                       </span>
                     </span>
                   </span>
-                  {isValidTarget ? (
-                    <Crosshair size={16} color="#f87171" />
-                  ) : (
-                    <UnitEmblem
-                      kind={e.isBoss ? 'BOSS' : e.attackKind === 'MELEE' ? 'ENEMY_MELEE' : 'ENEMY_RANGED'}
-                      size={16}
-                    />
-                  )}
+                  <span style={{ flexShrink: 0, display: 'inline-flex' }}>
+                    {isValidTarget ? (
+                      <Crosshair size={16} color="#f87171" />
+                    ) : (
+                      <UnitEmblem
+                        kind={e.isBoss ? 'BOSS' : e.attackKind === 'MELEE' ? 'ENEMY_MELEE' : 'ENEMY_RANGED'}
+                        size={16}
+                      />
+                    )}
+                  </span>
                 </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 'var(--text-sm)', color: '#fca5a5', fontWeight: 700 }}>
-                  <span>{e.hp}/{e.maxHp}</span>
-                  <span style={{ fontSize: 'var(--text-xs)', color: '#cbd5e1', fontWeight: 500 }}>{e.intent}</span>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', flexWrap: 'wrap', gap: '2px 8px', fontSize: 'var(--text-sm)', color: '#fca5a5', fontWeight: 700 }}>
+                  <span style={{ flexShrink: 0 }}>{e.hp}/{e.maxHp}</span>
+                  <span style={{ fontSize: 'var(--text-xs)', color: '#cbd5e1', fontWeight: 500, overflowWrap: 'anywhere', textAlign: 'right' }}>{e.intent}</span>
                 </div>
                 {e.traits && e.traits.length > 0 && (
                   <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginTop: 5 }}>
