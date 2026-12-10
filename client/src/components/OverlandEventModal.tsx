@@ -288,10 +288,10 @@ export const OverlandEventModal: React.FC<Props> = ({
               {event.merchantOffers.map((offer) => {
                 const kindBadge =
                   offer.kind === 'POTION'
-                    ? 'Instant Use (Heals Now)'
+                    ? 'Backpack Potion (Combat / Anytime)'
                     : offer.kind === 'TREASURE_MAP'
                       ? 'Marks Map ✕'
-                      : 'Gear Card (Equipped / Backpack)';
+                      : 'Gear Card (Auto-Equips Weapons)';
                 return (
                 <div
                   key={offer.id}
@@ -334,7 +334,7 @@ export const OverlandEventModal: React.FC<Props> = ({
                       onBuyOffer(offer.id, selectedHero.id);
                       const note =
                         offer.kind === 'POTION'
-                          ? `✓ ${selectedHero.name} drank ${offer.name} immediately (HP restored & ailments cleansed)!`
+                          ? `✓ ${selectedHero.name} stowed ${offer.name} in their Backpack — drink in combat (Free Action) or anytime!`
                           : offer.kind === 'TREASURE_MAP'
                             ? `✓ ${selectedHero.name} bought ${offer.name} — look for the glowing ✕ on your Overland Map!`
                             : `✓ ${selectedHero.name} bought ${offer.name} — auto-equipped if a slot was open, otherwise placed in ${selectedHero.name}'s Backpack (check Gear & Trade)!`;

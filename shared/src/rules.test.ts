@@ -33,6 +33,7 @@ import {
   createEnemyFromBestiary,
   createHeroFromDraft,
   digBuriedTreasure,
+  drinkHeroPotion,
   equipFromBackpack,
   executeTwoWayTrade,
   generateProceduralLoot,
@@ -1377,5 +1378,83 @@ describe('Four Zones & ICRPG Rules Engine', () => {
     });
     assert.equal(eliteAmbush.isAmbush, true);
     assert.equal(eliteAmbush.isEliteAmbush, true);
+  });
+
+  it('auto-equips purchased weapons with lifesteal in combat and stores potions in backpack for combat/anytime drinking', () => {
+    const hero = makeWarrior();
+    hero.hp = 4;
+    hero.ailments = ['MIRE_ROT'];
+
+    // Buy a healing potion from Town Shop -> stored in hero.potions (does NOT auto-drink!)
+    const potBuy = buyShopItemForHero(hero, 'shop_potion', 100);
+    assert.equal(potBuy.ok, true);
+    assert.equal(hero.hp, 4, 'Buying a potion should store it in backpack instead of drinking immediately');
+    assert.equal(hero.potions?.length, 1);
+
+    // Buy a second potion & drink 1 in combat (Free Action, 1/turn)
+    buyShopItemForHero(hero, 'shop_potion', 100);
+    assert.equal(hero.potions?.length, 2);
+    const drink1 = drinkHeroPotion(hero, hero.potions![0].id, true);
+    assert.equal(drink1.ok, true);
+    assert.ok(hero.hp > 4);
+    assert.equal(hero.ailments.length, 0);
+    assert.equal(hero.potionUsedThisTurn, true);
+
+    // Second potion in same combat turn is blocked
+    const drink2 = drinkHeroPotion(hero, hero.potions![0].id, true);
+    assert.equal(drink2.ok, false);
+
+    // Out of combat -> usable anytime!
+    const drinkOoc = drinkHeroPotion(hero, hero.potions![0].id, false);
+    assert.equal(drinkOoc.ok, true);
+    assert.equal(hero.potions?.length, 0);
+
+    // Auto-equip a newly acquired Vampiric Sword & verify combat strike uses its name + lifesteal
+    const vampSword = {
+      id: 'vamp_sword_test',
+      name: 'Vampiric Longsword',
+      slot: 'WEAPON' as const,
+      rarity: 'PURPLE' as const,
+      description: '+2 ATK, +2 DMG, Lifesteal +2',
+      meleeAttackBonus: 2,
+      effortBonus: 2,
+      lifestealOnHit: 2,
+    };
+    const placed = applyLootToHero(hero, vampSword, true);
+    assert.equal(placed, 'EQUIPPED');
+    const abilities = getHeroAllAbilities(hero);
+    const swordStrike = abilities.find((a) => a.name === 'Vampiric Longsword');
+    assert.ok(swordStrike, 'Equipped weapon should appear directly as a named combat strike');
+
+    hero.hp = 5;
+    const foe: Enemy = {
+      id: 'e_dummy',
+      name: 'Goblin',
+      zone: 'ENEMY_FRONTLINE',
+      hearts: 2,
+      maxHp: 20,
+      hp: 20,
+      attackBonus: 1,
+      attackKind: 'MELEE',
+      effortDie: 6,
+      damageBonus: 0,
+      intent: 'Slash',
+    };
+    const res = resolveHeroAbility({
+      hero,
+      abilityId: swordStrike!.id,
+      targetId: foe.id,
+      heroes: [hero],
+      enemies: [foe],
+      roomTarget: 10,
+      round: 1,
+      rng: () => 0.8,
+    });
+    assert.equal(res.ok, true);
+    assert.equal(hero.hp, 7, 'Vampiric Longsword should heal +2 HP via lifesteal on hit');
+    if (res.ok) {
+      assert.ok(res.events[0].summary.includes('Vampiric Longsword'));
+      assert.ok(res.events[0].summary.includes('Lifesteal'));
+    }
   });
 });

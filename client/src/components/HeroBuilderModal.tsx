@@ -22,11 +22,12 @@ export const HeroBuilderModal: React.FC<Props> = ({
   onClose,
   onSubmit,
   hideAiOption = false,
-  submitLabel = 'Add Hero to Party',
+  submitLabel = 'Add Character to Party',
 }) => {
   const [classId, setClassId] = useState<HeroClassId>('WARRIOR');
   const [name, setName] = useState('Kaelen');
-  const [portraitId, setPortraitId] = useState<string>('warrior-default');
+  const [portraitId, setPortraitId] = useState<string>('warrior-5');
+  const [portraitFilter, setPortraitFilter] = useState<'ALL' | HeroClassId>('WARRIOR');
   const [isAiCompanion, setIsAiCompanion] = useState(false);
   const [bonusStat1, setBonusStat1] = useState<StatKey>('STR');
   const [bonusStat2, setBonusStat2] = useState<StatKey>('CON');
@@ -36,7 +37,8 @@ export const HeroBuilderModal: React.FC<Props> = ({
 
   const handleClassChange = (c: HeroClassId) => {
     setClassId(c);
-    setPortraitId(`${c.toLowerCase()}-default`);
+    setPortraitFilter(c);
+    setPortraitId(`${c.toLowerCase()}-5`);
     if (c === 'WARRIOR') {
       setName('Kaelen');
       setBonusStat1('STR');
@@ -73,9 +75,9 @@ export const HeroBuilderModal: React.FC<Props> = ({
         padding: 16,
       }}
     >
-      <div className="parchment-card" style={{ maxWidth: 640, width: '100%', padding: 24 }}>
+      <div className="parchment-card" style={{ maxWidth: 780, width: '100%', maxHeight: '92vh', overflowY: 'auto', padding: 24 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
-          <h2 style={{ margin: 0, fontSize: '1.35rem' }}>Forge ICRPG Hero</h2>
+          <h2 style={{ margin: 0, fontSize: '1.35rem', color: '#fde68a' }}>Create Your Character</h2>
           <button className="btn" onClick={onClose}>
             Cancel
           </button>
@@ -107,30 +109,70 @@ export const HeroBuilderModal: React.FC<Props> = ({
           })}
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 14, margin: '0 0 14px', padding: 10, borderRadius: 8, background: 'rgba(140, 109, 67, 0.14)', border: '1px solid rgba(167, 139, 250, 0.28)' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 18, margin: '0 0 16px', padding: 14, borderRadius: 12, background: 'rgba(15, 20, 34, 0.78)', border: '1px solid rgba(250, 204, 21, 0.28)', flexWrap: 'wrap' }}>
           <img
             src={getHeroPortrait(classId, portraitId)}
             alt={tpl.title}
             style={{
-              width: 64,
-              height: 64,
-              borderRadius: 8,
+              width: 144,
+              height: 144,
+              borderRadius: 12,
               objectFit: 'cover',
-              border: '2px solid rgba(250, 204, 21, 0.35)',
-              boxShadow: '0 4px 10px rgba(0,0,0,0.35)',
+              border: '2px solid rgba(250, 204, 21, 0.55)',
+              boxShadow: '0 8px 22px rgba(0,0,0,0.55)',
+              flexShrink: 0,
             }}
           />
-          <p style={{ margin: 0, fontFamily: 'var(--font-serif)', fontSize: '1.05rem', color: '#e2e8f0' }}>
-            <strong>{tpl.title}:</strong> {tpl.tagline} — Base AC {10 + tpl.baseStats.CON + tpl.armorBonus}, 1 Heart (10 HP)
-          </p>
+          <div style={{ flex: 1, minWidth: 220 }}>
+            <div style={{ fontSize: '0.74rem', textTransform: 'uppercase', letterSpacing: '0.06em', color: '#fde68a', fontWeight: 700, marginBottom: 4 }}>
+              {HERO_PORTRAIT_GALLERY.find((p) => p.id === portraitId)?.label ?? tpl.title}
+            </div>
+            <p style={{ margin: '0 0 8px', fontFamily: 'var(--font-serif)', fontSize: '1.02rem', color: '#f8fafc', lineHeight: 1.45 }}>
+              <strong>{tpl.title}:</strong> {tpl.tagline}
+            </p>
+            <div style={{ fontSize: '0.82rem', color: '#cbd5e1' }}>
+              Base AC <strong>{10 + tpl.baseStats.CON + tpl.armorBonus}</strong> • 1 Heart (10 HP) • Starts in <strong>{tpl.defaultZone}</strong>
+            </div>
+          </div>
         </div>
 
-        <div style={{ marginBottom: 14 }}>
-          <div style={{ fontWeight: 700, fontSize: '0.8rem', marginBottom: 6 }}>
-            Choose Human Portrait ({tpl.title} &amp; All-Human Gallery)
+        <div style={{ marginBottom: 16 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 10 }}>
+            <div style={{ fontWeight: 700, fontSize: '0.86rem', color: '#fde68a' }}>
+              Choose Portrait ({HERO_PORTRAIT_GALLERY.length} Available)
+            </div>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              {(['ALL', 'WARRIOR', 'RANGER', 'MAGE', 'CLERIC'] as const).map((tab) => {
+                const active = portraitFilter === tab;
+                const count =
+                  tab === 'ALL'
+                    ? HERO_PORTRAIT_GALLERY.length
+                    : HERO_PORTRAIT_GALLERY.filter((p) => p.classHint === tab).length;
+                return (
+                  <button
+                    key={tab}
+                    type="button"
+                    className={`btn ${active ? 'btn-gold' : ''}`}
+                    style={{ padding: '4px 10px', fontSize: '0.72rem' }}
+                    onClick={() => setPortraitFilter(tab)}
+                  >
+                    {tab === 'ALL' ? `All (${count})` : `${CLASS_TEMPLATES[tab].title} (${count})`}
+                  </button>
+                );
+              })}
+            </div>
           </div>
-          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-            {HERO_PORTRAIT_GALLERY.map((p) => {
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fill, minmax(106px, 1fr))',
+              gap: 10,
+              maxHeight: 270,
+              overflowY: 'auto',
+              padding: 4,
+            }}
+          >
+            {HERO_PORTRAIT_GALLERY.filter((p) => portraitFilter === 'ALL' || p.classHint === portraitFilter).map((p) => {
               const selected = portraitId === p.id;
               return (
                 <button
@@ -139,18 +181,28 @@ export const HeroBuilderModal: React.FC<Props> = ({
                   onClick={() => setPortraitId(p.id)}
                   title={`${p.label} (${p.classHint})`}
                   style={{
-                    padding: 2,
-                    borderRadius: 8,
+                    padding: 5,
+                    borderRadius: 10,
                     border: selected ? '2px solid #fde68a' : '1px solid rgba(167, 139, 250, 0.28)',
-                    background: selected ? 'rgba(139, 92, 246, 0.28)' : 'rgba(22, 27, 42, 0.72)',
+                    background: selected ? 'rgba(139, 92, 246, 0.34)' : 'rgba(22, 27, 42, 0.78)',
+                    boxShadow: selected ? '0 0 14px rgba(250, 204, 21, 0.35)' : 'none',
                     cursor: 'pointer',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    gap: 5,
+                    color: '#f8fafc',
                   }}
                 >
                   <img
                     src={p.src}
                     alt={p.label}
-                    style={{ width: 44, height: 44, borderRadius: 6, objectFit: 'cover', display: 'block' }}
+                    loading="lazy"
+                    style={{ width: 92, height: 92, borderRadius: 8, objectFit: 'cover', display: 'block' }}
                   />
+                  <span style={{ fontSize: '0.68rem', fontWeight: selected ? 700 : 500, color: selected ? '#fde68a' : '#cbd5e1', textAlign: 'center', lineHeight: 1.2 }}>
+                    {p.label}
+                  </span>
                 </button>
               );
             })}
@@ -160,7 +212,7 @@ export const HeroBuilderModal: React.FC<Props> = ({
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 14 }}>
           <div>
             <label style={{ display: 'block', fontWeight: 700, fontSize: '0.8rem', marginBottom: 4 }}>
-              Hero Name
+              Character Name
             </label>
             <input
               value={name}

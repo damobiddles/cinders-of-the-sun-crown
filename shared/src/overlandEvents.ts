@@ -12,6 +12,7 @@ import type {
   TravellingMerchantOffer,
 } from './types.js';
 import {
+  addPotionToHero,
   applyLootToHero,
   cleanseHeroAilments,
   defaultRng,
@@ -1181,13 +1182,24 @@ export function buyMerchantOffer(params: {
       ? `${hero.name} buys a Torn Treasure Map (-${offer.cost}g): glowing ✕ marked at (${marked})!`
       : `${hero.name} buys a Torn Treasure Map (-${offer.cost}g), but all nearby caches are already found.`;
   } else if (offer.kind === 'POTION') {
-    hero.hp = Math.min(hero.maxHp, hero.hp + (offer.healAmount ?? 6));
-    hero.dyingTimer = null;
-    hero.ailments = [];
-    summary = `${hero.name} drinks ${offer.name} (-${offer.cost}g): restored HP & cleared Wild Ailments!`;
+    const stored = addPotionToHero(
+      hero,
+      {
+        name: offer.name,
+        healAmount: offer.healAmount ?? 6,
+        cleansesAilments: true,
+        description: offer.description,
+      },
+      rng
+    );
+    if (!stored.ok) {
+      offer.sold = false;
+      return stored;
+    }
+    summary = `${hero.name} stows ${offer.name} in Backpack (${hero.potions?.length ?? 1}/5) (-${offer.cost}g) — usable in combat or anytime!`;
   } else if (offer.loot) {
-    const place = applyLootToHero(hero, { ...offer.loot });
-    summary = `${hero.name} buys ${offer.name} (-${offer.cost}g) → ${place === 'EQUIPPED' ? 'Equipped' : 'Backpack'}!`;
+    const place = applyLootToHero(hero, { ...offer.loot }, offer.loot.slot === 'WEAPON');
+    summary = `${hero.name} buys ${offer.name} (-${offer.cost}g) → ${place === 'EQUIPPED' ? 'Equipped!' : 'Backpack'}!`;
   }
 
   overland.overlandLog.push(summary);

@@ -118,6 +118,15 @@ export interface PendingPathDiscovery {
   sourceLabel: string;
 }
 
+export interface PotionItem {
+  id: string;
+  name: string;
+  healAmount: number;
+  cleansesAilments?: boolean;
+  grantsHeroCoin?: boolean;
+  description: string;
+}
+
 export interface LootCard {
   id: string;
   name: string;
@@ -180,6 +189,8 @@ export interface Hero {
   abilities: Ability[];
   loot: LootCard[]; // Equipped loadout: max 1 WEAPON, 1 ARMOR, 2 TRINKET
   backpack: LootCard[];
+  potions?: PotionItem[];
+  potionUsedThisTurn?: boolean;
   activePathId?: PathId | null;
   pathItems?: PathItem[]; // Dedicated 6-Slot Path Altar
   pathTitle?: string | null; // Earned at 6/6 Path Mastery

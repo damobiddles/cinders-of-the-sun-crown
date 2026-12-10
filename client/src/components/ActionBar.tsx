@@ -4,10 +4,12 @@ import {
   canHeroUseAbility,
   getEffectiveAC,
   getHeroAllAbilities,
+  getHeroCritThreshold,
+  getHeroLifesteal,
   type Ability,
   type Hero,
 } from '@four-zones/shared';
-import { Coins, Footprints, HeartPulse, RotateCcw, Shield, SkipForward, Sparkles, Swords } from 'lucide-react';
+import { Coins, FlaskConical, Footprints, HeartPulse, RotateCcw, Shield, SkipForward, Sparkles, Swords } from 'lucide-react';
 
 interface Props {
   activeHero: Hero | null;
@@ -15,6 +17,7 @@ interface Props {
   isBossFight?: boolean;
   selectedAbility: Ability | null;
   onSelectAbility: (ability: Ability | null) => void;
+  onDrinkPotion?: (heroId: string, potionId?: string) => void;
   onRecovery: () => void;
   onFlee: () => void;
   onSpendHeroCoin: (mode: 'REROLL' | 'ULTIMATE') => void;
@@ -27,6 +30,7 @@ export const ActionBar: React.FC<Props> = ({
   isBossFight,
   selectedAbility,
   onSelectAbility,
+  onDrinkPotion,
   onRecovery,
   onFlee,
   onSpendHeroCoin,
@@ -67,6 +71,21 @@ export const ActionBar: React.FC<Props> = ({
           {canUltimate && (
             <button className="btn btn-gold" onClick={() => onSpendHeroCoin('ULTIMATE')}>
               <Sparkles size={14} /> Hero Coin: +1d12 Ultimate
+            </button>
+          )}
+          {activeHero.potions && activeHero.potions.length > 0 && onDrinkPotion && (
+            <button
+              className="btn"
+              disabled={!canControl || Boolean(activeHero.potionUsedThisTurn)}
+              onClick={() => onDrinkPotion(activeHero.id, activeHero.potions![0].id)}
+              style={{
+                borderColor: 'rgba(52, 211, 153, 0.65)',
+                background: 'linear-gradient(180deg, rgba(16, 185, 129, 0.34), rgba(6, 78, 59, 0.65))',
+                color: '#d1fae5',
+              }}
+              title={`Free Action (1/turn): Drink ${activeHero.potions[0].name} (+${activeHero.potions[0].healAmount} HP & cleanse ailments)`}
+            >
+              <FlaskConical size={14} /> Drink {activeHero.potions[0].name} ({activeHero.potions.length})
             </button>
           )}
           <button
@@ -147,17 +166,19 @@ export const ActionBar: React.FC<Props> = ({
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 10 }}>
             {(() => {
               const equippedWeapon = activeHero.loot.find((i) => i.slot === 'WEAPON');
+              const lifesteal = getHeroLifesteal(activeHero);
+              const critThreshold = getHeroCritThreshold(activeHero);
               const allAb = getHeroAllAbilities(activeHero);
-              const primaryAttackId = allAb.find(
-                (a) => a.kind === 'MELEE' || a.kind === 'BALLISTIC' || a.kind === 'RANGED_SPELL'
-              )?.id;
               return allAb.map((ab) => {
                 const check = canHeroUseAbility(activeHero, ab);
                 const isSelected = selectedAbility?.id === ab.id;
-                const displayName =
-                  equippedWeapon && ab.id === primaryAttackId && !equippedWeapon.grantedAbility
-                    ? `${equippedWeapon.name} (${ab.name})`
-                    : ab.name;
+                const isWeaponAttack = Boolean(
+                  equippedWeapon &&
+                    (ab.name === equippedWeapon.name ||
+                      ab.id === `equipped_weapon_${equippedWeapon.id}` ||
+                      ab.id === equippedWeapon.grantedAbility?.id)
+                );
+                const displayName = isWeaponAttack ? `${ab.name} (Equipped)` : ab.name;
                 return (
                   <button
                     key={ab.id}
@@ -168,6 +189,7 @@ export const ActionBar: React.FC<Props> = ({
                       flexDirection: 'column',
                       alignItems: 'flex-start',
                       textAlign: 'left',
+                      borderColor: isWeaponAttack && !isSelected ? 'rgba(250, 204, 21, 0.6)' : undefined,
                       padding: '11px 14px',
                       height: '100%',
                       borderRadius: 11,
@@ -195,6 +217,20 @@ export const ActionBar: React.FC<Props> = ({
                     <div style={{ fontSize: 'var(--text-sm)', fontWeight: 400, opacity: 0.88, marginTop: 4 }}>
                       {check.ok ? ab.description : check.reason}
                     </div>
+                    {isWeaponAttack && (lifesteal > 0 || critThreshold < 20) && (
+                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 6 }}>
+                        {lifesteal > 0 && (
+                          <span className="badge" style={{ background: 'rgba(239, 68, 68, 0.22)', border: '1px solid rgba(248, 113, 113, 0.5)', color: '#fecaca', fontSize: '0.66rem' }}>
+                            Lifesteal +{lifesteal} HP
+                          </span>
+                        )}
+                        {critThreshold < 20 && (
+                          <span className="badge" style={{ background: 'rgba(250, 204, 21, 0.22)', border: '1px solid rgba(253, 224, 71, 0.5)', color: '#fef08a', fontSize: '0.66rem' }}>
+                            Crit {critThreshold}+
+                          </span>
+                        )}
+                      </div>
+                    )}
                   </button>
                 );
               });

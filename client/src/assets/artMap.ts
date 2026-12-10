@@ -9,25 +9,33 @@ export interface HeroPortraitOption {
 }
 
 export const HERO_PORTRAIT_GALLERY: HeroPortraitOption[] = [
+  { id: 'warrior-5', label: 'Crimson Shield-Maiden', classHint: 'WARRIOR', src: '/assets/art/hero-warrior-5.webp' },
+  { id: 'warrior-6', label: 'Veteran Templar', classHint: 'WARRIOR', src: '/assets/art/hero-warrior-6.webp' },
   { id: 'warrior-default', label: 'Vanguard Knight', classHint: 'WARRIOR', src: '/assets/art/hero-warrior.webp' },
   { id: 'warrior-1', label: 'Steel Paladin', classHint: 'WARRIOR', src: '/assets/art/hero-warrior-1.webp' },
   { id: 'warrior-2', label: 'Iron Samurai', classHint: 'WARRIOR', src: '/assets/art/hero-warrior-2.webp' },
   { id: 'warrior-3', label: 'Nordic Shieldmaiden', classHint: 'WARRIOR', src: '/assets/art/hero-warrior-3.webp' },
   { id: 'warrior-4', label: 'Desert Sentinel', classHint: 'WARRIOR', src: '/assets/art/hero-warrior-4.webp' },
 
-  { id: 'ranger-default', label: 'Woodland Ranger', classHint: 'RANGER', src: '/assets/art/hero-ranger.webp' },
+  { id: 'ranger-5', label: 'Moorland Tracker', classHint: 'RANGER', src: '/assets/art/hero-ranger-5.webp' },
+  { id: 'ranger-6', label: 'Night-Watch Archer', classHint: 'RANGER', src: '/assets/art/hero-ranger-6.webp' },
   { id: 'ranger-0', label: 'Patched-Hood Scavenger', classHint: 'RANGER', src: '/assets/art/hero-ranger-0.webp', clashSrc: '/assets/art/hero-ranger-0-clash.webp' },
+  { id: 'ranger-default', label: 'Woodland Ranger', classHint: 'RANGER', src: '/assets/art/hero-ranger.webp' },
   { id: 'ranger-1', label: 'Mist-Hood Thief', classHint: 'RANGER', src: '/assets/art/hero-ranger-1.webp' },
   { id: 'ranger-2', label: 'Twilight Scout', classHint: 'RANGER', src: '/assets/art/hero-ranger-2.webp' },
   { id: 'ranger-3', label: 'Shadow Rogue', classHint: 'RANGER', src: '/assets/art/hero-ranger-3.webp' },
   { id: 'ranger-4', label: 'Campfire Tracker', classHint: 'RANGER', src: '/assets/art/hero-ranger-4.webp' },
 
+  { id: 'mage-5', label: 'Eldritch Runecaster', classHint: 'MAGE', src: '/assets/art/hero-mage-5.webp' },
+  { id: 'mage-6', label: 'Star-Seer Astrologer', classHint: 'MAGE', src: '/assets/art/hero-mage-6.webp' },
+  { id: 'mage-default', label: 'Arcane Scholar', classHint: 'MAGE', src: '/assets/art/hero-mage.webp' },
+
+  { id: 'cleric-5', label: 'Dawn Confessor', classHint: 'CLERIC', src: '/assets/art/hero-cleric-5.webp' },
+  { id: 'cleric-6', label: 'Crypt-Warden Priest', classHint: 'CLERIC', src: '/assets/art/hero-cleric-6.webp' },
   { id: 'cleric-default', label: 'Dawn Cleric', classHint: 'CLERIC', src: '/assets/art/hero-cleric.webp' },
   { id: 'cleric-1', label: 'Sun-Temple Priestess', classHint: 'CLERIC', src: '/assets/art/hero-cleric-1.webp' },
   { id: 'cleric-2', label: 'Dawn-Monk', classHint: 'CLERIC', src: '/assets/art/hero-cleric-2.webp' },
   { id: 'cleric-3', label: 'Storm Cleric', classHint: 'CLERIC', src: '/assets/art/hero-cleric-3.webp' },
-
-  { id: 'mage-default', label: 'Arcane Scholar', classHint: 'MAGE', src: '/assets/art/hero-mage.webp' },
 ];
 
 export function getHeroPortrait(

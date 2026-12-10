@@ -11,7 +11,7 @@ import {
 } from '@four-zones/shared';
 import { HERO_PORTRAIT_GALLERY, getHeroPortrait } from '../assets/artMap.ts';
 import { downloadHeroJson } from '../utils/heroRoster.ts';
-import { ArrowRightLeft, Backpack, Download, Pencil, Shield, Sparkles, Swords, Wand2, X } from 'lucide-react';
+import { ArrowRightLeft, Backpack, Download, FlaskConical, Pencil, Shield, Sparkles, Swords, Wand2, X } from 'lucide-react';
 
 interface Props {
   hero: Hero;
@@ -29,6 +29,7 @@ interface Props {
   onGiftGold: (fromHeroId: string, toHeroId: string, amount: number) => void;
   onProposeTrade: (fromHeroId: string, toHeroId: string) => void;
   onOptimize: (heroId: string) => void;
+  onDrinkPotion?: (heroId: string, potionId: string) => void;
   onUpdateProfile: (heroId: string, updates: { name?: string; portraitId?: string }) => void;
   onSelectHero?: (heroId: string) => void;
   onClose: () => void;
@@ -47,6 +48,7 @@ export const CharacterSheetModal: React.FC<Props> = ({
   onGiftGold,
   onProposeTrade,
   onOptimize,
+  onDrinkPotion,
   onUpdateProfile,
   onSelectHero,
   onClose,
@@ -389,6 +391,81 @@ export const CharacterSheetModal: React.FC<Props> = ({
             )}
           </div>
         )}
+
+        {/* Backpack Potions & Tonics (Drink Anytime or Free Action in Combat) */}
+        <div
+          style={{
+            marginBottom: 16,
+            padding: 12,
+            borderRadius: 10,
+            background: 'rgba(15, 24, 30, 0.78)',
+            border: '1px solid rgba(52, 211, 153, 0.35)',
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, flexWrap: 'wrap', gap: 6 }}>
+            <strong style={{ fontSize: '0.9rem', color: '#6ee7b7' }}>
+              <FlaskConical size={14} style={{ verticalAlign: 'middle', marginRight: 5 }} />
+              Potions &amp; Tonics ({hero.potions?.length ?? 0}/5)
+            </strong>
+            <span style={{ fontSize: '0.72rem', color: '#cbd5e1' }}>
+              Drink anytime on the map, or 1/turn Free Action in combat
+            </span>
+          </div>
+          {!hero.potions || hero.potions.length === 0 ? (
+            <div style={{ fontSize: '0.78rem', color: '#94a3b8' }}>
+              No potions stowed yet — buy healing potions &amp; tonics in Town Shops or from Travelling NPCs.
+            </div>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              {hero.potions.map((pot) => (
+                <div
+                  key={pot.id}
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: 10,
+                    padding: '8px 10px',
+                    borderRadius: 8,
+                    background: 'rgba(16, 185, 129, 0.1)',
+                    border: '1px solid rgba(52, 211, 153, 0.3)',
+                  }}
+                >
+                  <div>
+                    <div style={{ fontWeight: 700, fontSize: '0.82rem', color: '#ecfdf5' }}>
+                      {pot.name}{' '}
+                      <span style={{ color: '#6ee7b7', fontWeight: 600 }}>
+                        (+{pot.healAmount} HP{pot.cleansesAilments ? ' • Cleanse' : ''}{pot.grantsHeroCoin ? ' • +1 Coin' : ''})
+                      </span>
+                    </div>
+                    <div style={{ fontSize: '0.72rem', color: '#cbd5e1' }}>{pot.description}</div>
+                  </div>
+                  {canManage && onDrinkPotion && (
+                    <button
+                      type="button"
+                      className="btn"
+                      disabled={inCombat && Boolean(hero.potionUsedThisTurn)}
+                      style={{
+                        padding: '5px 11px',
+                        fontSize: '0.74rem',
+                        whiteSpace: 'nowrap',
+                        borderColor: 'rgba(52, 211, 153, 0.65)',
+                        background: 'rgba(16, 185, 129, 0.28)',
+                        color: '#ecfdf5',
+                      }}
+                      onClick={() => {
+                        onDrinkPotion(hero.id, pot.id);
+                        flashGift(`✓ ${hero.name} drank ${pot.name}!`);
+                      }}
+                    >
+                      <FlaskConical size={12} /> Drink Now
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
 
         {/* Dedicated 6-Slot Path Altar */}
         <div

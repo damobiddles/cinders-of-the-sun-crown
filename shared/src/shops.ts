@@ -1,5 +1,5 @@
 import type { Hero, ShopItem } from './types.js';
-import { applyLootToHero } from './rules.js';
+import { addPotionToHero, applyLootToHero } from './rules.js';
 
 export const PUB_RUMORS: string[] = [
   '“Watchtower Ashenfell lies northeast of Alderhold—Valkor’s dead still guard the Shattered Gate.”',
@@ -22,7 +22,7 @@ export const SHOP_ITEMS: ShopItem[] = [
     category: 'POTION',
     cost: 15,
     minLevel: 1,
-    description: 'Drink immediately to restore +8 HP (and revive from Dying).',
+    description: 'Stows in Backpack (+8 HP & Cleanse) — drink as a 1/turn Free Action in combat or anytime!',
     healAmount: 8,
   },
   // MERCHANT WEAPONS & ARMOR
@@ -296,21 +296,26 @@ export function buyShopItemForHero(
   }
 
   if (item.loot) {
-    const placement = applyLootToHero(hero, { ...item.loot });
+    const placement = applyLootToHero(hero, { ...item.loot }, item.loot.slot === 'WEAPON');
     return {
       ok: true,
       newGold: partyGold - item.cost,
-      summary: `${hero.name} bought ${item.loot.name} (${placement === 'EQUIPPED' ? 'Equipped' : 'Placed in Backpack'})!`,
+      summary: `${hero.name} bought ${item.loot.name} (${placement === 'EQUIPPED' ? 'Equipped!' : 'Placed in Backpack'})!`,
     };
   }
 
   if (item.healAmount) {
-    hero.hp = Math.min(hero.maxHp, hero.hp + item.healAmount);
-    hero.dyingTimer = null;
+    const stored = addPotionToHero(hero, {
+      name: item.name,
+      healAmount: item.healAmount,
+      cleansesAilments: true,
+      description: item.description,
+    });
+    if (!stored.ok) return stored;
     return {
       ok: true,
       newGold: partyGold - item.cost,
-      summary: `${hero.name} drank ${item.name} (+${item.healAmount} HP).`,
+      summary: `${hero.name} stowed ${item.name} in Backpack (${hero.potions?.length ?? 1}/5) — drink in combat or anytime!`,
     };
   }
 

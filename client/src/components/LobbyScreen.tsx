@@ -59,7 +59,15 @@ export const LobbyScreen: React.FC<Props> = ({
   onLeaveRoom,
   onOpenCookieSettings,
 }) => {
-  const [playerName, setPlayerName] = useState('Damien');
+  const [playerName, setPlayerName] = useState<string>(() => {
+    try {
+      const saved = localStorage.getItem('csc_playerName') ?? '';
+      return saved === 'Damien' ? '' : saved;
+    } catch {
+      return '';
+    }
+  });
+  const [homeTab, setHomeTab] = useState<'PLAY' | 'CHARACTERS' | 'CAMPAIGNS'>('PLAY');
   const [joinCode, setJoinCode] = useState('');
   const [createMode, setCreateMode] = useState<GameMode>('CAMPAIGN');
   const [quickClass, setQuickClass] = useState<HeroClassId>('WARRIOR');
@@ -161,6 +169,10 @@ export const LobbyScreen: React.FC<Props> = ({
     ) : null;
 
   const requireConsent = (action: () => void) => {
+    if (!playerName.trim()) {
+      setConsentError('Please enter your player name above before entering a table.');
+      return;
+    }
     if (!privacyAccepted) {
       setConsentError('Please tick the privacy consent box above to enter a game room.');
       return;
@@ -244,27 +256,48 @@ export const LobbyScreen: React.FC<Props> = ({
           </div>
         )}
 
-        <div className="stone-panel" style={{ padding: 24, marginBottom: 20 }}>
-          <label htmlFor="adventurer-handle" style={{ display: 'block', fontSize: '0.85rem', color: '#e2e8f0', marginBottom: 6 }}>
-            Your Adventurer Handle
-          </label>
+        <div className="stone-panel" style={{ padding: 20, marginBottom: 16 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 6 }}>
+            <label htmlFor="adventurer-handle" style={{ fontSize: '0.88rem', fontWeight: 700, color: '#fde68a' }}>
+              Player Name (Change This)
+            </label>
+            {!playerName.trim() && (
+              <span className="badge" style={{ background: 'rgba(250, 204, 21, 0.16)', border: '1px solid rgba(250, 204, 21, 0.45)', color: '#fde68a', fontSize: '0.7rem' }}>
+                Required to Play
+              </span>
+            )}
+          </div>
           <input
             id="adventurer-handle"
             value={playerName}
-            onChange={(e) => setPlayerName(e.target.value)}
-            placeholder="Enter your name"
+            onChange={(e) => {
+              setPlayerName(e.target.value);
+              try {
+                localStorage.setItem('csc_playerName', e.target.value);
+              } catch {
+                // ignore storage quota errors
+              }
+              if (e.target.value.trim() && consentError?.includes('player name')) {
+                setConsentError(null);
+              }
+            }}
+            placeholder="Change this — enter your player name..."
+            maxLength={24}
             style={{
               width: '100%',
-              padding: '10px 12px',
+              padding: '11px 14px',
               borderRadius: 8,
-              border: '1px solid var(--stone-border)',
+              border: playerName.trim()
+                ? '1px solid rgba(52, 211, 153, 0.45)'
+                : '1.5px solid rgba(250, 204, 21, 0.65)',
               background: '#11141c',
               color: '#f8fafc',
               fontSize: '1rem',
+              fontWeight: 600,
             }}
           />
 
-          <div style={{ marginTop: 14, display: 'flex', alignItems: 'flex-start', gap: 10 }}>
+          <div style={{ marginTop: 12, display: 'flex', alignItems: 'flex-start', gap: 10 }}>
             <input
               id="privacy-consent"
               type="checkbox"
@@ -284,7 +317,7 @@ export const LobbyScreen: React.FC<Props> = ({
               <a href="/terms-and-conditions" style={{ color: '#fde68a', textDecoration: 'underline' }}>
                 Terms &amp; Conditions
               </a>{' '}
-              for processing my adventurer handle and live multiplayer session data.
+              for processing my player name and live multiplayer session data.
             </label>
           </div>
           {consentError && (
@@ -294,7 +327,51 @@ export const LobbyScreen: React.FC<Props> = ({
           )}
         </div>
 
-        {/* YOUR CHARACTERS — Personal Browser Roster */}
+        {/* 3-TAB HOME NAVIGATION HUB */}
+        <div
+          role="tablist"
+          aria-label="Lobby Sections"
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(3, 1fr)',
+            gap: 10,
+            marginBottom: 18,
+          }}
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={homeTab === 'PLAY'}
+            className={`btn ${homeTab === 'PLAY' ? 'btn-gold' : ''}`}
+            style={{ padding: '12px 14px', fontSize: '0.9rem', fontWeight: 700 }}
+            onClick={() => setHomeTab('PLAY')}
+          >
+            <Swords size={16} /> Play / Join Table
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={homeTab === 'CHARACTERS'}
+            className={`btn ${homeTab === 'CHARACTERS' ? 'btn-gold' : ''}`}
+            style={{ padding: '12px 14px', fontSize: '0.9rem', fontWeight: 700 }}
+            onClick={() => setHomeTab('CHARACTERS')}
+          >
+            <Users size={16} /> Your Characters ({myHeroes.length})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={homeTab === 'CAMPAIGNS'}
+            className={`btn ${homeTab === 'CAMPAIGNS' ? 'btn-gold' : ''}`}
+            style={{ padding: '12px 14px', fontSize: '0.9rem', fontWeight: 700 }}
+            onClick={() => setHomeTab('CAMPAIGNS')}
+          >
+            <Compass size={16} /> Your Campaigns ({savedCampaigns.length})
+          </button>
+        </div>
+
+        {/* TAB 2: YOUR CHARACTERS — Personal Browser Roster */}
+        {homeTab === 'CHARACTERS' && (
         <div className="stone-panel" style={{ padding: 22, marginBottom: 20, borderColor: 'rgba(250, 204, 21, 0.35)' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 12, marginBottom: 12 }}>
             <div>
@@ -460,6 +537,49 @@ export const LobbyScreen: React.FC<Props> = ({
             </div>
           )}
         </div>
+        )}
+
+        {/* TAB 1: PLAY / JOIN TABLE */}
+        {homeTab === 'PLAY' && (
+        <>
+        {selectedHero && (
+          <div
+            className="stone-panel"
+            style={{
+              padding: '10px 14px',
+              marginBottom: 14,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 10,
+              flexWrap: 'wrap',
+              borderColor: 'rgba(250, 204, 21, 0.38)',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <img
+                src={getHeroPortrait(selectedHero.classId, selectedHero.portraitId)}
+                alt={selectedHero.name}
+                style={{ width: 40, height: 40, borderRadius: 8, objectFit: 'cover', border: '1.5px solid var(--gold)' }}
+              />
+              <div style={{ fontSize: '0.84rem' }}>
+                <span style={{ color: '#94a3b8' }}>Active Character:</span>{' '}
+                <strong style={{ color: '#fde68a' }}>{selectedHero.name}</strong>{' '}
+                <span style={{ color: '#cbd5e1' }}>
+                  (Lv {selectedHero.level ?? 1} {CLASS_TEMPLATES[selectedHero.classId].title} • {selectedHero.gold ?? 0}g)
+                </span>
+              </div>
+            </div>
+            <button
+              type="button"
+              className="btn"
+              style={{ padding: '5px 11px', fontSize: '0.76rem' }}
+              onClick={() => setHomeTab('CHARACTERS')}
+            >
+              Switch / Create Character
+            </button>
+          </div>
+        )}
 
         <div className="stone-panel" style={{ padding: 22, marginBottom: 20, borderColor: 'rgba(250, 204, 21, 0.4)' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 14 }}>
@@ -584,14 +704,25 @@ export const LobbyScreen: React.FC<Props> = ({
             </button>
           </div>
         </div>
+        </>
+        )}
 
-        {savedCampaigns.length > 0 && (
-          <div className="stone-panel" style={{ padding: 20, marginTop: 20 }}>
-            <h3 style={{ marginTop: 0, color: 'var(--gold-bright)', fontSize: '1.05rem', display: 'flex', alignItems: 'center', gap: 6 }}>
+        {/* TAB 3: YOUR SAVED CAMPAIGNS */}
+        {homeTab === 'CAMPAIGNS' && (
+          <div className="stone-panel" style={{ padding: 20 }}>
+            <h3 style={{ marginTop: 0, color: 'var(--gold-bright)', fontSize: '1.08rem', display: 'flex', alignItems: 'center', gap: 6 }}>
               <Lock size={15} />
               <Compass size={16} />
               Your Saved Campaigns (Private to This Device)
             </h3>
+            {savedCampaigns.length === 0 ? (
+              <div style={{ padding: '16px 18px', borderRadius: 10, border: '1px dashed rgba(250, 204, 21, 0.28)', background: 'rgba(17, 20, 28, 0.65)', color: '#cbd5e1', fontSize: '0.86rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+                <span>No saved campaigns yet. Start a Quick Adventure or Host a New Table to create your first realm!</span>
+                <button type="button" className="btn btn-gold" onClick={() => setHomeTab('PLAY')}>
+                  Go to Play / Join
+                </button>
+              </div>
+            ) : (
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 10 }}>
               {savedCampaigns.map((c) => (
                 <div
@@ -642,6 +773,7 @@ export const LobbyScreen: React.FC<Props> = ({
                 </div>
               ))}
             </div>
+            )}
           </div>
         )}
         </main>

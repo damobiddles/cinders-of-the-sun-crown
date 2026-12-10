@@ -8,6 +8,7 @@ import type {
   Hero,
   LootCard,
   PlayerZone,
+  PotionItem,
   StatKey,
   TradeOfferSide,
   ZoneMeta,
@@ -105,14 +106,74 @@ export function uid(prefix: string, rng: RngFn = defaultRng): string {
   return `${prefix}_${Math.floor(rng() * 1e9).toString(36)}`;
 }
 
+function inferWeaponAttackKind(weapon: LootCard): { kind: AbilityKind; stat: StatKey } {
+  const n = weapon.name.toLowerCase();
+  if (weapon.ballisticAttackBonus || n.includes('bow') || n.includes('crossbow') || n.includes('sling')) {
+    return { kind: 'BALLISTIC', stat: 'DEX' };
+  }
+  if (weapon.magicAttackBonus || n.includes('grimoire') || n.includes('staff') || n.includes('wand') || n.includes('tome')) {
+    return { kind: 'RANGED_SPELL', stat: 'INT' };
+  }
+  return { kind: 'MELEE', stat: 'STR' };
+}
+
 export function getHeroAllAbilities(hero: Hero): Ability[] {
+  const equippedWeapon = hero.loot.find((i) => i.slot === 'WEAPON');
+  const baseAbilities = hero.abilities.map((ab) => ({ ...ab }));
+
+  let extraWeaponStrike: Ability | null = null;
+  if (equippedWeapon && !equippedWeapon.grantedAbility) {
+    const inferred = inferWeaponAttackKind(equippedWeapon);
+    const weaponDie: EffortDie =
+      equippedWeapon.rarity === 'GOLD' || equippedWeapon.rarity === 'PURPLE' ? 8 : 6;
+    const primaryIdx = baseAbilities.findIndex(
+      (a) => a.kind === 'MELEE' || a.kind === 'BALLISTIC' || a.kind === 'RANGED_SPELL'
+    );
+    const steal = getHeroLifesteal(hero);
+    const crit = getHeroCritThreshold(hero);
+    const extras: string[] = [];
+    if (equippedWeapon.effortBonus) extras.push(`+${equippedWeapon.effortBonus} DMG`);
+    if (steal > 0) extras.push(`Lifesteal +${steal} HP`);
+    if (crit < 20) extras.push(`Crit ${crit}+`);
+    const bonusNote = extras.length > 0 ? ` (${extras.join(' • ')})` : '';
+
+    if (primaryIdx !== -1 && baseAbilities[primaryIdx].kind === inferred.kind) {
+      const base = baseAbilities[primaryIdx];
+      baseAbilities[primaryIdx] = {
+        ...base,
+        name: equippedWeapon.name,
+        effortDie: weaponDie > base.effortDie ? weaponDie : base.effortDie,
+        description: `${equippedWeapon.description}${bonusNote}`,
+      };
+    } else {
+      extraWeaponStrike = {
+        id: `equipped_weapon_${equippedWeapon.id}`,
+        name: equippedWeapon.name,
+        kind: inferred.kind,
+        stat: inferred.stat,
+        effortDie: weaponDie,
+        targetScope: 'ENEMY',
+        difficultyOffset: 0,
+        bonusDamage: 0,
+        cooldownMax: 0,
+        cooldownRemaining: 0,
+        description: `Strike with equipped ${equippedWeapon.name}${bonusNote}.`,
+      };
+    }
+  }
+
   const grantedLoot = hero.loot
     .map((item) => item.grantedAbility)
     .filter((ab): ab is Ability => Boolean(ab));
   const grantedPath = (hero.pathItems ?? [])
     .map((item) => item.grantedAbility)
     .filter((ab): ab is Ability => Boolean(ab));
-  return [...hero.abilities, ...grantedLoot, ...grantedPath];
+  return [
+    ...(extraWeaponStrike ? [extraWeaponStrike] : []),
+    ...baseAbilities,
+    ...grantedLoot,
+    ...grantedPath,
+  ];
 }
 
 export function getHeroCritThreshold(hero: Hero): number {
@@ -687,7 +748,7 @@ export function resolveHeroAbility(params: {
     actorSide: 'HERO',
     targetId: target.id,
     vfxKind: ability.kind,
-    summary: `${hero.name} strikes ${target.name} with ${ability.name} for ${dmg} damage${target.hp === 0 ? ' (DEFEATED!)' : ''}${isCrit ? ' [NAT 20 ULTIMATE +1 Hero Coin!]' : ''}.`,
+    summary: `${hero.name} strikes ${target.name} with ${ability.name} for ${dmg} damage${steal > 0 ? ` (+${steal} HP Lifesteal)` : ''}${target.hp === 0 ? ' (DEFEATED!)' : ''}${isCrit ? ' [NAT 20 ULTIMATE +1 Hero Coin!]' : ''}.`,
     d20Roll: d20,
     statBonus,
     targetNumber: tn,
@@ -1228,9 +1289,92 @@ function removeItemMaxHp(hero: Hero, item: LootCard): void {
   }
 }
 
-export function applyLootToHero(hero: Hero, loot: LootCard): 'EQUIPPED' | 'BACKPACK' {
+export const MAX_HERO_POTIONS = 5;
+
+export function addPotionToHero(
+  hero: Hero,
+  potion: Omit<PotionItem, 'id'>,
+  rng: RngFn = defaultRng
+): { ok: true; potion: PotionItem } | { ok: false; reason: string } {
+  if (!hero.potions) hero.potions = [];
+  if (hero.potions.length >= MAX_HERO_POTIONS) {
+    return {
+      ok: false,
+      reason: `${hero.name}'s potion pouch is full (${MAX_HERO_POTIONS}/${MAX_HERO_POTIONS}). Drink one first!`,
+    };
+  }
+  const item: PotionItem = {
+    ...potion,
+    id: uid('pot', rng),
+  };
+  hero.potions.push(item);
+  return { ok: true, potion: item };
+}
+
+export function drinkHeroPotion(
+  hero: Hero,
+  potionId: string | undefined,
+  inCombat: boolean
+): { ok: true; potion: PotionItem; healed: number; cleansed: number; summary: string } | { ok: false; reason: string } {
+  if (!hero.potions || hero.potions.length === 0) {
+    return { ok: false, reason: `${hero.name} has no potions in their backpack.` };
+  }
+  if (inCombat && hero.potionUsedThisTurn) {
+    return { ok: false, reason: `${hero.name} already drank a potion this turn (1 Free Action/turn).` };
+  }
+  const idx = potionId
+    ? hero.potions.findIndex((p) => p.id === potionId)
+    : 0;
+  if (idx === -1) {
+    return { ok: false, reason: 'Potion not found in backpack.' };
+  }
+  const [potion] = hero.potions.splice(idx, 1);
+  const beforeHp = hero.hp;
+  hero.hp = Math.min(hero.maxHp, hero.hp + potion.healAmount);
+  hero.dyingTimer = null;
+  const healed = hero.hp - beforeHp;
+  let cleansed = 0;
+  if (potion.cleansesAilments && hero.ailments && hero.ailments.length > 0) {
+    cleansed = hero.ailments.length;
+    hero.ailments = [];
+  }
+  if (potion.grantsHeroCoin) {
+    hero.heroCoins = Math.min(3, hero.heroCoins + 1);
+  }
+  if (inCombat) {
+    hero.potionUsedThisTurn = true;
+  }
+  const parts: string[] = [];
+  parts.push(healed > 0 ? `+${healed} HP` : 'Full HP');
+  if (cleansed > 0) parts.push(`cured ${cleansed} ailment${cleansed > 1 ? 's' : ''}`);
+  if (potion.grantsHeroCoin) parts.push('+1 Hero Coin');
+  return {
+    ok: true,
+    potion,
+    healed,
+    cleansed,
+    summary: `${hero.name} drinks ${potion.name} (${parts.join(', ')})!`,
+  };
+}
+
+export function applyLootToHero(
+  hero: Hero,
+  loot: LootCard,
+  autoEquipWeapon = false
+): 'EQUIPPED' | 'BACKPACK' {
   if (!hero.backpack) hero.backpack = [];
   if (canEquipInSlot(hero, loot.slot)) {
+    hero.loot.push(loot);
+    addItemMaxHp(hero, loot);
+    return 'EQUIPPED';
+  }
+  if (autoEquipWeapon && loot.slot === 'WEAPON') {
+    const oldIdx = hero.loot.findIndex((i) => i.slot === 'WEAPON');
+    if (oldIdx !== -1) {
+      const [oldWeapon] = hero.loot.splice(oldIdx, 1);
+      removeItemMaxHp(hero, oldWeapon);
+      hero.backpack.push(oldWeapon);
+    }
     hero.loot.push(loot);
     addItemMaxHp(hero, loot);
     return 'EQUIPPED';

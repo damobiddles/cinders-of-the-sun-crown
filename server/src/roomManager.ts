@@ -2,6 +2,7 @@ import {
   BLEAKMOOR_NPCS,
   PATH_CATALOG,
   WARD_MASTER_SIGNET,
+  addPotionToHero,
   advanceBountiesOnDungeonClear,
   advanceBountiesOnKills,
   advanceQuestsOnDungeonClear,
@@ -14,6 +15,7 @@ import {
   buyMerchantOffer,
   cleanseHeroAilments,
   clearHeroCombatStatuses,
+  drinkHeroPotion,
   generateProceduralLoot,
   getHeroAllAbilities,
   makeWildCamp,
@@ -590,6 +592,7 @@ export class RoomManager {
     if (!hero) return;
     hero.moveRemaining = 1;
     hero.actionRemaining = 1;
+    hero.potionUsedThisTurn = false;
     hero.tempAcBonus = 0;
     hero.lastAttempt = null;
     for (const ab of getHeroAllAbilities(hero)) {
@@ -3196,21 +3199,72 @@ export class RoomManager {
     room.partyGold = syncPartyGoldTotal(room.heroes);
 
     if (offer.kind === 'TONIC') {
-      hero.hp = hero.maxHp;
-      hero.dyingTimer = null;
-      hero.ailments = [];
-      hero.heroCoins = Math.min(3, (hero.heroCoins ?? 0) + 1);
+      const stored = addPotionToHero(hero, {
+        name: offer.name,
+        healAmount: hero.maxHp,
+        cleansesAilments: true,
+        grantsHeroCoin: true,
+        description: offer.description,
+      });
+      if (!stored.ok) {
+        hero.gold += offer.cost;
+        room.partyGold = syncPartyGoldTotal(room.heroes);
+        return stored;
+      }
       room.overland.overlandLog.push(
-        `${hero.name} drank ${offer.name} from ${npc.name} (-${offer.cost}g): Full HP, ailments cleansed & +1 Hero Coin!`
+        `${hero.name} stowed ${offer.name} from ${npc.name} in Backpack (${hero.potions?.length ?? 1}/5) (-${offer.cost}g) — drink in combat or anytime!`
       );
     } else if (offer.loot) {
-      const slotDest = applyLootToHero(hero, { ...offer.loot });
+      const slotDest = applyLootToHero(hero, { ...offer.loot }, offer.loot.slot === 'WEAPON');
       room.overland.overlandLog.push(
-        `${hero.name} bought ${offer.name} from ${npc.name} (-${offer.cost}g) [${slotDest === 'EQUIPPED' ? 'Equipped' : 'Backpack'}].`
+        `${hero.name} bought ${offer.name} from ${npc.name} (-${offer.cost}g) [${slotDest === 'EQUIPPED' ? 'Equipped!' : 'Backpack'}].`
       );
     }
     saveCampaignToDisk(room);
     return { ok: true, room };
+  }
+
+  drinkPotion(
+    roomCode: string,
+    playerId: string,
+    heroId: string,
+    potionId?: string
+  ): { ok: true; room: GameRoomState; summary: string } | { ok: false; reason: string } {
+    const room = this.getRoom(roomCode);
+    if (!room) return { ok: false, reason: 'Room not found.' };
+    const hero = room.heroes.find((h) => h.id === heroId);
+    if (!hero) return { ok: false, reason: 'Hero not found.' };
+    if (!this.canControlHero(room, playerId, hero.id)) {
+      return { ok: false, reason: 'You can only drink potions for your own character.' };
+    }
+    const inCombat = room.phase === 'COMBAT';
+    if (inCombat) {
+      const actor = room.turnOrder[room.activeTurnIndex];
+      if (!actor || actor.side !== 'HERO' || actor.id !== hero.id) {
+        return { ok: false, reason: 'In combat, you can drink a potion on your own turn (Free Action).' };
+      }
+    }
+    const res = drinkHeroPotion(hero, potionId, inCombat);
+    if (!res.ok) return res;
+
+    if (inCombat) {
+      room.combatLog.push({
+        id: uid('evt'),
+        timestamp: Date.now(),
+        round: room.room.round,
+        actorId: hero.id,
+        actorName: hero.name,
+        actorSide: 'HERO',
+        targetId: hero.id,
+        vfxKind: 'RECOVERY',
+        summary: res.summary,
+        finalValue: res.healed,
+      });
+    } else if (room.overland) {
+      room.overland.overlandLog.push(res.summary);
+    }
+    saveCampaignToDisk(room);
+    return { ok: true, room, summary: res.summary };
   }
 
   morwennaRevealWitchSites(

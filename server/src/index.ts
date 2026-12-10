@@ -833,6 +833,20 @@ io.on('connection', (socket) => {
     }
   );
 
+  socket.on(
+    'hero:drinkPotion',
+    (
+      payload: { heroId: string; potionId?: string },
+      cb?: (r: { ok: boolean; summary?: string; error?: string }) => void
+    ) => {
+      if (!boundRoom || !boundPlayerId) return;
+      const res = rooms.drinkPotion(boundRoom, boundPlayerId, payload.heroId, payload.potionId);
+      if (!res.ok) return cb?.({ ok: false, error: res.reason });
+      cb?.({ ok: true, summary: res.summary });
+      io.to(res.room.roomCode).emit('room:state', publicRoom(res.room));
+    }
+  );
+
   socket.on('bleakmoor:revealSites', (cb?: (r: { ok: boolean; error?: string }) => void) => {
     if (!boundRoom || !boundPlayerId) return;
     const res = rooms.morwennaRevealWitchSites(boundRoom, boundPlayerId);

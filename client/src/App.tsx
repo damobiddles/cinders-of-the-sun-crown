@@ -1315,6 +1315,13 @@ export default function App() {
             isBossFight={room.enemies.some((e) => e.isBoss && e.hp > 0)}
             selectedAbility={selectedAbility}
             onSelectAbility={handleSelectAbility}
+            onDrinkPotion={(heroId, potionId) =>
+              getSocket().emit(
+                'hero:drinkPotion',
+                { heroId, potionId },
+                (r: { ok: boolean; error?: string }) => showError(r?.error)
+              )
+            }
             onRecovery={() =>
               getSocket().emit('combat:recovery', (r: { ok: boolean; error?: string }) =>
                 showError(r?.error)
@@ -1560,6 +1567,13 @@ export default function App() {
                 getSocket().emit(
                   'hero:equipItem',
                   { heroId, backpackIndex },
+                  (r: { ok: boolean; error?: string }) => showError(r?.error)
+                )
+              }
+              onDrinkPotion={(heroId, potionId) =>
+                getSocket().emit(
+                  'hero:drinkPotion',
+                  { heroId, potionId },
                   (r: { ok: boolean; error?: string }) => showError(r?.error)
                 )
               }
