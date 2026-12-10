@@ -36,6 +36,7 @@ import { TableChatDrawer } from './components/TableChatDrawer.tsx';
 import { TradeOfferModal } from './components/TradeOfferModal.tsx';
 import { CookieConsentBanner } from './components/CookieConsentBanner.tsx';
 import { SiteHeader } from './components/SiteHeader.tsx';
+import { TableLoadingOverlay } from './components/TableLoadingOverlay.tsx';
 import {
   getCookieConsent,
   setCookieConsent,
@@ -112,6 +113,7 @@ export default function App() {
   const [showRules, setShowRules] = useState(false);
   const [showCodex, setShowCodex] = useState(false);
   const [showBugReport, setShowBugReport] = useState(false);
+  const [tableLoadingLabel, setTableLoadingLabel] = useState<string | null>(null);
   const [showLeaveConfirm, setShowLeaveConfirm] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
   const [lastReadChatCount, setLastReadChatCount] = useState(0);
@@ -392,8 +394,10 @@ export default function App() {
       const savedRoom = sessionStorage.getItem('fz_roomCode');
       const savedPlayer = sessionStorage.getItem('fz_playerId');
       if (savedRoom && savedPlayer) {
+        setTableLoadingLabel(`Reconnecting to table #${savedRoom}…`);
         socket.emit('room:reconnect', { roomCode: savedRoom, playerId: savedPlayer }, (res: { ok: boolean }) => {
           if (!res.ok) {
+            setTableLoadingLabel(null);
             sessionStorage.removeItem('fz_roomCode');
             sessionStorage.removeItem('fz_playerId');
             setPlayerId(null);
@@ -405,6 +409,7 @@ export default function App() {
     socket.on('connect', tryReconnect);
 
     const onState = (incoming: GameRoomState & { _preserveOverland?: boolean }) => {
+      setTableLoadingLabel(null);
       const { _preserveOverland, ...nextRoom } = incoming;
       setRoom((prev) =>
         _preserveOverland ? { ...nextRoom, overland: prev?.overland ?? null } : nextRoom
@@ -738,11 +743,15 @@ export default function App() {
   };
 
   const handleCreateRoom = (playerName: string, mode: GameMode, hero?: Hero, tableName?: string) => {
+    setTableLoadingLabel(tableName ? `Creating "${tableName}"…` : 'Creating your table…');
     getSocket().emit(
       'room:create',
       { playerName, mode, hero, tableName },
       (res: { ok: boolean; roomCode?: string; tableName?: string; playerId?: string; hostToken?: string; error?: string }) => {
-        if (!res.ok) return showError(res.error);
+        if (!res.ok) {
+          setTableLoadingLabel(null);
+          return showError(res.error);
+        }
         if (res.roomCode && res.playerId) {
           sessionStorage.setItem('fz_roomCode', res.roomCode);
           sessionStorage.setItem('fz_playerId', res.playerId);
@@ -766,11 +775,15 @@ export default function App() {
   };
 
   const handleQuickStart = (playerName: string, classId: HeroClassId, hero?: Hero, tableName?: string) => {
+    setTableLoadingLabel(tableName ? `Launching "${tableName}"…` : 'Summoning your party…');
     getSocket().emit(
       'room:quickStart',
       { playerName, classId, hero, tableName },
       (res: { ok: boolean; roomCode?: string; tableName?: string; playerId?: string; hostToken?: string; error?: string }) => {
-        if (!res.ok) return showError(res.error);
+        if (!res.ok) {
+          setTableLoadingLabel(null);
+          return showError(res.error);
+        }
         if (res.roomCode && res.playerId) {
           sessionStorage.setItem('fz_roomCode', res.roomCode);
           sessionStorage.setItem('fz_playerId', res.playerId);
@@ -794,11 +807,15 @@ export default function App() {
   };
 
   const handleJoinRoom = (roomCode: string, playerName: string, hero?: Hero) => {
+    setTableLoadingLabel(`Joining table #${roomCode}…`);
     getSocket().emit(
       'room:join',
       { roomCode, playerName, hero },
       (res: { ok: boolean; roomCode?: string; tableName?: string; playerId?: string; error?: string }) => {
-        if (!res.ok) return showError(res.error);
+        if (!res.ok) {
+          setTableLoadingLabel(null);
+          return showError(res.error);
+        }
         if (res.roomCode && res.playerId) {
           sessionStorage.setItem('fz_roomCode', res.roomCode);
           sessionStorage.setItem('fz_playerId', res.playerId);
@@ -823,11 +840,17 @@ export default function App() {
 
   const handleLoadCampaign = (roomCode: string, playerName: string, hostToken: string) => {
     const saved = loadMyCampaigns().find((c) => c.roomCode === roomCode);
+    setTableLoadingLabel(
+      saved?.tableName ? `Loading "${saved.tableName}" (#${roomCode})…` : `Loading table #${roomCode}…`
+    );
     getSocket().emit(
       'campaign:load',
       { roomCode, playerName, hostToken, snapshot: saved?.snapshot },
       (res: { ok: boolean; roomCode?: string; playerId?: string; error?: string }) => {
-        if (!res.ok) return showError(res.error);
+        if (!res.ok) {
+          setTableLoadingLabel(null);
+          return showError(res.error);
+        }
         if (res.roomCode && res.playerId) {
           sessionStorage.setItem('fz_roomCode', res.roomCode);
           sessionStorage.setItem('fz_playerId', res.playerId);
@@ -912,6 +935,12 @@ export default function App() {
             onOpenBugReport={() => setShowBugReport(true)}
           />
         </div>
+        {tableLoadingLabel && (
+          <TableLoadingOverlay
+            label={tableLoadingLabel}
+            onCancel={() => setTableLoadingLabel(null)}
+          />
+        )}
         {showBugReport && (
           <Suspense fallback={null}>
             <BugReportModal

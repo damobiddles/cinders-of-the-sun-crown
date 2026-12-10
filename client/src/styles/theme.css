@@ -844,3 +844,19 @@ select:focus-visible {
     border-radius: 10px;
   }
 }
+
+.table-load-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 3px solid rgba(159, 132, 212, 0.22);
+  border-top-color: #c4b5fd;
+  border-right-color: #facc15;
+  animation: table-load-spin 1s linear infinite;
+}
+
+@keyframes table-load-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
