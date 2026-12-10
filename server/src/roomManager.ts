@@ -1230,8 +1230,18 @@ export class RoomManager {
     }
 
     const context = room.pendingFateRolls.context;
+    const deadHeroIds = new Set(room.heroes.filter((h) => h.isDead).map((h) => h.id));
     room.pendingFateRolls = null;
     room.heroes = room.heroes.filter((h) => !h.isDead);
+    if (room.lootDraft && deadHeroIds.size > 0) {
+      for (const deadId of deadHeroIds) {
+        delete room.lootDraft.choicesByHeroId[deadId];
+        delete room.lootDraft.pickedByHeroId[deadId];
+        if (room.lootDraft.placementByHeroId) {
+          delete room.lootDraft.placementByHeroId[deadId];
+        }
+      }
+    }
 
     if (context === 'DEFEAT') {
       return this.recoverFromDefeat(roomCode, playerId);
@@ -1686,7 +1696,6 @@ export class RoomManager {
     );
     for (const h of victims) {
       h.hp = Math.max(0, h.hp - hz.damage);
-      if (h.hp === 0 && h.dyingTimer === null) h.dyingTimer = 3;
     }
     appendLog(room, {
       id: uid('evt'),
@@ -1701,6 +1710,7 @@ export class RoomManager {
           ? `${hz.name} strikes ${hz.targetZone}! Hits ${victims.map((v) => v.name).join(', ')} for ${hz.damage} damage.`
           : `${hz.name} strikes ${hz.targetZone}, but no heroes were caught there!`,
     });
+    this.processZeroHpHeroes(room, hz.name);
   }
 
   stepAutomatedTurn(roomCode: string): { acted: boolean; room: GameRoomState | null } {

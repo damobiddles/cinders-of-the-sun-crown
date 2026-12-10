@@ -75,9 +75,6 @@ const CombatVictoryModal = lazy(() =>
 const BugReportModal = lazy(() =>
   import('./components/BugReportModal.tsx').then((m) => ({ default: m.BugReportModal }))
 );
-const DeathMoveModal = lazy(() =>
-  import('./components/DeathMoveModal.tsx').then((m) => ({ default: m.DeathMoveModal }))
-);
 const FateRollModal = lazy(() =>
   import('./components/FateRollModal.tsx').then((m) => ({ default: m.FateRollModal }))
 );
@@ -1114,7 +1111,7 @@ export default function App() {
             heroes={room.heroes}
             playerId={playerId}
             isLeader={isLeader || isHost}
-            onRollFate={(heroId, onResult) =>
+            onRollFate={(heroId, onResult, onError) =>
               getSocket().emit(
                 'combat:rollFate',
                 { heroId },
@@ -1127,6 +1124,7 @@ export default function App() {
                   if (r?.ok && r.roll !== undefined && r.outcome) {
                     onResult(r.roll, r.outcome);
                   } else {
+                    onError();
                     showError(r?.error);
                   }
                 }
@@ -1140,35 +1138,6 @@ export default function App() {
           />
         </Suspense>
       )}
-      {duelQueue.length === 0 && !pendingVictory && room.pendingDeathMove && (() => {
-        const fallenHero = room.heroes.find((h) => h.id === room.pendingDeathMove!.heroId);
-        if (!fallenHero) return null;
-        const canChooseDeath =
-          (fallenHero.ownerPlayerId === playerId && !fallenHero.isAiCompanion) || isLeader || isHost;
-        return (
-          <Suspense fallback={null}>
-            <DeathMoveModal
-              pending={room.pendingDeathMove}
-              hero={fallenHero}
-              heroes={room.heroes}
-              enemies={room.enemies}
-              canAct={canChooseDeath}
-              onChoose={(choice, abilityId, targetId) =>
-                getSocket().emit(
-                  'combat:deathMove',
-                  { choice, abilityId, targetId },
-                  (r: { ok: boolean; outcome?: string; error?: string }) => {
-                    if (r?.ok && (r.outcome === 'SURVIVED' || r.outcome === 'CRITICAL_REVIVE')) {
-                      soundEngine.playChoir();
-                    }
-                    showError(r?.error);
-                  }
-                )
-              }
-            />
-          </Suspense>
-        );
-      })()}
       {duelQueue.length === 0 &&
         !pendingVictory &&
         room.phase === 'OVERLAND' &&
@@ -1765,8 +1734,8 @@ export default function App() {
         <DiceTrayAndLog log={room.combatLog} />
         </main>
 
-        {/* Loot Draft Modal (waits until Final Blow & Battle Victory modal finish) */}
-        {duelQueue.length === 0 && !pendingVictory && (
+        {/* Loot Draft Modal (waits until Final Blow, Battle Victory & Fate Rolls finish) */}
+        {duelQueue.length === 0 && !pendingVictory && !room.pendingFateRolls && (
           <LootDraftModal
             room={room}
             playerId={playerId}

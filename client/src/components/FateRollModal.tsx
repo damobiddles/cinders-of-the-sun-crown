@@ -11,7 +11,8 @@ interface Props {
   isLeader: boolean;
   onRollFate: (
     heroId: string,
-    onResult: (roll: number, outcome: 'PERMADEATH' | 'SURVIVED_HALF' | 'BOON_FULL') => void
+    onResult: (roll: number, outcome: 'PERMADEATH' | 'SURVIVED_HALF' | 'BOON_FULL') => void,
+    onError: () => void
   ) => void;
   onFinish: () => void;
 }
@@ -24,7 +25,7 @@ interface Props {
  *   (60ms -> 85ms -> 125ms -> 185ms -> 270ms -> 380ms -> 520ms -> SLAM!)
  * - Unleashes Sinister Omen (1-3 Permadeath), Warm Relief (4-11 Half HP), or Heavenly Choir (12 Boon + Full HP!)
  */
-export const FateRollModal: React.FC<Props> = ({
+export const FateRollModal: React.FC<Props> = React.memo(({
   pending,
   heroes,
   playerId,
@@ -67,43 +68,49 @@ export const FateRollModal: React.FC<Props> = ({
     setRollingHeroId(entry.heroId);
     soundEngine.playDiceRoll();
 
-    onRollFate(entry.heroId, (finalRoll, outcome) => {
-      // Dramatic deceleration curve: fast spin -> agonizingly slow final ticks -> SLAM!
-      const stepDelays = [55, 65, 75, 90, 110, 135, 175, 230, 310, 420, 560];
-      let elapsed = 0;
+    onRollFate(
+      entry.heroId,
+      (finalRoll, outcome) => {
+        // Dramatic deceleration curve: fast spin -> agonizingly slow final ticks -> SLAM!
+        const stepDelays = [55, 65, 75, 90, 110, 135, 175, 230, 310, 420, 560];
+        let elapsed = 0;
 
-      stepDelays.forEach((delay, idx) => {
-        elapsed += delay;
-        const t = setTimeout(() => {
-          // Pick a suspenseful random face (never repeating back-to-back)
-          setDisplayFace((prev) => {
-            let next = 1 + Math.floor(Math.random() * 12);
-            if (next === prev) next = (next % 12) + 1;
-            return next;
-          });
-          // Pound the heartbeat harder as the die slows down!
-          if (idx === 2 || idx === 5 || idx === 8 || idx === 10) {
-            soundEngine.playHeartbeat(1 + idx * 0.08);
+        stepDelays.forEach((delay, idx) => {
+          elapsed += delay;
+          const t = setTimeout(() => {
+            // Pick a suspenseful random face (never repeating back-to-back)
+            setDisplayFace((prev) => {
+              let next = 1 + Math.floor(Math.random() * 12);
+              if (next === prev) next = (next % 12) + 1;
+              return next;
+            });
+            // Pound the heartbeat harder as the die slows down!
+            if (idx === 2 || idx === 5 || idx === 8 || idx === 10) {
+              soundEngine.playHeartbeat(1 + idx * 0.08);
+            }
+          }, elapsed);
+          timersRef.current.push(t);
+        });
+
+        // Final reveal slam!
+        const finalTimer = setTimeout(() => {
+          setDisplayFace(finalRoll);
+          setRollingHeroId(null);
+          setRevealedIds((prev) => new Set(prev).add(entry.heroId));
+          if (outcome === 'PERMADEATH') {
+            soundEngine.playSinisterOmen();
+          } else if (outcome === 'BOON_FULL') {
+            soundEngine.playChoir();
+          } else {
+            soundEngine.playHeartbeat(0.7);
           }
-        }, elapsed);
-        timersRef.current.push(t);
-      });
-
-      // Final reveal slam!
-      const finalTimer = setTimeout(() => {
-        setDisplayFace(finalRoll);
+        }, elapsed + 480);
+        timersRef.current.push(finalTimer);
+      },
+      () => {
         setRollingHeroId(null);
-        setRevealedIds((prev) => new Set(prev).add(entry.heroId));
-        if (outcome === 'PERMADEATH') {
-          soundEngine.playSinisterOmen();
-        } else if (outcome === 'BOON_FULL') {
-          soundEngine.playChoir();
-        } else {
-          soundEngine.playHeartbeat(0.7);
-        }
-      }, elapsed + 480);
-      timersRef.current.push(finalTimer);
-    });
+      }
+    );
   };
 
   const allResolved =
@@ -333,7 +340,7 @@ export const FateRollModal: React.FC<Props> = ({
                   <div>
                     <strong style={{ color: '#f8fafc', fontSize: '0.92rem' }}>
                       {entry.heroName}{' '}
-                      <span style={{ color: '#94a3b8', fontWeight: 500, fontSize: '0.76rem' }}>
+                      <span style={{ color: '#cbd5e1', fontWeight: 500, fontSize: '0.76rem' }}>
                         (Lv{entry.level} {entry.classId}{entry.isAiCompanion ? ' • AI' : ''})
                       </span>
                     </strong>
@@ -419,4 +426,4 @@ export const FateRollModal: React.FC<Props> = ({
       </div>
     </div>
   );
-};
+});
