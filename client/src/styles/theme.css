@@ -11,6 +11,12 @@
   --parchment-edge: rgba(250, 204, 21, 0.28);
   --parchment-ink: #f8fafc;
   --parchment-muted: #cbd5e1;
+  --text-primary: #f8fafc;
+  --text-secondary: #cbd5e1;
+  --text-muted: #94a3b8;
+  --surface-elevated: rgba(26, 32, 50, 0.96);
+  --transition-fast: 140ms cubic-bezier(0.22, 1, 0.36, 1);
+  --transition-smooth: 220ms cubic-bezier(0.22, 1, 0.36, 1);
   --zone-ranged: #8b5cf6;
   --zone-defensive: #10b981;
   --zone-open: #64748b;
@@ -63,6 +69,7 @@ h1, h2, h3, .font-display {
     inset 0 1px 0 rgba(254, 240, 138, 0.24),
     inset 0 0 0 1px rgba(250, 204, 21, 0.08);
   border-radius: 14px;
+  transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
 }
 
 .stone-panel {
@@ -129,26 +136,6 @@ select:focus-visible {
 .btn-gold:hover:not(:disabled) {
   background: linear-gradient(180deg, #fde047 0%, #eab308 65%, #b47c18 100%);
   box-shadow: 0 7px 22px rgba(250, 204, 21, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.58);
-}
-
-/* Custom sleek dark-gold scrollbars */
-::-webkit-scrollbar {
-  width: 7px;
-  height: 7px;
-}
-
-::-webkit-scrollbar-track {
-  background: rgba(11, 13, 20, 0.6);
-  border-radius: 999px;
-}
-
-::-webkit-scrollbar-thumb {
-  background: rgba(234, 179, 8, 0.32);
-  border-radius: 999px;
-}
-
-::-webkit-scrollbar-thumb:hover {
-  background: rgba(250, 204, 21, 0.55);
 }
 
 .btn-danger {
@@ -698,6 +685,49 @@ select:focus-visible {
   }
 }
 
+@media (max-width: 768px) {
+  .stone-panel,
+  .parchment-card {
+    border-radius: 11px;
+  }
+
+  .duel-clash-stage {
+    padding: 16px !important;
+    max-width: 96vw !important;
+  }
+
+  .btn {
+    min-height: 40px;
+    padding: 9px 13px;
+  }
+}
+
+@media (max-width: 480px) {
+  body {
+    font-size: 0.94rem;
+  }
+
+  .duel-clash-stage {
+    padding: 12px !important;
+  }
+}
+
+/* Smooth modal entrance */
+@keyframes modalFadeScale {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.duel-clash-stage {
+  animation: modalFadeScale var(--transition-smooth) both;
+}
+
 /* ===== Translucent Obsidian-Gold Scrollbars & Accessible Focus ===== */
 * {
   scrollbar-width: thin;
@@ -723,12 +753,20 @@ select:focus-visible {
   background: rgba(250, 204, 21, 0.6);
 }
 
-button:focus-visible,
-select:focus-visible,
-input:focus-visible,
 a:focus-visible {
   outline: 2px solid var(--gold-bright);
   outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 .skip-link {

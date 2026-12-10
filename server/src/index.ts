@@ -873,12 +873,24 @@ io.on('connection', (socket) => {
     cb?.({ ok: true });
   });
 
+  socket.on('error', (err) => {
+    console.error(`[socket:${socket.id}] error:`, err?.message ?? err);
+  });
+
   socket.on('disconnect', () => {
     if (boundRoom && boundPlayerId) {
       const room = rooms.setPlayerDisconnected(boundRoom, boundPlayerId);
       if (room) broadcastAndScheduleAi(room.roomCode);
     }
   });
+});
+
+process.on('unhandledRejection', (reason) => {
+  console.error('[server] Unhandled promise rejection:', reason);
+});
+
+process.on('uncaughtException', (err) => {
+  console.error('[server] Uncaught exception:', err);
 });
 
 const PORT = Number(process.env.PORT ?? 3001);

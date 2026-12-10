@@ -196,7 +196,7 @@ export function canHeroUseAbility(
 }
 
 export function getValidEnemyTargetsForHero(
-  hero: Hero,
+  _hero: Hero,
   ability: Ability,
   enemies: Enemy[]
 ): Enemy[] {

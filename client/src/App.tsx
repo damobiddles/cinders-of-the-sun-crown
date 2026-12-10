@@ -129,6 +129,16 @@ export default function App() {
   const prevRangedExposedRef = useRef<boolean>(false);
   const prevPhaseRef = useRef<string>('LOBBY');
   const prevAwaitingClashAckRef = useRef<boolean>(false);
+  const timersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+
+  const scheduleTimer = (key: string, fn: () => void, ms: number) => {
+    const existing = timersRef.current[key];
+    if (existing) clearTimeout(existing);
+    timersRef.current[key] = setTimeout(() => {
+      delete timersRef.current[key];
+      fn();
+    }, ms);
+  };
 
   const triggerBanner = (
     title: string,
@@ -137,9 +147,11 @@ export default function App() {
   ) => {
     const id = `${Date.now()}_${Math.random()}`;
     setBanner({ id, title, subtitle, tone });
-    setTimeout(() => {
-      setBanner((cur) => (cur?.id === id ? null : cur));
-    }, 2150);
+    scheduleTimer(
+      'banner',
+      () => setBanner((cur) => (cur?.id === id ? null : cur)),
+      2150
+    );
   };
 
   useEffect(() => {
@@ -149,6 +161,8 @@ export default function App() {
     return () => {
       window.removeEventListener('pointerdown', unlock);
       unsubNet();
+      for (const id of Object.values(timersRef.current)) clearTimeout(id);
+      timersRef.current = {};
     };
   }, []);
 
@@ -360,9 +374,11 @@ export default function App() {
 
         if (primaryEvt.d20Roll !== undefined || primaryEvt.effortRoll !== undefined) {
           setDiceEvent(primaryEvt);
-          setTimeout(() => {
-            setDiceEvent((cur) => (cur?.id === primaryEvt.id ? null : cur));
-          }, 3400);
+          scheduleTimer(
+            'diceEvent',
+            () => setDiceEvent((cur) => (cur?.id === primaryEvt.id ? null : cur)),
+            3400
+          );
         }
 
         if (primaryEvt.isCrit) {
@@ -376,9 +392,11 @@ export default function App() {
         const enemyTargetId = enemyStrike?.targetId ?? enemyStrike?.targetIds?.[0];
         if (enemyTargetId) {
           setUnderAttackUnitId(enemyTargetId);
-          setTimeout(() => {
-            setUnderAttackUnitId((cur) => (cur === enemyTargetId ? null : cur));
-          }, 2200);
+          scheduleTimer(
+            'underAttack',
+            () => setUnderAttackUnitId((cur) => (cur === enemyTargetId ? null : cur)),
+            2200
+          );
         }
 
         let nextSplash: OutcomeSplashData | null = null;
@@ -399,9 +417,11 @@ export default function App() {
         }
         if (nextSplash) {
           setOutcomeSplash(nextSplash);
-          setTimeout(() => {
-            setOutcomeSplash((cur) => (cur?.id === latest.id ? null : cur));
-          }, 1700);
+          scheduleTimer(
+            'outcomeSplash',
+            () => setOutcomeSplash((cur) => (cur?.id === latest.id ? null : cur)),
+            1700
+          );
         }
 
         // Projectile / slash streak
@@ -462,12 +482,8 @@ export default function App() {
           setPopups(nextPopups);
           setHitUnitIds(shakeSet);
 
-          setTimeout(() => {
-            setHitUnitIds(new Set());
-          }, 480);
-          setTimeout(() => {
-            setPopups({});
-          }, 1400);
+          scheduleTimer('hitShake', () => setHitUnitIds(new Set()), 480);
+          scheduleTimer('popups', () => setPopups({}), 1400);
         }
       }
     };
@@ -564,7 +580,7 @@ export default function App() {
   const showError = (msg?: string) => {
     if (!msg) return;
     setError(msg);
-    setTimeout(() => setError(null), 4000);
+    scheduleTimer('error', () => setError(null), 4000);
   };
 
   const handleCreateRoom = (playerName: string, mode: GameMode, hero?: Hero) => {

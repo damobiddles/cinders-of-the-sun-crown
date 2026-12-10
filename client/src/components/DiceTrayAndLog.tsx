@@ -6,7 +6,7 @@ interface Props {
   log: CombatEvent[];
 }
 
-export const DiceTrayAndLog: React.FC<Props> = ({ log }) => {
+export const DiceTrayAndLog: React.FC<Props> = React.memo(({ log }) => {
   const [open, setOpen] = useState(false);
   const latest = log[log.length - 1];
   const reversed = [...log].reverse();
@@ -101,4 +101,4 @@ export const DiceTrayAndLog: React.FC<Props> = ({ log }) => {
       </div>
     </div>
   );
-};
+});

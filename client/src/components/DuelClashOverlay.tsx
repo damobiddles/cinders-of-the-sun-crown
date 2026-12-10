@@ -72,17 +72,28 @@ export const DuelClashOverlay: React.FC<Props> = ({
       ? heroes.find((h) => h.id === event.targetId)?.portraitId
       : undefined;
 
+  const settledTimersRef = useRef<Array<ReturnType<typeof setTimeout>>>([]);
+
+  useEffect(() => {
+    return () => {
+      for (const id of settledTimersRef.current) clearTimeout(id);
+      settledTimersRef.current = [];
+    };
+  }, []);
+
   const handleDiceSettled = useCallback(() => {
     setDiceSettled(true);
     // ~750ms suspense pause after dice land face-up before the flourish hits
-    setTimeout(() => {
+    const tImpact = setTimeout(() => {
       soundEngine.playClashImpact(event, targetHeroPortrait);
       setStage((s) => (s < 4 ? 4 : s));
       // ~650ms after flourish, smoothly fade up Continue ->
-      setTimeout(() => {
+      const tContinue = setTimeout(() => {
         setStage((s) => (s < 5 ? 5 : s));
       }, 650);
+      settledTimersRef.current.push(tContinue);
     }, 750);
+    settledTimersRef.current.push(tImpact);
   }, [event, targetHeroPortrait]);
 
   useEffect(() => {

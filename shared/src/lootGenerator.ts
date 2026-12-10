@@ -185,14 +185,14 @@ const BASES: BaseDef[] = [
   { name: 'Warhammer', slot: 'WEAPON', apply: (c, t) => { c.effortBonus = (c.effortBonus ?? 0) + Math.max(1, Math.ceil(t / 2)); } },
   { name: 'Yew Bow', slot: 'WEAPON', apply: (c, t) => { c.ballisticAttackBonus = (c.ballisticAttackBonus ?? 0) + Math.max(1, Math.ceil(t / 2)); } },
   { name: 'Grimoire', slot: 'WEAPON', apply: (c, t) => { c.magicAttackBonus = (c.magicAttackBonus ?? 0) + Math.max(1, Math.ceil(t / 2)); } },
-  { name: 'Sun-Mace', slot: 'WEAPON', apply: (c, t) => { c.healBonus = (c.healBonus ?? 0) + 1; c.meleeAttackBonus = (c.meleeAttackBonus ?? 0) + 1; } },
+  { name: 'Sun-Mace', slot: 'WEAPON', apply: (c) => { c.healBonus = (c.healBonus ?? 0) + 1; c.meleeAttackBonus = (c.meleeAttackBonus ?? 0) + 1; } },
   { name: 'Kite Shield', slot: 'ARMOR', apply: (c, t) => { c.acBonus = (c.acBonus ?? 0) + Math.max(1, Math.ceil(t / 2)); } },
   { name: 'Hauberk', slot: 'ARMOR', apply: (c, t) => { c.acBonus = (c.acBonus ?? 0) + 1; c.maxHpBonus = (c.maxHpBonus ?? 0) + t * 2; } },
   { name: 'War-Plate', slot: 'ARMOR', apply: (c, t) => { c.acBonus = (c.acBonus ?? 0) + Math.max(1, Math.ceil(t * 0.7)); } },
   { name: 'Signet', slot: 'TRINKET', apply: (c, t) => { addStat(c, 'INT', Math.max(1, Math.ceil(t / 2))); } },
   { name: 'Amulet', slot: 'TRINKET', apply: (c, t) => { c.maxHpBonus = (c.maxHpBonus ?? 0) + t * 3; } },
-  { name: 'Quiver', slot: 'TRINKET', apply: (c, t) => { c.ballisticAttackBonus = (c.ballisticAttackBonus ?? 0) + 1; c.effortBonus = (c.effortBonus ?? 0) + 1; } },
-  { name: 'Cloak', slot: 'ARMOR', apply: (c, t) => { c.acBonus = (c.acBonus ?? 0) + 1; addStat(c, 'DEX', 1); } },
+  { name: 'Quiver', slot: 'TRINKET', apply: (c) => { c.ballisticAttackBonus = (c.ballisticAttackBonus ?? 0) + 1; c.effortBonus = (c.effortBonus ?? 0) + 1; } },
+  { name: 'Cloak', slot: 'ARMOR', apply: (c) => { c.acBonus = (c.acBonus ?? 0) + 1; addStat(c, 'DEX', 1); } },
 ];
 
 const SUFFIXES: SuffixDef[] = [

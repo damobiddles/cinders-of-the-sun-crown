@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import type { GameRoomState, Hero } from '@four-zones/shared';
 import { getHeroPortrait } from '../assets/artMap.ts';
 import { loadMyHeroes } from '../utils/heroRoster.ts';
@@ -16,7 +16,7 @@ interface Props {
   onPassLeadership: (targetPlayerId: string) => void;
 }
 
-export const PartyPresenceBar: React.FC<Props> = ({
+export const PartyPresenceBar: React.FC<Props> = React.memo(({
   room,
   playerId,
   activeHeroId,
@@ -30,8 +30,11 @@ export const PartyPresenceBar: React.FC<Props> = ({
   const isLeader = room.leaderPlayerId === playerId;
   const myOwnedHeroes = room.heroes.filter((h) => h.ownerPlayerId === playerId && !h.isAiCompanion);
   const claimableAiHeroes = room.heroes.filter((h) => h.isAiCompanion);
-  const savedVeteranHeroes =
-    room.phase !== 'LOBBY' && myOwnedHeroes.length === 0 ? loadMyHeroes().slice(0, 3) : [];
+  const needsSavedRoster = room.phase !== 'LOBBY' && myOwnedHeroes.length === 0;
+  const savedVeteranHeroes = useMemo(
+    () => (needsSavedRoster ? loadMyHeroes().slice(0, 3) : []),
+    [needsSavedRoster]
+  );
   const otherConnectedPlayers = room.players.filter((p) => p.connected && p.playerId !== playerId);
 
   return (
@@ -229,4 +232,4 @@ export const PartyPresenceBar: React.FC<Props> = ({
       </div>
     </div>
   );
-};
+});

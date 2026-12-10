@@ -58,7 +58,7 @@ const ZONE_CLASS: Record<PlayerZone, string> = {
   FORWARD: 'zone-forward',
 };
 
-export const BattlefieldBoard: React.FC<Props> = ({
+export const BattlefieldBoard: React.FC<Props> = React.memo(({
   heroes,
   enemies,
   roomIndex,
@@ -491,4 +491,4 @@ export const BattlefieldBoard: React.FC<Props> = ({
       </div>
     </div>
   );
-};
+});

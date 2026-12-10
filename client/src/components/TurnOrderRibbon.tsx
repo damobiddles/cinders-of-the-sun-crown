@@ -9,7 +9,7 @@ interface Props {
   enemies: Enemy[];
 }
 
-export const TurnOrderRibbon: React.FC<Props> = ({
+export const TurnOrderRibbon: React.FC<Props> = React.memo(({
   turnOrder,
   activeTurnIndex,
   heroes,
@@ -128,4 +128,4 @@ export const TurnOrderRibbon: React.FC<Props> = ({
       </div>
     </div>
   );
-};
+});

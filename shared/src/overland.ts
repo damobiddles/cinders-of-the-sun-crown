@@ -6,12 +6,10 @@ import type {
   HexTile,
   OverlandState,
   SettlementNode,
-  StatKey,
   TerrainType,
   TimeOfDay,
-  WeatherType,
 } from './types.js';
-import { defaultRng, rollDie, uid, type RngFn } from './rules.js';
+import { defaultRng, uid, type RngFn } from './rules.js';
 import {
   buildInitialLandmarks,
   buildInitialRoamingBosses,

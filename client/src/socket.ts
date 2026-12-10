@@ -14,6 +14,7 @@ export interface NetStats {
 }
 
 let socketInstance: Socket | null = null;
+let clockSyncInterval: ReturnType<typeof setInterval> | null = null;
 let netStats: NetStats = { status: 'offline', rttMs: null, clockOffsetMs: 0 };
 const listeners = new Set<(s: NetStats) => void>();
 
@@ -76,9 +77,11 @@ export function getSocket(): Socket {
     });
 
     // Periodic clock-sync refresh every 30s to keep RTT & offset accurate
-    setInterval(() => {
-      if (socketInstance?.connected) runClockSync(socketInstance);
-    }, 30000);
+    if (!clockSyncInterval) {
+      clockSyncInterval = setInterval(() => {
+        if (socketInstance?.connected) runClockSync(socketInstance);
+      }, 30000);
+    }
   }
   return socketInstance;
 }
