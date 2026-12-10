@@ -169,34 +169,45 @@ export default function App() {
     };
   }, []);
 
-  // Debounced auto-save of human characters & private host campaign summary so clicks never stall on localStorage I/O
+  // Debounced auto-save of human characters & private host/guest table summary so clicks never stall on localStorage I/O
   useEffect(() => {
-    if (!room || !playerId || room.phase === 'LOBBY') return;
+    if (!room || !playerId) return;
     const timer = setTimeout(() => {
-      for (const h of room.heroes) {
-        if (h.ownerPlayerId === playerId && !h.isAiCompanion) {
-          upsertMyHero(h, room.roomCode);
+      if (room.phase !== 'LOBBY') {
+        for (const h of room.heroes) {
+          if (h.ownerPlayerId === playerId && !h.isAiCompanion) {
+            upsertMyHero(h, room.roomCode);
+          }
         }
       }
       const isRoomHost = room.players.some((p) => p.playerId === playerId && p.isHost);
-      if (isRoomHost && room.heroes.length > 0) {
-        const existing = loadMyCampaigns().find((c) => c.roomCode === room.roomCode);
-        if (existing) {
-          const avgLevel = Math.round(
-            room.heroes.reduce((sum, h) => sum + (h.level ?? 1), 0) / room.heroes.length
-          );
-          const totalGold = room.heroes.reduce((sum, h) => sum + (h.gold ?? 0), 0);
-          const clearedDungeons = Object.values(room.overland?.dungeons ?? {}).filter((d) => d.cleared).length;
-          upsertMyCampaign({
-            ...existing,
-            partySummary: room.heroes.map((h) => `${h.name} (Lv${h.level ?? 1})`).join(', '),
-            avgLevel,
-            gold: totalGold,
-            clearedDungeons,
-            savedAt: new Date().toISOString(),
-            snapshot: buildCompactCampaignSnapshot(room),
-          });
-        }
+      const existing = loadMyCampaigns().find((c) => c.roomCode === room.roomCode);
+      if (existing) {
+        const avgLevel =
+          room.heroes.length > 0
+            ? Math.round(room.heroes.reduce((sum, h) => sum + (h.level ?? 1), 0) / room.heroes.length)
+            : existing.avgLevel;
+        const totalGold =
+          room.heroes.length > 0
+            ? room.heroes.reduce((sum, h) => sum + (h.gold ?? 0), 0)
+            : existing.gold;
+        const clearedDungeons = Object.values(room.overland?.dungeons ?? {}).filter((d) => d.cleared).length;
+        upsertMyCampaign({
+          ...existing,
+          tableName: existing.tableName || room.tableName,
+          role: isRoomHost ? 'HOST' : existing.role ?? 'GUEST',
+          partySummary:
+            room.heroes.length > 0
+              ? room.heroes.map((h) => `${h.name} (Lv${h.level ?? 1})`).join(', ')
+              : room.phase === 'LOBBY'
+                ? 'Waiting in Pre-Game Lobby'
+                : existing.partySummary,
+          avgLevel,
+          gold: totalGold,
+          clearedDungeons,
+          savedAt: new Date().toISOString(),
+          snapshot: isRoomHost ? buildCompactCampaignSnapshot(room) : existing.snapshot,
+        });
       }
     }, 800);
     return () => clearTimeout(timer);
@@ -708,11 +719,11 @@ export default function App() {
     scheduleTimer('error', () => setError(null), 4000);
   };
 
-  const handleCreateRoom = (playerName: string, mode: GameMode, hero?: Hero) => {
+  const handleCreateRoom = (playerName: string, mode: GameMode, hero?: Hero, tableName?: string) => {
     getSocket().emit(
       'room:create',
-      { playerName, mode, hero },
-      (res: { ok: boolean; roomCode?: string; playerId?: string; hostToken?: string; error?: string }) => {
+      { playerName, mode, hero, tableName },
+      (res: { ok: boolean; roomCode?: string; tableName?: string; playerId?: string; hostToken?: string; error?: string }) => {
         if (!res.ok) return showError(res.error);
         if (res.roomCode && res.playerId) {
           sessionStorage.setItem('fz_roomCode', res.roomCode);
@@ -721,8 +732,10 @@ export default function App() {
           if (res.hostToken) {
             upsertMyCampaign({
               roomCode: res.roomCode,
+              tableName: res.tableName || tableName?.trim() || `${playerName}'s Table`,
+              role: 'HOST',
               hostToken: res.hostToken,
-              partySummary: hero ? `${hero.name} (Lv${hero.level ?? 1})` : `${playerName}'s Table`,
+              partySummary: hero ? `${hero.name} (Lv${hero.level ?? 1})` : 'Waiting in Pre-Game Lobby',
               avgLevel: hero?.level ?? 1,
               gold: hero?.gold ?? 20,
               clearedDungeons: 0,
@@ -734,11 +747,11 @@ export default function App() {
     );
   };
 
-  const handleQuickStart = (playerName: string, classId: HeroClassId, hero?: Hero) => {
+  const handleQuickStart = (playerName: string, classId: HeroClassId, hero?: Hero, tableName?: string) => {
     getSocket().emit(
       'room:quickStart',
-      { playerName, classId, hero },
-      (res: { ok: boolean; roomCode?: string; playerId?: string; hostToken?: string; error?: string }) => {
+      { playerName, classId, hero, tableName },
+      (res: { ok: boolean; roomCode?: string; tableName?: string; playerId?: string; hostToken?: string; error?: string }) => {
         if (!res.ok) return showError(res.error);
         if (res.roomCode && res.playerId) {
           sessionStorage.setItem('fz_roomCode', res.roomCode);
@@ -747,6 +760,8 @@ export default function App() {
           if (res.hostToken) {
             upsertMyCampaign({
               roomCode: res.roomCode,
+              tableName: res.tableName || tableName?.trim() || `${playerName}'s Solo Realm`,
+              role: 'HOST',
               hostToken: res.hostToken,
               partySummary: hero ? `${hero.name} (Lv${hero.level ?? 1}) & Companions` : `${playerName} & Companions`,
               avgLevel: hero?.level ?? 1,
@@ -764,12 +779,25 @@ export default function App() {
     getSocket().emit(
       'room:join',
       { roomCode, playerName, hero },
-      (res: { ok: boolean; roomCode?: string; playerId?: string; error?: string }) => {
+      (res: { ok: boolean; roomCode?: string; tableName?: string; playerId?: string; error?: string }) => {
         if (!res.ok) return showError(res.error);
         if (res.roomCode && res.playerId) {
           sessionStorage.setItem('fz_roomCode', res.roomCode);
           sessionStorage.setItem('fz_playerId', res.playerId);
           setPlayerId(res.playerId);
+          const existing = loadMyCampaigns().find((c) => c.roomCode === res.roomCode);
+          upsertMyCampaign({
+            roomCode: res.roomCode,
+            tableName: existing?.tableName || res.tableName || `Table #${res.roomCode}`,
+            role: existing?.hostToken ? 'HOST' : 'GUEST',
+            hostToken: existing?.hostToken,
+            partySummary: existing?.partySummary || (hero ? `${hero.name} (Lv${hero.level ?? 1})` : `${playerName} joined`),
+            avgLevel: existing?.avgLevel ?? hero?.level ?? 1,
+            gold: existing?.gold ?? hero?.gold ?? 20,
+            clearedDungeons: existing?.clearedDungeons ?? 0,
+            savedAt: new Date().toISOString(),
+            snapshot: existing?.snapshot,
+          });
         }
       }
     );

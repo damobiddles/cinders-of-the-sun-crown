@@ -94,14 +94,19 @@ io.on('connection', (socket) => {
   socket.on(
     'room:create',
     (
-      payload: { playerName: string; mode: GameMode; hero?: unknown },
-      cb: (res: { ok: boolean; roomCode?: string; playerId?: string; hostToken?: string; error?: string }) => void
+      payload: { playerName: string; mode: GameMode; hero?: unknown; tableName?: string },
+      cb: (res: { ok: boolean; roomCode?: string; tableName?: string; playerId?: string; hostToken?: string; error?: string }) => void
     ) => {
-      const { room, playerId, hostToken } = rooms.createRoom(payload.playerName, payload.mode, payload.hero);
+      const { room, playerId, hostToken } = rooms.createRoom(
+        payload.playerName,
+        payload.mode,
+        payload.hero,
+        payload.tableName
+      );
       boundRoom = room.roomCode;
       boundPlayerId = playerId;
       socket.join(room.roomCode);
-      cb({ ok: true, roomCode: room.roomCode, playerId, hostToken });
+      cb({ ok: true, roomCode: room.roomCode, tableName: room.tableName, playerId, hostToken });
       io.to(room.roomCode).emit('room:state', publicRoom(room));
     }
   );
@@ -109,15 +114,26 @@ io.on('connection', (socket) => {
   socket.on(
     'room:quickStart',
     (
-      payload: { playerName: string; classId: HeroClassId; hero?: unknown },
-      cb: (res: { ok: boolean; roomCode?: string; playerId?: string; hostToken?: string; error?: string }) => void
+      payload: { playerName: string; classId: HeroClassId; hero?: unknown; tableName?: string },
+      cb: (res: { ok: boolean; roomCode?: string; tableName?: string; playerId?: string; hostToken?: string; error?: string }) => void
     ) => {
-      const res = rooms.quickStartRoom(payload.playerName, payload.classId, payload.hero);
+      const res = rooms.quickStartRoom(
+        payload.playerName,
+        payload.classId,
+        payload.hero,
+        payload.tableName
+      );
       if (!res.ok) return cb({ ok: false, error: res.reason });
       boundRoom = res.room.roomCode;
       boundPlayerId = res.playerId;
       socket.join(res.room.roomCode);
-      cb({ ok: true, roomCode: res.room.roomCode, playerId: res.playerId, hostToken: res.hostToken });
+      cb({
+        ok: true,
+        roomCode: res.room.roomCode,
+        tableName: res.room.tableName,
+        playerId: res.playerId,
+        hostToken: res.hostToken,
+      });
       io.to(res.room.roomCode).emit('room:state', publicRoom(res.room));
     }
   );
@@ -126,14 +142,14 @@ io.on('connection', (socket) => {
     'room:join',
     (
       payload: { roomCode: string; playerName: string; hero?: unknown },
-      cb: (res: { ok: boolean; roomCode?: string; playerId?: string; error?: string }) => void
+      cb: (res: { ok: boolean; roomCode?: string; tableName?: string; playerId?: string; error?: string }) => void
     ) => {
       const res = rooms.joinRoom(payload.roomCode, payload.playerName, payload.hero);
       if (!res.ok) return cb({ ok: false, error: res.reason });
       boundRoom = res.room.roomCode;
       boundPlayerId = res.playerId;
       socket.join(res.room.roomCode);
-      cb({ ok: true, roomCode: res.room.roomCode, playerId: res.playerId });
+      cb({ ok: true, roomCode: res.room.roomCode, tableName: res.room.tableName, playerId: res.playerId });
       io.to(res.room.roomCode).emit('room:state', publicRoom(res.room));
     }
   );

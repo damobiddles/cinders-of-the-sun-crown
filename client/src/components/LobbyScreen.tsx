@@ -21,17 +21,18 @@ import {
   loadMyCampaigns,
   loadMyHeroes,
   parseHeroJsonText,
+  renameMyCampaign,
   upsertMyHero,
   type PrivateSavedCampaign,
 } from '../utils/heroRoster.ts';
-import { Shield, Swords, Users, Plus, Trash2, Play, Copy, Compass, Zap, Download, Upload, Check, Lock, ArrowLeft } from 'lucide-react';
+import { Shield, Swords, Users, Plus, Trash2, Play, Copy, Compass, Zap, Download, Upload, Check, Lock, ArrowLeft, Pencil } from 'lucide-react';
 
 interface Props {
   room: GameRoomState | null;
   playerId: string | null;
   error: string | null;
-  onCreateRoom: (playerName: string, mode: GameMode, hero?: Hero) => void;
-  onQuickStart: (playerName: string, classId: HeroClassId, hero?: Hero) => void;
+  onCreateRoom: (playerName: string, mode: GameMode, hero?: Hero, tableName?: string) => void;
+  onQuickStart: (playerName: string, classId: HeroClassId, hero?: Hero, tableName?: string) => void;
   onJoinRoom: (roomCode: string, playerName: string, hero?: Hero) => void;
   onLoadCampaign: (roomCode: string, playerName: string, hostToken: string) => void;
   onSetMode: (mode: GameMode) => void;
@@ -69,6 +70,9 @@ export const LobbyScreen: React.FC<Props> = ({
   });
   const [homeTab, setHomeTab] = useState<'PLAY' | 'CHARACTERS' | 'CAMPAIGNS'>('PLAY');
   const [joinCode, setJoinCode] = useState('');
+  const [newTableName, setNewTableName] = useState('');
+  const [editingTableCode, setEditingTableCode] = useState<string | null>(null);
+  const [editingTableName, setEditingTableName] = useState('');
   const [createMode, setCreateMode] = useState<GameMode>('CAMPAIGN');
   const [quickClass, setQuickClass] = useState<HeroClassId>('WARRIOR');
   const [showBuilder, setShowBuilder] = useState(false);
@@ -190,6 +194,149 @@ export const LobbyScreen: React.FC<Props> = ({
       prev && freshHeroes.some((r) => r.hero.id === prev) ? prev : freshHeroes[0]?.hero.id ?? null
     );
   }, [room]);
+
+  const commitRenameTable = (roomCode: string) => {
+    setSavedCampaigns(renameMyCampaign(roomCode, editingTableName));
+    setEditingTableCode(null);
+    setEditingTableName('');
+  };
+
+  const renderSavedTableCard = (c: PrivateSavedCampaign) => {
+    const isEditing = editingTableCode === c.roomCode;
+    const displayName = c.tableName || `Table #${c.roomCode}`;
+    const isGuest = !c.hostToken;
+    return (
+      <div
+        key={c.roomCode}
+        style={{
+          padding: 12,
+          borderRadius: 8,
+          background: '#11141c',
+          border: '1px solid var(--stone-border)',
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          gap: 10,
+          flexWrap: 'wrap',
+        }}
+      >
+        <div style={{ fontSize: '0.82rem', flex: '1 1 180px', minWidth: 0 }}>
+          {isEditing ? (
+            <div style={{ display: 'flex', gap: 6, alignItems: 'center', marginBottom: 4 }}>
+              <input
+                value={editingTableName}
+                onChange={(e) => setEditingTableName(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') commitRenameTable(c.roomCode);
+                  if (e.key === 'Escape') setEditingTableCode(null);
+                }}
+                maxLength={40}
+                autoFocus
+                placeholder="Table name…"
+                style={{
+                  flex: 1,
+                  minWidth: 110,
+                  padding: '4px 8px',
+                  borderRadius: 6,
+                  border: '1px solid rgba(159, 132, 212, 0.6)',
+                  background: '#0b0d14',
+                  color: '#f8fafc',
+                  fontSize: '0.82rem',
+                }}
+              />
+              <button
+                type="button"
+                className="btn btn-gold"
+                style={{ padding: '4px 9px', fontSize: '0.72rem', minHeight: 28 }}
+                onClick={() => commitRenameTable(c.roomCode)}
+              >
+                <Check size={12} /> Save
+              </button>
+            </div>
+          ) : (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+              <strong style={{ color: 'var(--gold-bright)', fontSize: '0.9rem' }}>{displayName}</strong>
+              <span
+                className="badge"
+                style={{
+                  background: 'rgba(148, 163, 184, 0.14)',
+                  border: '1px solid rgba(148, 163, 184, 0.3)',
+                  color: '#e2e8f0',
+                  fontSize: '0.66rem',
+                  padding: '1px 6px',
+                  fontFamily: 'monospace',
+                }}
+              >
+                #{c.roomCode}
+              </span>
+              <span
+                className="badge"
+                style={{
+                  background: isGuest ? 'rgba(56, 189, 248, 0.14)' : 'rgba(167, 139, 250, 0.16)',
+                  color: isGuest ? '#7dd3fc' : '#ddd6fe',
+                  fontSize: '0.62rem',
+                  padding: '1px 6px',
+                }}
+              >
+                {isGuest ? 'Joined' : 'Host'}
+              </span>
+            </div>
+          )}
+          <div style={{ fontSize: '0.74rem', color: '#cbd5e1', marginTop: 2 }}>
+            Lv {c.avgLevel} • {c.gold}g • {c.clearedDungeons}/4 Dungeons
+          </div>
+          <div style={{ fontSize: '0.72rem', color: '#94a3b8', marginTop: 1 }}>{c.partySummary}</div>
+        </div>
+        <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+          <button
+            className="btn btn-gold"
+            style={{ padding: '6px 12px', fontSize: '0.78rem' }}
+            onClick={() =>
+              requireConsent(() => {
+                if (c.hostToken) {
+                  onLoadCampaign(c.roomCode, playerName, c.hostToken);
+                } else {
+                  onJoinRoom(c.roomCode, playerName, selectedHero);
+                }
+              })
+            }
+          >
+            {isGuest ? 'Rejoin' : 'Resume'}
+          </button>
+          <button
+            type="button"
+            className="btn"
+            style={{ padding: '6px 8px' }}
+            title="Rename this table"
+            aria-label={`Rename table ${displayName}`}
+            onClick={() => {
+              setEditingTableCode(c.roomCode);
+              setEditingTableName(c.tableName || '');
+            }}
+          >
+            <Pencil size={13} />
+          </button>
+          <button
+            type="button"
+            className="btn"
+            style={{ padding: '6px 8px', color: '#fca5a5' }}
+            title="Forget saved table on this device"
+            aria-label={`Remove saved table ${displayName}`}
+            onClick={() =>
+              setPendingDelete({
+                kind: 'CAMPAIGN',
+                id: c.roomCode,
+                title: `Delete Saved Table "${displayName}"?`,
+                subtitle: `#${c.roomCode} • Lv ${c.avgLevel} • ${c.gold}g • ${c.clearedDungeons}/4 Dungeons (${c.partySummary})`,
+              })
+            }
+          >
+            <Trash2 size={14} />
+          </button>
+        </div>
+      </div>
+    );
+  };
 
   if (!room) {
     return (
@@ -581,6 +728,29 @@ export const LobbyScreen: React.FC<Props> = ({
           </div>
         )}
 
+        {savedCampaigns.length > 0 && (
+          <div className="stone-panel" style={{ padding: 18, marginBottom: 20, borderColor: 'rgba(159, 132, 212, 0.42)' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 10 }}>
+              <h2 style={{ margin: 0, color: 'var(--gold-bright)', fontSize: '1.08rem', display: 'flex', alignItems: 'center', gap: 7 }}>
+                <Compass size={17} /> Your Tables ({savedCampaigns.length})
+              </h2>
+              {savedCampaigns.length > 3 && (
+                <button
+                  type="button"
+                  className="btn"
+                  style={{ padding: '4px 10px', fontSize: '0.74rem', minHeight: 28 }}
+                  onClick={() => setHomeTab('CAMPAIGNS')}
+                >
+                  View All ({savedCampaigns.length})
+                </button>
+              )}
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 10 }}>
+              {savedCampaigns.slice(0, 4).map((c) => renderSavedTableCard(c))}
+            </div>
+          </div>
+        )}
+
         <div className="stone-panel" style={{ padding: 22, marginBottom: 20, borderColor: 'rgba(250, 204, 21, 0.4)' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 14 }}>
             <div style={{ flex: '1 1 300px' }}>
@@ -612,7 +782,12 @@ export const LobbyScreen: React.FC<Props> = ({
                 style={{ padding: '9px 18px', fontSize: '0.92rem', fontWeight: 800 }}
                 onClick={() =>
                   requireConsent(() =>
-                    onQuickStart(playerName, selectedHero?.classId ?? quickClass, selectedHero)
+                    onQuickStart(
+                      playerName,
+                      selectedHero?.classId ?? quickClass,
+                      selectedHero,
+                      newTableName.trim() || undefined
+                    )
                   )
                 }
               >
@@ -631,6 +806,22 @@ export const LobbyScreen: React.FC<Props> = ({
             <p style={{ color: '#94a3b8', fontSize: '0.9rem' }}>
               Create a co-op room for 1–4 players (plus optional AI companions) against the AI Game Master.
             </p>
+            <input
+              value={newTableName}
+              onChange={(e) => setNewTableName(e.target.value)}
+              placeholder="Table Name (optional, e.g. Friday Night Crew)"
+              maxLength={40}
+              style={{
+                width: '100%',
+                padding: '9px 12px',
+                borderRadius: 8,
+                border: '1px solid var(--stone-border)',
+                background: '#11141c',
+                color: '#f8fafc',
+                fontSize: '0.92rem',
+                marginBottom: 12,
+              }}
+            />
             <div style={{ display: 'flex', gap: 8, marginBottom: 16, flexWrap: 'wrap' }}>
               <button
                 className={`btn ${createMode === 'CAMPAIGN' ? 'btn-gold' : ''}`}
@@ -657,7 +848,11 @@ export const LobbyScreen: React.FC<Props> = ({
             <button
               className="btn btn-gold"
               style={{ width: '100%' }}
-              onClick={() => requireConsent(() => onCreateRoom(playerName, createMode, selectedHero))}
+              onClick={() =>
+                requireConsent(() =>
+                  onCreateRoom(playerName, createMode, selectedHero, newTableName.trim() || undefined)
+                )
+              }
             >
               <Swords size={16} />{' '}
               {selectedHero ? `Create Room with ${selectedHero.name}` : 'Create Room'}
@@ -724,54 +919,7 @@ export const LobbyScreen: React.FC<Props> = ({
               </div>
             ) : (
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 10 }}>
-              {savedCampaigns.map((c) => (
-                <div
-                  key={c.roomCode}
-                  style={{
-                    padding: 12,
-                    borderRadius: 8,
-                    background: '#11141c',
-                    border: '1px solid var(--stone-border)',
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    gap: 10,
-                  }}
-                >
-                  <div style={{ fontSize: '0.82rem' }}>
-                    <strong style={{ color: 'var(--gold-bright)' }}>Room {c.roomCode}</strong> • Lv {c.avgLevel} • {c.gold}g • {c.clearedDungeons}/4 Dungeons
-                    <div style={{ fontSize: '0.74rem', color: '#94a3b8', marginTop: 2 }}>{c.partySummary}</div>
-                  </div>
-                  <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
-                    <button
-                      className="btn btn-gold"
-                      style={{ padding: '6px 12px', fontSize: '0.78rem' }}
-                      onClick={() =>
-                        requireConsent(() => onLoadCampaign(c.roomCode, playerName, c.hostToken))
-                      }
-                    >
-                      Resume
-                    </button>
-                    <button
-                      type="button"
-                      className="btn"
-                      style={{ padding: '6px 8px', color: '#fca5a5' }}
-                      title="Forget saved campaign on this device"
-                      aria-label={`Remove saved campaign ${c.roomCode}`}
-                      onClick={() =>
-                        setPendingDelete({
-                          kind: 'CAMPAIGN',
-                          id: c.roomCode,
-                          title: `Delete Saved Realm "${c.roomCode}"?`,
-                          subtitle: `Lv ${c.avgLevel} • ${c.gold}g • ${c.clearedDungeons}/4 Dungeons (${c.partySummary})`,
-                        })
-                      }
-                    >
-                      <Trash2 size={14} />
-                    </button>
-                  </div>
-                </div>
-              ))}
+              {savedCampaigns.map((c) => renderSavedTableCard(c))}
             </div>
             )}
           </div>
@@ -805,7 +953,7 @@ export const LobbyScreen: React.FC<Props> = ({
       <div className="stone-panel" style={{ padding: 22, marginBottom: 20, display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 16 }}>
         <div>
           <div style={{ fontSize: '0.78rem', color: '#94a3b8', textTransform: 'uppercase' }}>
-            Table Room Code
+            {room.tableName ? `${room.tableName} • Room Code` : 'Table Room Code'}
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <span className="font-display" style={{ fontSize: '1.9rem', color: 'var(--gold-bright)', fontWeight: 800 }}>

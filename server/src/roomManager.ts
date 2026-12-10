@@ -120,7 +120,8 @@ export class RoomManager {
   createRoom(
     playerName: string,
     mode: GameMode,
-    rawHero?: unknown
+    rawHero?: unknown,
+    tableName?: string
   ): { room: GameRoomState; playerId: string; hostToken: string } {
     let code = generateRoomCode();
     while (this.rooms.has(code)) {
@@ -128,17 +129,20 @@ export class RoomManager {
     }
     const playerId = uid('plr');
     const hostToken = `${uid('htok')}_${uid('sec')}`;
+    const cleanHost = playerName.trim() || 'Adventurer';
+    const cleanTableName = (tableName ?? '').trim().slice(0, 40) || `${cleanHost}'s Table`;
     const encounter = buildRoomEncounter(0, mode === 'DUNGEON' ? 3 : 1, 1);
 
     const room: GameRoomState = {
       roomCode: code,
+      tableName: cleanTableName,
       hostToken,
       mode,
       phase: 'LOBBY',
       players: [
         {
           playerId,
-          name: playerName.trim() || 'Adventurer',
+          name: cleanHost,
           connected: true,
           isHost: true,
         },
@@ -163,15 +167,17 @@ export class RoomManager {
     if (rawHero) {
       this.importSavedHero(code, playerId, rawHero);
     }
+    saveCampaignToDisk(room);
     return { room, playerId, hostToken };
   }
 
   quickStartRoom(
     playerName: string,
     classId: HeroClassId,
-    rawHero?: unknown
+    rawHero?: unknown,
+    tableName?: string
   ): { ok: true; room: GameRoomState; playerId: string; hostToken: string } | { ok: false; reason: string } {
-    const { room, playerId, hostToken } = this.createRoom(playerName, 'CAMPAIGN');
+    const { room, playerId, hostToken } = this.createRoom(playerName, 'CAMPAIGN', undefined, tableName);
     const presets: Record<HeroClassId, Omit<HeroDraftInput, 'isAiCompanion'>> = {
       WARRIOR: {
         name: playerName.trim() || 'Kaelen',

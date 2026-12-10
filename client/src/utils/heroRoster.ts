@@ -114,7 +114,9 @@ export function parseHeroJsonText(text: string): Hero | null {
 
 export interface PrivateSavedCampaign {
   roomCode: string;
-  hostToken: string;
+  tableName?: string;
+  role?: 'HOST' | 'GUEST';
+  hostToken?: string;
   partySummary: string;
   avgLevel: number;
   gold: number;
@@ -147,7 +149,7 @@ export function loadMyCampaigns(): PrivateSavedCampaign[] {
     const parsed = JSON.parse(raw) as PrivateSavedCampaign[];
     if (!Array.isArray(parsed)) return [];
     return parsed
-      .filter((c) => c && typeof c.roomCode === 'string' && typeof c.hostToken === 'string')
+      .filter((c) => c && typeof c.roomCode === 'string')
       .sort((a, b) => b.savedAt.localeCompare(a.savedAt));
   } catch {
     return [];
@@ -156,7 +158,7 @@ export function loadMyCampaigns(): PrivateSavedCampaign[] {
 
 export function upsertMyCampaign(entry: PrivateSavedCampaign): void {
   const existing = loadMyCampaigns().filter((c) => c.roomCode !== entry.roomCode);
-  const next = [entry, ...existing].slice(0, 8);
+  const next = [entry, ...existing].slice(0, 12);
   try {
     localStorage.setItem(CAMPAIGNS_STORAGE_KEY, JSON.stringify(next));
   } catch {
@@ -168,6 +170,25 @@ export function upsertMyCampaign(entry: PrivateSavedCampaign): void {
       // ignore
     }
   }
+}
+
+export function renameMyCampaign(roomCode: string, tableName: string): PrivateSavedCampaign[] {
+  const clean = tableName.trim().slice(0, 40);
+  const next = loadMyCampaigns().map((c) =>
+    c.roomCode === roomCode
+      ? {
+          ...c,
+          tableName: clean || undefined,
+          snapshot: c.snapshot ? { ...c.snapshot, tableName: clean || c.snapshot.tableName } : undefined,
+        }
+      : c
+  );
+  try {
+    localStorage.setItem(CAMPAIGNS_STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    // ignore
+  }
+  return next;
 }
 
 export function deleteMyCampaign(roomCode: string): PrivateSavedCampaign[] {

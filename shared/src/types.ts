@@ -654,6 +654,8 @@ export interface ChatMessage {
 
 export interface GameRoomState {
   roomCode: string;
+  /** Optional custom name for the table (e.g. "Friday Night Crew") */
+  tableName?: string;
   /** Secret creator token stored on disk; stripped before broadcasting room:state */
   hostToken?: string;
   mode: GameMode;
