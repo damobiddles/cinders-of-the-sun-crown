@@ -151,12 +151,25 @@ export function getHeroAllAbilities(hero: Hero): Ability[] {
   const baseAbilities = hero.abilities.map((ab) => ({ ...ab }));
 
   let extraWeaponStrike: Ability | null = null;
-  if (equippedWeapon && !equippedWeapon.grantedAbility) {
+  if (equippedWeapon) {
     const inferred = inferWeaponAttackKind(equippedWeapon);
-    const weaponDie: EffortDie =
-      equippedWeapon.rarity === 'GOLD' || equippedWeapon.rarity === 'PURPLE' ? 8 : 6;
-    const primaryIdx = baseAbilities.findIndex(
-      (a) => a.kind === 'MELEE' || a.kind === 'BALLISTIC' || a.kind === 'RANGED_SPELL'
+    const classPrimaryStat: Record<Hero['classId'], StatKey> = {
+      WARRIOR: 'STR',
+      RANGER: 'DEX',
+      MAGE: 'INT',
+      CLERIC: 'WIS',
+    };
+    const isMagicalRarity =
+      equippedWeapon.rarity === 'PURPLE' || equippedWeapon.rarity === 'GOLD';
+    const altStat = classPrimaryStat[hero.classId];
+    const chosenStat: StatKey =
+      isMagicalRarity && getHeroStat(hero, altStat) > getHeroStat(hero, inferred.stat)
+        ? altStat
+        : inferred.stat;
+
+    const weaponDie: EffortDie = isMagicalRarity ? 8 : 6;
+    const matchingStarterIdx = baseAbilities.findIndex(
+      (a) => a.kind === inferred.kind && a.cooldownMax === 0
     );
     const steal = getHeroLifesteal(hero);
     const crit = getHeroCritThreshold(hero);
@@ -166,11 +179,12 @@ export function getHeroAllAbilities(hero: Hero): Ability[] {
     if (crit < 20) extras.push(`Crit ${crit}+`);
     const bonusNote = extras.length > 0 ? ` (${extras.join(' • ')})` : '';
 
-    if (primaryIdx !== -1 && baseAbilities[primaryIdx].kind === inferred.kind) {
-      const base = baseAbilities[primaryIdx];
-      baseAbilities[primaryIdx] = {
+    if (matchingStarterIdx !== -1) {
+      const base = baseAbilities[matchingStarterIdx];
+      baseAbilities[matchingStarterIdx] = {
         ...base,
         name: equippedWeapon.name,
+        stat: chosenStat,
         effortDie: weaponDie > base.effortDie ? weaponDie : base.effortDie,
         description: `${equippedWeapon.description}${bonusNote}`,
       };
@@ -179,7 +193,7 @@ export function getHeroAllAbilities(hero: Hero): Ability[] {
         id: `equipped_weapon_${equippedWeapon.id}`,
         name: equippedWeapon.name,
         kind: inferred.kind,
-        stat: inferred.stat,
+        stat: chosenStat,
         effortDie: weaponDie,
         targetScope: 'ENEMY',
         difficultyOffset: 0,

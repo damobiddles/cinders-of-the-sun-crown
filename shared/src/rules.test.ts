@@ -1489,5 +1489,55 @@ describe('Four Zones & ICRPG Rules Engine', () => {
     if (shotRes.ok) {
       assert.ok(shotRes.event.summary.includes('shoots'));
     }
+
+    // Mage equipping a Purple Vampiric Longsword WITH grantedAbility (Dawnbreaker Nova):
+    // replaces Runed Staff with a 0-cooldown d8 INT/STR melee strike AND keeps Dawnbreaker Nova!
+    const mage = createHeroFromDraft(
+      {
+        name: 'Orin',
+        classId: 'MAGE',
+        isAiCompanion: false,
+        bonusStat1: 'INT',
+        bonusStat2: 'WIS',
+        startingLootId: 'aether_focus',
+      },
+      'p1'
+    );
+    applyLootToHero(
+      mage,
+      {
+        id: 'vamp_dawn_sword',
+        name: 'Vampiric Longsword of the Dawn',
+        slot: 'WEAPON',
+        rarity: 'PURPLE',
+        description: '+2 ATK, +2 DMG, Lifesteal +2',
+        meleeAttackBonus: 2,
+        effortBonus: 2,
+        lifestealOnHit: 2,
+        grantedAbility: {
+          id: 'dawnbreaker_nova',
+          name: 'Dawnbreaker Nova',
+          kind: 'RANGED_SPELL',
+          stat: 'INT',
+          effortDie: 10,
+          targetScope: 'ENEMY_LANE',
+          difficultyOffset: 0,
+          bonusDamage: 2,
+          cooldownMax: 2,
+          cooldownRemaining: 0,
+          description: 'Radiant blast hitting an enemy lane.',
+        },
+      },
+      true
+    );
+    const mageAb = getHeroAllAbilities(mage);
+    assert.equal(mageAb.some((a) => a.name === 'Runed Staff'), false, 'Runed Staff should be replaced by equipped sword');
+    const mageSword = mageAb.find((a) => a.name === 'Vampiric Longsword of the Dawn');
+    assert.ok(mageSword, 'Equipped Purple sword with grantedAbility must still grant its 0-cooldown melee swing');
+    assert.equal(mageSword!.kind, 'MELEE');
+    assert.equal(mageSword!.effortDie, 8);
+    assert.equal(mageSword!.stat, 'INT', 'Purple magical sword should use Mage INT when higher than STR');
+    assert.ok(mageAb.some((a) => a.name === 'Dawnbreaker Nova'), 'Granted ability should still appear alongside sword swing');
+    assert.ok(mageAb.some((a) => a.name === 'Arcane Bolt'), 'Mage spells should remain intact');
   });
 });
