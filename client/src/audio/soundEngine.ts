@@ -125,7 +125,7 @@ class SoundEngine {
     const ctx = this.ensureContext();
     if (!ctx) return;
     this.fanfareLoading = true;
-    void fetch('/assets/audio/sfx-victory.mp3')
+    void fetch('/assets/audio/sfx-victory-full.mp3')
       .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error('fetch failed'))))
       .then((buf) => ctx.decodeAudioData(buf))
       .then((decoded) => {
@@ -340,7 +340,7 @@ class SoundEngine {
 
     // Fallback to HTMLAudioElement if buffer hasn't decoded yet (and preload for next time)
     this.preloadVictoryBuffer();
-    const audio = new Audio('/assets/audio/sfx-victory.mp3');
+    const audio = new Audio('/assets/audio/sfx-victory-full.mp3');
     audio.volume = 0.65;
     this.fanfareAudio = audio;
     audio.addEventListener('ended', finish, { once: true });
