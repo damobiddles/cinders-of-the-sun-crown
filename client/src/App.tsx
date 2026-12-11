@@ -1,6 +1,8 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import {
+  canHeroUseAbility,
   getEffectiveAC,
+  getHeroAllAbilities,
   getValidEnemyTargetsForHero,
   isRangedProtected,
   type Ability,
@@ -26,7 +28,7 @@ import { LootDraftModal } from './components/LootDraftModal.tsx';
 import { Dice3DOverlay } from './components/Dice3DOverlay.tsx';
 import { AtmosphereLayer } from './components/AtmosphereLayer.tsx';
 import { DungeonFloorplan } from './components/DungeonFloorplan.tsx';
-import { TurnOrderRibbon } from './components/TurnOrderRibbon.tsx';
+import { TurnOrderRibbon, type CombatSpeedMode } from './components/TurnOrderRibbon.tsx';
 import { OverlandEventModal } from './components/OverlandEventModal.tsx';
 import { BleakmoorNpcModal } from './components/BleakmoorNpcModal.tsx';
 import { PartyPresenceBar } from './components/PartyPresenceBar.tsx';
@@ -123,6 +125,26 @@ export default function App() {
   const [cookieConsent, setCookieConsentState] = useState<CookieConsentValue>(() => getCookieConsent());
   const [cookieSettingsOpen, setCookieSettingsOpen] = useState(false);
   const [netStats, setNetStats] = useState<NetStats>({ status: 'offline', rttMs: null, clockOffsetMs: 0 });
+  const [combatSpeed, setCombatSpeed] = useState<CombatSpeedMode>(() => {
+    try {
+      const saved = localStorage.getItem('fz_combatSpeed');
+      if (saved === 'NORMAL' || saved === 'FAST' || saved === 'BOARD') return saved;
+    } catch {
+      // ignore storage errors
+    }
+    return 'NORMAL';
+  });
+  const combatSpeedRef = useRef<CombatSpeedMode>(combatSpeed);
+  const handleChangeCombatSpeed = useCallback((mode: CombatSpeedMode) => {
+    combatSpeedRef.current = mode;
+    setCombatSpeed(mode);
+    try {
+      localStorage.setItem('fz_combatSpeed', mode);
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+  const prevTurnAudioKeyRef = useRef<string | null>(null);
   const [sheetHeroId, setSheetHeroId] = useState<string | null>(null);
   const [diceEvent, setDiceEvent] = useState<CombatEvent | null>(null);
   const [duelQueue, setDuelQueue] = useState<CombatEvent[]>([]);
@@ -516,16 +538,49 @@ export default function App() {
 
       if (latest && hasNewCombatEvents) {
         const clashEvents = incomingClashEvents;
-        if (clashEvents.length > 0) {
+        const isBoardMode = combatSpeedRef.current === 'BOARD';
+        const bossEnemyIds = new Set(nextRoom.enemies.filter((e) => e.isBoss).map((e) => e.id));
+        const modalClashEvents = isBoardMode
+          ? clashEvents.filter(
+              (ev) =>
+                Boolean(ev.isCrit || ev.isFinalBlow) ||
+                (ev.actorSide === 'ENEMY' && Boolean(ev.actorId && bossEnemyIds.has(ev.actorId)))
+            )
+          : clashEvents;
+        const skippedBoardClashes = isBoardMode
+          ? clashEvents.filter((ev) => !modalClashEvents.includes(ev))
+          : [];
+
+        if (modalClashEvents.length > 0) {
           setDuelQueue((prev) => {
             const seenIds = new Set(prev.map((e) => e.id));
-            const additions = clashEvents.filter((e) => !seenIds.has(e.id));
+            const additions = modalClashEvents.filter((e) => !seenIds.has(e.id));
             return additions.length > 0 ? [...prev, ...additions] : prev;
           });
+        } else if (skippedBoardClashes.length > 0 && nextRoom.awaitingClashAck) {
+          // Board-Only mode: resolve routine swings directly on the board, then auto-advance server turn!
+          const lastBoardEvt = skippedBoardClashes[skippedBoardClashes.length - 1];
+          const targetPortrait =
+            lastBoardEvt.actorSide === 'ENEMY'
+              ? nextRoom.heroes.find((h) => h.id === lastBoardEvt.targetId)?.portraitId
+              : undefined;
+          soundEngine.playCombatEvent(lastBoardEvt, {
+            skipDuelCheck: true,
+            targetHeroPortraitId: targetPortrait,
+          });
+          scheduleTimer(
+            'boardAutoContinue',
+            () => {
+              getSocket().emit('combat:continueClash', () => {});
+            },
+            440
+          );
         }
 
-        const primaryEvt = clashEvents[clashEvents.length - 1] ?? latest;
-        soundEngine.playCombatEvent(primaryEvt);
+        const primaryEvt = modalClashEvents[modalClashEvents.length - 1] ?? latest;
+        if (skippedBoardClashes.length === 0) {
+          soundEngine.playCombatEvent(primaryEvt);
+        }
 
         if (primaryEvt.d20Roll !== undefined || primaryEvt.effortRoll !== undefined) {
           setDiceEvent(primaryEvt);
@@ -586,8 +641,13 @@ export default function App() {
           );
         }
 
-        // Projectile / slash streak
-        if (latest.actorId && latest.targetId && latest.actorId !== latest.targetId) {
+        // Projectile / slash / AoE streak on the board
+        const vfxTargets = latest.targetIds?.length
+          ? latest.targetIds
+          : latest.targetId
+            ? [latest.targetId]
+            : [];
+        if (latest.actorId && vfxTargets.length > 0 && latest.actorId !== vfxTargets[0]) {
           const color =
             latest.actorSide === 'ENEMY'
               ? '#ef4444'
@@ -598,13 +658,21 @@ export default function App() {
                   : latest.vfxKind === 'BALLISTIC'
                     ? '#34d399'
                     : '#f87171';
+          const dur = latest.actorSide === 'ENEMY' ? 750 : 620;
           setActiveVfx({
             id: latest.id,
             fromId: latest.actorId,
-            toId: latest.targetId,
+            toId: vfxTargets[0],
+            targetIds: vfxTargets,
+            vfxKind: latest.vfxKind,
             color,
-            durationMs: latest.actorSide === 'ENEMY' ? 2100 : 750,
+            durationMs: dur,
           });
+          scheduleTimer(
+            'activeVfx',
+            () => setActiveVfx((cur) => (cur?.id === latest.id ? null : cur)),
+            dur
+          );
         }
 
         // Target popups & hit-shake
@@ -893,6 +961,99 @@ export default function App() {
 
   const showCookieBanner = cookieConsent === null || cookieSettingsOpen;
 
+  // Warm two-note chime when control transitions to your character's turn in combat
+  useEffect(() => {
+    if (!room || room.phase !== 'COMBAT') {
+      prevTurnAudioKeyRef.current = null;
+      return;
+    }
+    const actor = room.turnOrder[room.activeTurnIndex];
+    if (!actor || actor.side !== 'HERO') return;
+    const hero = room.heroes.find((h) => h.id === actor.id);
+    if (!hero) return;
+    const roomHost = room.players.some((p) => p.playerId === playerId && p.isHost);
+    const roomLeader = room.leaderPlayerId === playerId || (!room.leaderPlayerId && roomHost);
+    const mine =
+      (hero.ownerPlayerId === playerId && !hero.isAiCompanion) ||
+      ((roomLeader || roomHost) && hero.isAiCompanion);
+    const key = `${room.room.round}_${room.activeTurnIndex}_${hero.id}`;
+    if (mine && prevTurnAudioKeyRef.current && prevTurnAudioKeyRef.current !== key) {
+      soundEngine.playTurnStart();
+    }
+    prevTurnAudioKeyRef.current = key;
+  }, [room, playerId]);
+
+  // Combat keyboard shortcuts: 1-5 arm ability, P potion, R recovery, E end turn, Esc disarm
+  useEffect(() => {
+    if (!room || room.phase !== 'COMBAT') return;
+    if (duelQueue.length > 0 || pendingVictory || room.pendingFateRolls || sheetHeroId || showRules || showCodex || showBugReport) {
+      return;
+    }
+    const actor = room.turnOrder[room.activeTurnIndex];
+    if (!actor || actor.side !== 'HERO') return;
+    const hero = room.heroes.find((h) => h.id === actor.id);
+    if (!hero) return;
+    const roomHost = room.players.some((p) => p.playerId === playerId && p.isHost);
+    const roomLeader = room.leaderPlayerId === playerId || (!room.leaderPlayerId && roomHost);
+    const mine =
+      (hero.ownerPlayerId === playerId && !hero.isAiCompanion) ||
+      ((roomLeader || roomHost) && hero.isAiCompanion);
+    if (!mine) return;
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)) {
+        return;
+      }
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+
+      const k = e.key.toLowerCase();
+      if (k === 'escape') {
+        setSelectedAbility(null);
+        return;
+      }
+      if (k >= '1' && k <= '5') {
+        const idx = Number(k) - 1;
+        const abilities = getHeroAllAbilities(hero);
+        const ab = abilities[idx];
+        if (!ab) return;
+        const check = canHeroUseAbility(hero, ab);
+        if (!check.ok) return;
+        e.preventDefault();
+        setSelectedAbility((cur) => {
+          if (cur?.id === ab.id) return null;
+          soundEngine.playAbilityArm();
+          return ab;
+        });
+        return;
+      }
+      if (k === 'p' && hero.potions && hero.potions.length > 0 && !hero.potionUsedThisTurn) {
+        e.preventDefault();
+        getSocket().emit(
+          'hero:drinkPotion',
+          { heroId: hero.id, potionId: hero.potions[0].id },
+          (r: { ok: boolean; error?: string }) => {
+            if (r?.ok) soundEngine.playPotion();
+            showError(r?.error);
+          }
+        );
+        return;
+      }
+      if (k === 'r' && hero.actionRemaining > 0) {
+        e.preventDefault();
+        getSocket().emit('combat:recovery', (r: { ok: boolean; error?: string }) => showError(r?.error));
+        return;
+      }
+      if (k === 'e') {
+        e.preventDefault();
+        getSocket().emit('combat:endTurn', (r: { ok: boolean; error?: string }) => showError(r?.error));
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [room, playerId, duelQueue.length, pendingVictory, sheetHeroId, showRules, showCodex, showBugReport]);
+
   if (!room || room.phase === 'LOBBY') {
     return (
       <>
@@ -1005,11 +1166,35 @@ export default function App() {
     room.room.hazard && room.room.hazard.nextTriggerRound <= room.room.round + 1
   );
 
+  const primaryAttackAbility: Ability | null = (() => {
+    if (!activeHero || !canControlActive || activeHero.actionRemaining <= 0) return null;
+    const allAbs = getHeroAllAbilities(activeHero);
+    const equippedWeapon = activeHero.loot.find((i) => i.slot === 'WEAPON');
+    // Prefer equipped weapon attack if usable from current zone
+    if (equippedWeapon) {
+      const wepAb = allAbs.find(
+        (ab) =>
+          (ab.id === `equipped_weapon_${equippedWeapon.id}` || ab.name === equippedWeapon.name) &&
+          (ab.targetScope === 'ENEMY' || ab.targetScope === 'ENEMY_LANE') &&
+          canHeroUseAbility(activeHero, ab).ok
+      );
+      if (wepAb) return wepAb;
+    }
+    return (
+      allAbs.find(
+        (ab) =>
+          (ab.targetScope === 'ENEMY' || ab.targetScope === 'ENEMY_LANE') &&
+          canHeroUseAbility(activeHero, ab).ok
+      ) ?? null
+    );
+  })();
+
   const handleSelectAbility = (ability: Ability | null) => {
     if (!ability) {
       setSelectedAbility(null);
       return;
     }
+    soundEngine.playAbilityArm();
     if (ability.targetScope === 'SELF') {
       getSocket().emit(
         'combat:useAbility',
@@ -1068,6 +1253,7 @@ export default function App() {
             queueRemaining={Math.max(0, duelQueue.length - 1)}
             enemies={room.enemies}
             heroes={room.heroes}
+            speedMode={combatSpeed === 'FAST' || combatSpeed === 'BOARD' ? 'FAST' : 'NORMAL'}
             canContinue={canContinueClash}
             continueOwnerLabel={continueOwnerLabel}
             onImpact={(evt) => {
@@ -1500,8 +1686,11 @@ export default function App() {
           <TurnOrderRibbon
             turnOrder={room.turnOrder}
             activeTurnIndex={room.activeTurnIndex}
+            roundNumber={room.room.round}
             heroes={room.heroes}
             enemies={room.enemies}
+            combatSpeed={combatSpeed}
+            onChangeCombatSpeed={handleChangeCombatSpeed}
           />
         )}
 
@@ -1599,22 +1788,26 @@ export default function App() {
             heroes={room.heroes}
             enemies={room.enemies}
             roomIndex={room.room.roomIndex}
+            roomTarget={room.room.targetNumber}
             activeHero={activeHero}
             activeEnemyId={activeEnemyId}
             underAttackUnitId={underAttackUnitId}
             canControlActive={canControlActive}
             selectedAbility={selectedAbility}
+            primaryAttackAbility={primaryAttackAbility}
             popups={popups}
             hitUnitIds={hitUnitIds}
             activeVfx={activeVfx}
-            onMoveToZone={(zone: PlayerZone) =>
+            onMoveToZone={(zone: PlayerZone) => {
+              setSelectedAbility(null);
               getSocket().emit('combat:move', { zone }, (r: { ok: boolean; error?: string }) =>
                 showError(r?.error)
-              )
-            }
+              );
+            }}
             onTargetEnemy={(enemyId: string) => {
-              if (!selectedAbility) return;
-              const abId = selectedAbility.id;
+              const ab = selectedAbility ?? primaryAttackAbility;
+              if (!ab) return;
+              const abId = ab.id;
               setSelectedAbility(null);
               getSocket().emit(
                 'combat:useAbility',
@@ -1643,6 +1836,7 @@ export default function App() {
             canControl={canControlActive}
             isBossFight={room.enemies.some((e) => e.isBoss && e.hp > 0)}
             selectedAbility={selectedAbility}
+            primaryAttackAbility={primaryAttackAbility}
             onSelectAbility={handleSelectAbility}
             onDrinkPotion={(heroId, potionId) =>
               getSocket().emit(
@@ -1665,9 +1859,10 @@ export default function App() {
               )
             }
             onSpendHeroCoin={(mode) =>
-              getSocket().emit('combat:heroCoin', { mode }, (r: { ok: boolean; error?: string }) =>
-                showError(r?.error)
-              )
+              getSocket().emit('combat:heroCoin', { mode }, (r: { ok: boolean; error?: string }) => {
+                if (r?.ok) soundEngine.playHeroCoin();
+                showError(r?.error);
+              })
             }
             onEndTurn={() =>
               getSocket().emit('combat:endTurn', (r: { ok: boolean; error?: string }) =>

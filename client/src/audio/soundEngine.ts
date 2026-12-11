@@ -77,7 +77,9 @@ class SoundEngine {
   private currentAmbienceState: AmbienceState = 'NONE';
   private musicAudio: HTMLAudioElement | null = null;
   private ambienceAudio: HTMLAudioElement | null = null;
-  private activeSfxAudio: HTMLAudioElement | null = null;
+  private activeSfxPool: HTMLAudioElement[] = [];
+  private musicDuckTimer: ReturnType<typeof setTimeout> | null = null;
+  private musicBaseVolume = 0.26;
   private fanfareAudio: HTMLAudioElement | null = null;
   private fanfareSource: AudioBufferSourceNode | null = null;
   private fanfareBuffer: AudioBuffer | null = null;
@@ -153,6 +155,10 @@ class SoundEngine {
   setMuted(muted: boolean): void {
     this.muted = muted;
     if (muted) {
+      for (const sfx of this.activeSfxPool) {
+        sfx.pause();
+      }
+      this.activeSfxPool = [];
       if (this.fanfareAudio) this.fanfareAudio.pause();
       if (this.deathWhispersAudio) this.deathWhispersAudio.pause();
       if (this.fanfareSource) {
@@ -278,14 +284,40 @@ class SoundEngine {
 
   private playClip(url: string, volume = 0.5): void {
     if (this.muted || !this.unlocked) return;
-    if (this.activeSfxAudio) {
-      this.activeSfxAudio.pause();
-      this.activeSfxAudio.currentTime = 0;
+    // Polyphonic SFX pool (up to 6 overlapping channels) so clashes, roars & hurt sounds never cut each other off!
+    if (this.activeSfxPool.length >= 6) {
+      const oldest = this.activeSfxPool.shift();
+      if (oldest) {
+        oldest.pause();
+        oldest.currentTime = 0;
+      }
     }
     const audio = new Audio(url);
-    audio.volume = volume;
-    this.activeSfxAudio = audio;
-    void audio.play().catch(() => {});
+    audio.volume = Math.max(0, Math.min(1, volume));
+    const cleanup = () => {
+      const idx = this.activeSfxPool.indexOf(audio);
+      if (idx !== -1) this.activeSfxPool.splice(idx, 1);
+    };
+    audio.addEventListener('ended', cleanup, { once: true });
+    audio.addEventListener('error', cleanup, { once: true });
+    this.activeSfxPool.push(audio);
+    void audio.play().catch(cleanup);
+  }
+
+  /** Smoothly dip combat music briefly so Crits, Hero Coins & heavy impacts punch through cleanly */
+  duckMusic(durationMs = 900, duckVolume = 0.1): void {
+    if (this.muted || !this.musicAudio || this.musicAudio.paused) return;
+    if (this.musicDuckTimer) {
+      clearTimeout(this.musicDuckTimer);
+      this.musicDuckTimer = null;
+    }
+    this.musicAudio.volume = Math.min(this.musicBaseVolume, duckVolume);
+    this.musicDuckTimer = setTimeout(() => {
+      this.musicDuckTimer = null;
+      if (this.musicAudio && !this.muted) {
+        this.musicAudio.volume = this.musicBaseVolume;
+      }
+    }, durationMs);
   }
 
   playWarHorn(): void {
@@ -388,6 +420,136 @@ class SoundEngine {
 
   playIceSpell(): void {
     this.playClip('/assets/audio/sfx-ice-spell.mp3', 0.52);
+  }
+
+  playZoneMove(): void {
+    this.playClip('/assets/audio/sfx-move-step.mp3', 0.42);
+  }
+
+  playHeroCoin(): void {
+    this.duckMusic(1100, 0.11);
+    this.playClip('/assets/audio/sfx-hero-coin.mp3', 0.54);
+  }
+
+  /** Crisp subtle unsheathe / lock-on click when arming a combat ability */
+  playAbilityArm(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(640, now);
+    osc.frequency.exponentialRampToValueAtTime(1180, now + 0.055);
+    gain.gain.setValueAtTime(0.08, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.065);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.07);
+  }
+
+  /** Warm two-note chime when control transitions to your character's turn */
+  playTurnStart(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    [523.25, 659.25].forEach((freq, idx) => {
+      const t = now + idx * 0.095;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, t);
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(0.11, t + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.28);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.3);
+    });
+  }
+
+  /** Synthesized bowstring twang + arrow whistle for ballistic ranged attacks */
+  playBowShot(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    // 1) Taut bowstring twang
+    const twang = ctx.createOscillator();
+    const tGain = ctx.createGain();
+    twang.type = 'sawtooth';
+    twang.frequency.setValueAtTime(190, now);
+    twang.frequency.exponentialRampToValueAtTime(92, now + 0.14);
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(900, now);
+    tGain.gain.setValueAtTime(0.18, now);
+    tGain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+    twang.connect(lp);
+    lp.connect(tGain);
+    tGain.connect(ctx.destination);
+    twang.start(now);
+    twang.stop(now + 0.17);
+
+    // 2) Crisp arrow air-whistle
+    const bufLen = Math.floor(ctx.sampleRate * 0.18);
+    const buf = ctx.createBuffer(1, bufLen, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < bufLen; i += 1) {
+      data[i] = (Math.random() * 2 - 1) * Math.sin((i / bufLen) * Math.PI);
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(2600, now + 0.03);
+    bp.frequency.exponentialRampToValueAtTime(1100, now + 0.2);
+    bp.Q.setValueAtTime(4.2, now + 0.03);
+    const nGain = ctx.createGain();
+    nGain.gain.setValueAtTime(0.22, now + 0.03);
+    nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.21);
+    src.connect(bp);
+    bp.connect(nGain);
+    nGain.connect(ctx.destination);
+    src.start(now + 0.03);
+  }
+
+  /** Deep sub-bass cinematic punch layered onto Crits and Final Blows */
+  playCritBassDrop(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(125, now);
+    osc.frequency.exponentialRampToValueAtTime(34, now + 0.42);
+    gain.gain.setValueAtTime(0.32, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.46);
+  }
+
+  /** Low ominous thump when a Zone AoE / Knockback / Pull triggers */
+  playZoneWarning(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(88, now);
+    osc.frequency.exponentialRampToValueAtTime(46, now + 0.35);
+    gain.gain.setValueAtTime(0.22, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.4);
   }
 
   /** Eerie binaural horror whispers loop for the dramatic d12 Fate Roll */
@@ -646,18 +808,29 @@ class SoundEngine {
     });
   }
 
-  playCombatEvent(evt: CombatEvent): void {
+  playCombatEvent(evt: CombatEvent, options?: { skipDuelCheck?: boolean; targetHeroPortraitId?: string }): void {
     if (this.muted) return;
 
-    const isDuelClash =
-      (evt.actorSide === 'HERO' || evt.actorSide === 'ENEMY') &&
-      Boolean(evt.targetId) &&
-      evt.vfxKind !== 'HEAL_PRAYER' &&
-      evt.vfxKind !== 'MOVE' &&
-      evt.vfxKind !== 'RECOVERY';
+    if (evt.vfxKind === 'MOVE') {
+      this.playZoneMove();
+      return;
+    }
 
-    // Duel Clash audio (dice clatter + sword clash + pain) syncs cleanly inside DuelClashOverlay
+    const isDuelClash =
+      !options?.skipDuelCheck &&
+      (evt.actorSide === 'HERO' || evt.actorSide === 'ENEMY') &&
+      Boolean(evt.targetId || evt.targetIds?.[0]) &&
+      evt.vfxKind !== 'HEAL_PRAYER' &&
+      evt.vfxKind !== 'RECOVERY' &&
+      evt.vfxKind !== 'HAZARD';
+
+    // Duel Clash audio (dice clatter + impact + pain) syncs cleanly inside DuelClashOverlay
     if (isDuelClash) return;
+
+    if (options?.skipDuelCheck && (evt.actorSide === 'HERO' || evt.actorSide === 'ENEMY') && (evt.targetId || evt.targetIds?.[0])) {
+      this.playClashImpact(evt, options.targetHeroPortraitId);
+      return;
+    }
 
     if (evt.d20Roll !== undefined || evt.effortRoll !== undefined) {
       this.playDiceRoll();
@@ -723,6 +896,12 @@ class SoundEngine {
     if (lower.includes('bear') || lower.includes('grimfang') || lower.includes('boar')) {
       return '/assets/audio/sfx-bear.mp3';
     }
+    if (lower.includes('drake') || lower.includes('dragon') || lower.includes('wyrm') || lower.includes('ogre')) {
+      return '/assets/audio/sfx-drake-roar.mp3';
+    }
+    if (lower.includes('belcher') || lower.includes('plague')) {
+      return '/assets/audio/sfx-dark-impact.mp3';
+    }
     if (lower.includes('valkor') || lower.includes('skarr') || lower.includes('kragos') || lower.includes('ignis')) {
       return '/assets/audio/sfx-boss-roar.mp3';
     }
@@ -763,31 +942,59 @@ class SoundEngine {
     if (this.muted) return;
 
     if (!evt.isHit) {
-      // Crisp parry / glancing steel on a miss
-      this.playClip('/assets/audio/sfx-sword-clash.mp3', 0.34);
+      // Crisp blade-swing / miss whoosh (distinct from a solid hit!)
+      if (evt.vfxKind === 'BALLISTIC') {
+        this.playBowShot();
+      } else {
+        this.playClip('/assets/audio/sfx-blade-whoosh.mp3', 0.44);
+      }
       return;
     }
 
+    const isMultiTarget = Boolean(evt.targetIds && evt.targetIds.length > 1);
+
     if (evt.isFinalBlow) {
-      // Heavy steel clash + warcry on the killing blow; full Victory Fanfare plays when Battle Victory opens
-      this.playClip('/assets/audio/sfx-sword-clash.mp3', 0.62);
-      setTimeout(() => this.playClip('/assets/audio/sfx-warcry.mp3', 0.55), 180);
+      // Heavy bass drop + steel clash + warcry on the killing blow; full Victory Fanfare plays via onFinalBlowImpact
+      this.duckMusic(1100, 0.08);
+      this.playCritBassDrop();
+      if (evt.vfxKind === 'BALLISTIC') {
+        this.playBowShot();
+      } else {
+        this.playClip('/assets/audio/sfx-sword-clash.mp3', 0.62);
+      }
+      setTimeout(() => this.playClip('/assets/audio/sfx-warcry.mp3', 0.55), 160);
       return;
     }
 
     if (evt.actorSide === 'ENEMY') {
       this.playClip(this.getMonsterSfxUrl(evt.actorName), 0.54);
+      if (isMultiTarget) {
+        this.duckMusic(850, 0.11);
+        this.playZoneWarning();
+        setTimeout(() => this.playClip('/assets/audio/sfx-dark-impact.mp3', 0.48), 90);
+      }
     } else if (evt.isCrit) {
-      this.playClip('/assets/audio/sfx-sword-clash.mp3', 0.62);
+      this.duckMusic(950, 0.1);
+      this.playCritBassDrop();
+      if (evt.vfxKind === 'BALLISTIC') {
+        this.playBowShot();
+      } else {
+        this.playClip('/assets/audio/sfx-sword-clash.mp3', 0.62);
+      }
       const yell = Math.random() < 0.5 ? '/assets/audio/sfx-warcry.mp3' : '/assets/audio/sfx-knight-yell.mp3';
       setTimeout(() => this.playClip(yell, 0.52), 140);
+    } else if (evt.vfxKind === 'BALLISTIC') {
+      this.playBowShot();
     } else if (evt.vfxKind === 'RANGED_SPELL') {
       const isFrost = /\b(frost|ice|blizzard|chill|glacial|freeze|cold)\b/i.test(evt.summary);
-      this.playClip(isFrost ? '/assets/audio/sfx-ice-spell.mp3' : '/assets/audio/sfx-spell-arcane.mp3', 0.5);
+      this.playClip(isFrost ? '/assets/audio/sfx-ice-spell.mp3' : '/assets/audio/sfx-spell-arcane.mp3', 0.52);
+      if (isMultiTarget) {
+        setTimeout(() => this.playClip('/assets/audio/sfx-dark-impact.mp3', 0.42), 110);
+      }
     } else if (evt.vfxKind === 'PRAYER') {
-      this.playClip('/assets/audio/sfx-prayer-smite.mp3', 0.48);
+      this.playClip('/assets/audio/sfx-prayer-smite.mp3', 0.5);
     } else {
-      this.playClip('/assets/audio/sfx-sword-clash.mp3', 0.55);
+      this.playClip('/assets/audio/sfx-sword-clash.mp3', 0.56);
     }
 
     // Target pain sound synced to impact shake (randomized variations from Sounds of Pain)

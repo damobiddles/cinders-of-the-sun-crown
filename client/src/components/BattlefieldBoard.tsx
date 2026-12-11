@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useLayoutEffect, useRef, useState } from 'react';
 import {
   ENEMY_TRAIT_META,
   PATH_CATALOG,
@@ -7,10 +7,12 @@ import {
   canMoveHeroToZone,
   getActiveZoneSynergy,
   getEffectiveAC,
+  getHeroStat,
   getValidEnemyTargetsForHero,
   isLastStandActive,
   isRangedProtected,
   type Ability,
+  type CombatEvent,
   type Enemy,
   type EnemyZone,
   type Hero,
@@ -30,6 +32,8 @@ export interface ProjectileVfx {
   id: string;
   fromId?: string;
   toId?: string;
+  targetIds?: string[];
+  vfxKind?: CombatEvent['vfxKind'];
   color: string;
   durationMs?: number;
 }
@@ -38,11 +42,13 @@ interface Props {
   heroes: Hero[];
   enemies: Enemy[];
   roomIndex: number;
+  roomTarget?: number;
   activeHero: Hero | null;
   activeEnemyId: string | null;
   underAttackUnitId?: string | null;
   canControlActive: boolean;
   selectedAbility: Ability | null;
+  primaryAttackAbility?: Ability | null;
   popups: Record<string, FloatingPopup>;
   hitUnitIds: Set<string>;
   activeVfx: ProjectileVfx | null;
@@ -62,28 +68,108 @@ export const BattlefieldBoard: React.FC<Props> = React.memo(({
   heroes,
   enemies,
   roomIndex,
+  roomTarget = 12,
   activeHero,
   activeEnemyId,
   underAttackUnitId,
   canControlActive,
   selectedAbility,
+  primaryAttackAbility,
   popups,
   hitUnitIds,
+  activeVfx,
   onMoveToZone,
   onTargetEnemy,
   onTargetAlly,
 }) => {
+  const boardRef = useRef<HTMLDivElement | null>(null);
+  const [hoveredEnemyId, setHoveredEnemyId] = useState<string | null>(null);
+  const [vfxLines, setVfxLines] = useState<
+    Array<{ x1: number; y1: number; x2: number; y2: number; color: string; kind?: CombatEvent['vfxKind'] }>
+  >([]);
+
+  useLayoutEffect(() => {
+    if (!activeVfx || !boardRef.current) {
+      setVfxLines([]);
+      return;
+    }
+    const boardRect = boardRef.current.getBoundingClientRect();
+    const fromEl = activeVfx.fromId
+      ? boardRef.current.querySelector<HTMLElement>(`[data-unit-id="${CSS.escape(activeVfx.fromId)}"]`)
+      : null;
+    const targetList = activeVfx.targetIds?.length
+      ? activeVfx.targetIds
+      : activeVfx.toId
+        ? [activeVfx.toId]
+        : [];
+    const lines: Array<{ x1: number; y1: number; x2: number; y2: number; color: string; kind?: CombatEvent['vfxKind'] }> = [];
+    const fromRect = fromEl?.getBoundingClientRect();
+    const x1 = fromRect ? fromRect.left + fromRect.width / 2 - boardRect.left : boardRect.width / 2;
+    const y1 = fromRect ? fromRect.top + fromRect.height / 2 - boardRect.top : boardRect.height / 2;
+    for (const tid of targetList) {
+      const toEl = boardRef.current.querySelector<HTMLElement>(`[data-unit-id="${CSS.escape(tid)}"]`);
+      if (!toEl) continue;
+      const toRect = toEl.getBoundingClientRect();
+      lines.push({
+        x1,
+        y1,
+        x2: toRect.left + toRect.width / 2 - boardRect.left,
+        y2: toRect.top + toRect.height / 2 - boardRect.top,
+        color: activeVfx.color,
+        kind: activeVfx.vfxKind,
+      });
+    }
+    setVfxLines(lines);
+  }, [activeVfx]);
+
   const rangedGuarded = isRangedProtected(heroes);
 
+  // Smart Quick-Attack: when no ability is armed on your turn, valid targets for your primary weapon light up!
+  const effectiveEnemyAbility =
+    selectedAbility ??
+    (canControlActive && activeHero && activeHero.actionRemaining > 0 ? primaryAttackAbility ?? null : null);
+
   const validEnemyIds = new Set<string>(
-    activeHero && selectedAbility && (selectedAbility.targetScope === 'ENEMY' || selectedAbility.targetScope === 'ENEMY_LANE')
-      ? getValidEnemyTargetsForHero(activeHero, selectedAbility, enemies).map((e) => e.id)
+    activeHero &&
+      effectiveEnemyAbility &&
+      (effectiveEnemyAbility.targetScope === 'ENEMY' || effectiveEnemyAbility.targetScope === 'ENEMY_LANE')
+      ? getValidEnemyTargetsForHero(activeHero, effectiveEnemyAbility, enemies).map((e) => e.id)
       : []
   );
 
   const isAllyTargetMode = Boolean(
     canControlActive && activeHero && selectedAbility && selectedAbility.targetScope === 'ALLY'
   );
+
+  // Precompute hover preview stats for effectiveEnemyAbility
+  const attackPreview = (() => {
+    if (!activeHero || !effectiveEnemyAbility) return null;
+    const statVal =
+      getHeroStat(activeHero, effectiveEnemyAbility.stat) +
+      (activeHero.classId === 'MAGE' &&
+      activeHero.zone === 'RANGED' &&
+      effectiveEnemyAbility.kind === 'RANGED_SPELL'
+        ? 1
+        : 0);
+    const needed = Math.max(2, Math.min(20, roomTarget - statVal));
+    const hitPct = Math.round(((21 - needed) / 20) * 100);
+    const zoneDmgMod =
+      activeHero.zone === 'FORWARD'
+        ? 2
+        : activeHero.zone === 'DEFENSIVE'
+          ? -2
+          : activeHero.classId === 'RANGER' && activeHero.zone === 'RANGED'
+            ? 1
+            : 0;
+    const dmgModStr = zoneDmgMod > 0 ? `+${zoneDmgMod}` : zoneDmgMod < 0 ? `${zoneDmgMod}` : '';
+    return {
+      hitPct,
+      tn: roomTarget,
+      dmgLabel: `d${effectiveEnemyAbility.effortDie}${dmgModStr}`,
+      isQuick: !selectedAbility,
+      abilityName: effectiveEnemyAbility.name,
+    };
+  })();
 
   const renderHeroToken = (h: Hero) => {
     const isActive = activeHero?.id === h.id;
@@ -310,24 +396,37 @@ export const BattlefieldBoard: React.FC<Props> = React.memo(({
 
   const renderEnemyLane = (lane: EnemyZone, title: string, subtitle: string) => {
     const laneEnemies = enemies.filter((e) => e.zone === lane);
+    const livingEnemies = laneEnemies.filter((e) => e.hp > 0);
+    const slainEnemies = laneEnemies.filter((e) => e.hp <= 0);
     return (
       <div className="zone-lane zone-enemy" title={subtitle}>
-        <div style={{ borderBottom: '1px solid rgba(220,38,38,0.35)', paddingBottom: 6 }}>
+        <div style={{ borderBottom: '1px solid rgba(220,38,38,0.35)', paddingBottom: 6, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
           <div className="font-display" style={{ fontSize: 'var(--text-sm)', fontWeight: 700, color: '#fca5a5' }}>
             {title}
           </div>
+          {livingEnemies.length === 0 && slainEnemies.length > 0 && (
+            <span className="badge" style={{ background: 'rgba(16, 185, 129, 0.16)', color: '#6ee7b7', fontSize: '0.62rem', padding: '1px 6px' }}>
+              Cleared
+            </span>
+          )}
         </div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          {laneEnemies.map((e) => {
+          {livingEnemies.map((e) => {
             const isValidTarget = canControlActive && validEnemyIds.has(e.id);
             const isActive = activeEnemyId === e.id;
+            const isHovered = hoveredEnemyId === e.id;
             const popup = popups[e.id];
             const isShaking = hitUnitIds.has(e.id);
+            const hasZoneAoE = Boolean(
+              e.traits?.some((t) => t === 'SPLASH_BOMB' || t === 'ZONE_SWEEP')
+            );
 
             return (
               <div
                 key={e.id}
                 data-unit-id={e.id}
+                onMouseEnter={() => setHoveredEnemyId(e.id)}
+                onMouseLeave={() => setHoveredEnemyId((cur) => (cur === e.id ? null : cur))}
                 onClick={() => {
                   if (isValidTarget) onTargetEnemy(e.id);
                 }}
@@ -336,14 +435,25 @@ export const BattlefieldBoard: React.FC<Props> = React.memo(({
                 } ${isShaking ? 'unit-hit-shake' : ''}`}
                 style={{
                   position: 'relative',
-                  background: e.hp <= 0 ? 'rgba(20, 14, 18, 0.5)' : 'linear-gradient(160deg, #2a1419 0%, #1c0f13 100%)',
+                  background: 'linear-gradient(160deg, #2a1419 0%, #1c0f13 100%)',
                   border: e.isBoss ? '1px solid #f59e0b' : '1px solid #7f1d1d',
-                  opacity: e.hp <= 0 ? 0.35 : 1,
                 }}
               >
                 {popup && (
                   <div key={popup.id} className="floating-popup" style={{ color: popup.color }}>
                     {popup.text}
+                  </div>
+                )}
+                {isValidTarget && isHovered && attackPreview && (
+                  <div className="target-hit-preview">
+                    <span>
+                      <strong>{attackPreview.hitPct}%</strong> Hit (TN {attackPreview.tn})
+                    </span>
+                    <span style={{ opacity: 0.7 }}>•</span>
+                    <span style={{ color: '#fde68a' }}>{attackPreview.dmgLabel}</span>
+                    {attackPreview.isQuick && (
+                      <span style={{ color: '#c4b5fd', fontSize: '0.62rem' }}>Quick</span>
+                    )}
                   </div>
                 )}
 
@@ -398,9 +508,25 @@ export const BattlefieldBoard: React.FC<Props> = React.memo(({
                   <span style={{ flexShrink: 0 }}>{e.hp}/{e.maxHp}</span>
                   <span style={{ fontSize: 'var(--text-xs)', color: '#cbd5e1', fontWeight: 500, overflowWrap: 'anywhere', textAlign: 'right' }}>{e.intent}</span>
                 </div>
-                {e.traits && e.traits.length > 0 && (
+                {((e.traits && e.traits.length > 0) || hasZoneAoE) && (
                   <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginTop: 5 }}>
-                    {e.traits.map((t) => {
+                    {hasZoneAoE && (
+                      <span
+                        className="badge"
+                        title="Danger: This foe can hit every character standing in the same zone!"
+                        style={{
+                          background: 'rgba(220, 38, 38, 0.28)',
+                          border: '1px solid rgba(248, 113, 113, 0.7)',
+                          color: '#fef08a',
+                          fontSize: '0.62rem',
+                          fontWeight: 800,
+                          padding: '1px 6px',
+                        }}
+                      >
+                        ⚠ ZONE AoE
+                      </span>
+                    )}
+                    {e.traits?.map((t) => {
                       const meta = ENEMY_TRAIT_META[t];
                       return (
                         <span
@@ -442,7 +568,7 @@ export const BattlefieldBoard: React.FC<Props> = React.memo(({
                   </div>
                 )}
                 {canControlActive &&
-                  selectedAbility?.kind === 'MELEE' &&
+                  effectiveEnemyAbility?.kind === 'MELEE' &&
                   e.hp > 0 &&
                   !isValidTarget &&
                   e.zone === 'ENEMY_BACKLINE' && (
@@ -453,6 +579,25 @@ export const BattlefieldBoard: React.FC<Props> = React.memo(({
               </div>
             );
           })}
+          {slainEnemies.length > 0 && (
+            <div
+              style={{
+                padding: '5px 8px',
+                borderRadius: 7,
+                background: 'rgba(15, 10, 14, 0.65)',
+                border: '1px dashed rgba(148, 163, 184, 0.25)',
+                fontSize: '0.68rem',
+                color: '#94a3b8',
+                display: 'flex',
+                alignItems: 'center',
+                gap: 5,
+                flexWrap: 'wrap',
+              }}
+            >
+              <Skull size={11} color="#94a3b8" />
+              <span>Slain: {slainEnemies.map((s) => s.name).join(', ')}</span>
+            </div>
+          )}
         </div>
       </div>
     );
@@ -460,6 +605,7 @@ export const BattlefieldBoard: React.FC<Props> = React.memo(({
 
   return (
     <div
+      ref={boardRef}
       style={{
         position: 'relative',
         borderRadius: 14,
@@ -468,6 +614,58 @@ export const BattlefieldBoard: React.FC<Props> = React.memo(({
         border: '1px solid rgba(212, 168, 75, 0.25)',
       }}
     >
+      {activeVfx && vfxLines.length > 0 && (
+        <svg
+          key={activeVfx.id}
+          aria-hidden="true"
+          style={{
+            position: 'absolute',
+            inset: 0,
+            width: '100%',
+            height: '100%',
+            pointerEvents: 'none',
+            zIndex: 20,
+            overflow: 'visible',
+          }}
+        >
+          {vfxLines.map((line, i) => (
+            <g key={i}>
+              {line.kind !== 'MELEE' ? (
+                <line
+                  x1={line.x1}
+                  y1={line.y1}
+                  x2={line.x2}
+                  y2={line.y2}
+                  stroke={line.color}
+                  strokeWidth={line.kind === 'BALLISTIC' ? 3 : 4.5}
+                  strokeLinecap="round"
+                  className="board-vfx-beam"
+                  style={{ filter: `drop-shadow(0 0 8px ${line.color})` }}
+                />
+              ) : (
+                <path
+                  d={`M ${line.x2 - 26} ${line.y2 - 22} Q ${line.x2 + 4} ${line.y2 - 4} ${line.x2 + 26} ${line.y2 + 22}`}
+                  fill="none"
+                  stroke={line.color}
+                  strokeWidth={4}
+                  strokeLinecap="round"
+                  className="board-vfx-slash"
+                  style={{ filter: `drop-shadow(0 0 10px ${line.color})` }}
+                />
+              )}
+              <circle
+                cx={line.x2}
+                cy={line.y2}
+                r={18}
+                fill="none"
+                stroke={line.color}
+                strokeWidth={3}
+                className="board-vfx-burst"
+              />
+            </g>
+          ))}
+        </svg>
+      )}
       <div
         style={{
           position: 'absolute',
@@ -492,7 +690,7 @@ export const BattlefieldBoard: React.FC<Props> = React.memo(({
               key={zoneId}
               className={`zone-lane ${ZONE_CLASS[zoneId]} ${moveCheck.ok ? 'move-target' : ''}`}
               onClick={() => {
-                if (moveCheck.ok && !selectedAbility) {
+                if (moveCheck.ok) {
                   onMoveToZone(zoneId);
                 }
               }}
@@ -509,7 +707,7 @@ export const BattlefieldBoard: React.FC<Props> = React.memo(({
                   <span className="font-display" style={{ fontSize: 'var(--text-sm)', fontWeight: 700 }}>
                     {meta.label}
                   </span>
-                  {moveCheck.ok && !selectedAbility ? (
+                  {moveCheck.ok ? (
                     <span className="badge" style={{ background: 'rgba(250,204,21,0.2)', color: '#fde68a', fontSize: 'var(--text-xs)' }}>
                       {moveCheck.isSprint ? 'Sprint' : 'Move'}
                     </span>

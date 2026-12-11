@@ -839,6 +839,108 @@ select:focus-visible {
   }
 }
 
+.combat-speed-pill {
+  border: 1px solid transparent;
+  background: transparent;
+  color: #94a3b8;
+  font-size: 0.68rem;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.combat-speed-pill:hover {
+  color: #e2e8f0;
+  background: rgba(159, 132, 212, 0.15);
+}
+
+.combat-speed-pill[data-active='true'] {
+  background: linear-gradient(180deg, rgba(107, 79, 160, 0.72), rgba(76, 52, 122, 0.85));
+  border-color: rgba(196, 181, 253, 0.55);
+  color: #f5f3ff;
+}
+
+.target-hit-preview {
+  position: absolute;
+  top: -11px;
+  right: 8px;
+  z-index: 12;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(15, 20, 34, 0.96);
+  border: 1px solid rgba(196, 181, 253, 0.65);
+  color: #f8fafc;
+  font-size: 0.68rem;
+  font-weight: 700;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.65);
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.board-vfx-beam {
+  stroke-dasharray: 280;
+  stroke-dashoffset: 280;
+  animation: boardVfxBeam 0.45s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes boardVfxBeam {
+  0% {
+    stroke-dashoffset: 280;
+    opacity: 0.95;
+  }
+  70% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+  100% {
+    stroke-dashoffset: -120;
+    opacity: 0;
+  }
+}
+
+.board-vfx-slash {
+  stroke-dasharray: 120;
+  stroke-dashoffset: 120;
+  animation: boardVfxSlash 0.38s ease-out forwards;
+}
+
+@keyframes boardVfxSlash {
+  0% {
+    stroke-dashoffset: 120;
+    opacity: 1;
+  }
+  65% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 0;
+  }
+}
+
+.board-vfx-burst {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: boardVfxBurst 0.52s ease-out forwards;
+}
+
+@keyframes boardVfxBurst {
+  0% {
+    transform: scale(0.35);
+    opacity: 0.95;
+  }
+  100% {
+    transform: scale(2.1);
+    opacity: 0;
+  }
+}
+
 .table-load-ring {
   position: absolute;
   inset: 0;

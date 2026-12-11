@@ -11,6 +11,7 @@ interface Props {
   queueRemaining?: number;
   enemies: Enemy[];
   heroes: Hero[];
+  speedMode?: 'NORMAL' | 'FAST';
   canContinue?: boolean;
   continueOwnerLabel?: string;
   onImpact?: (event: CombatEvent) => void;
@@ -19,30 +20,37 @@ interface Props {
 }
 
 /**
- * 5-Beat Staggered Choreography:
+ * Tightened 5-Beat Choreography (Normal ~2.6s | Fast ~1.3s):
  * Stage 1 (0ms):    Foe portrait enters
- * Stage 2 (+320ms): Hero portrait enters (with pre-hit HP so nothing is spoiled)
- * Stage 3 (+620ms): 3D Obsidian Dice mount & tumble
+ * Stage 2 (+200ms): Hero portrait enters (with pre-hit HP so nothing is spoiled)
+ * Stage 3 (+400ms): 3D Obsidian Dice mount & tumble
  * Stage 4 (settled): Result reveals (Nat 20 / Nat 1 / Hit / Miss), impact shake & HP drain
- * Stage 5 (+320ms): Continue button fades in & Space/Enter unlocks
+ * Stage 5 (+280ms): Continue button fades in & Space/Enter unlocks
+ * Click anywhere or press Space/Enter at any time to fast-forward!
  */
-const AUTO_CONTINUE_MS = 4000;
+const SPEED_TIMINGS = {
+  NORMAL: { stage2: 200, stage3: 400, noDiceContinue: 850, postSettle: 350, continueFade: 280, autoContinue: 2400 },
+  FAST: { stage2: 80, stage3: 160, noDiceContinue: 450, postSettle: 140, continueFade: 140, autoContinue: 1100 },
+} as const;
 
 export const DuelClashOverlay: React.FC<Props> = ({
   event,
   queueRemaining = 0,
   enemies,
   heroes,
+  speedMode = 'NORMAL',
   canContinue = true,
   continueOwnerLabel,
   onImpact,
   onFinalBlowImpact,
   onContinue,
 }) => {
+  const timing = SPEED_TIMINGS[speedMode];
   const hasDice = event.d20Roll !== undefined || event.effortRoll !== undefined;
   const [stage, setStage] = useState<1 | 2 | 3 | 4 | 5>(1);
-  const [secondsLeft, setSecondsLeft] = useState<number>(Math.ceil(AUTO_CONTINUE_MS / 1000));
+  const [secondsLeft, setSecondsLeft] = useState<number>(Math.ceil(timing.autoContinue / 1000));
   const continuedRef = useRef(false);
+  const impactFiredRef = useRef(false);
   const finalBlowFiredRef = useRef(false);
 
   const [diceSettled, setDiceSettled] = useState(false);
@@ -54,22 +62,22 @@ export const DuelClashOverlay: React.FC<Props> = ({
   }, [onContinue]);
 
   useEffect(() => {
-    // Align all connected clients to the server's synchronized clash start timestamp (capped to 400ms)
+    // Align all connected clients to the server's synchronized clash start timestamp (capped to 300ms)
     const syncLeadMs = event.syncStartAt
-      ? Math.max(0, Math.min(400, event.syncStartAt - getServerNow()))
+      ? Math.max(0, Math.min(300, event.syncStartAt - getServerNow()))
       : 0;
-    const t2 = setTimeout(() => setStage((s) => (s < 2 ? 2 : s)), syncLeadMs + 320);
-    const t3 = setTimeout(() => setStage((s) => (s < 3 ? (hasDice ? 3 : 4) : s)), syncLeadMs + 640);
+    const t2 = setTimeout(() => setStage((s) => (s < 2 ? 2 : s)), syncLeadMs + timing.stage2);
+    const t3 = setTimeout(() => setStage((s) => (s < 3 ? (hasDice ? 3 : 4) : s)), syncLeadMs + timing.stage3);
     let tNoDiceContinue: ReturnType<typeof setTimeout> | undefined;
     if (!hasDice) {
-      tNoDiceContinue = setTimeout(() => setStage(5), syncLeadMs + 1290);
+      tNoDiceContinue = setTimeout(() => setStage(5), syncLeadMs + timing.noDiceContinue);
     }
     return () => {
       clearTimeout(t2);
       clearTimeout(t3);
       if (tNoDiceContinue) clearTimeout(tNoDiceContinue);
     };
-  }, [hasDice, event.syncStartAt]);
+  }, [hasDice, event.syncStartAt, timing.stage2, timing.stage3, timing.noDiceContinue]);
 
   const isFinalBlow = Boolean(event.isFinalBlow);
   const targetHeroPortrait =
@@ -86,33 +94,50 @@ export const DuelClashOverlay: React.FC<Props> = ({
     };
   }, []);
 
-  const handleDiceSettled = useCallback(() => {
-    setDiceSettled(true);
-    // ~750ms suspense pause after dice land face-up before the flourish hits
-    const tImpact = setTimeout(() => {
-      soundEngine.playClashImpact(event, targetHeroPortrait);
-      onImpact?.(event);
-      setStage((s) => (s < 4 ? 4 : s));
-      // ~650ms after flourish, smoothly fade up Continue ->
-      const tContinue = setTimeout(() => {
-        setStage((s) => (s < 5 ? 5 : s));
-      }, 650);
-      settledTimersRef.current.push(tContinue);
-    }, 750);
-    settledTimersRef.current.push(tImpact);
+  const fireImpactOnce = useCallback(() => {
+    if (impactFiredRef.current) return;
+    impactFiredRef.current = true;
+    soundEngine.playClashImpact(event, targetHeroPortrait);
+    onImpact?.(event);
   }, [event, targetHeroPortrait, onImpact]);
 
+  const handleDiceSettled = useCallback(() => {
+    setDiceSettled(true);
+    const tImpact = setTimeout(() => {
+      fireImpactOnce();
+      setStage((s) => (s < 4 ? 4 : s));
+      const tContinue = setTimeout(() => {
+        setStage((s) => (s < 5 ? 5 : s));
+      }, timing.continueFade);
+      settledTimersRef.current.push(tContinue);
+    }, timing.postSettle);
+    settledTimersRef.current.push(tImpact);
+  }, [fireImpactOnce, timing.postSettle, timing.continueFade]);
+
+  const handleFastForwardOrContinue = useCallback(() => {
+    if (!canContinue) return;
+    if (stage < 5) {
+      for (const id of settledTimersRef.current) clearTimeout(id);
+      settledTimersRef.current = [];
+      setDiceSettled(true);
+      fireImpactOnce();
+      setStage(5);
+      return;
+    }
+    triggerContinue();
+  }, [canContinue, stage, fireImpactOnce, triggerContinue]);
+
   useEffect(() => {
-    if (stage < 5 || !canContinue) return;
+    if (!canContinue) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
-        triggerContinue();
+        handleFastForwardOrContinue();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [stage, canContinue, triggerContinue]);
+  }, [canContinue, handleFastForwardOrContinue]);
 
   // Fire Victory Horn on the exact visual impact of a Final Blow (stage === 4)!
   useEffect(() => {
@@ -125,20 +150,21 @@ export const DuelClashOverlay: React.FC<Props> = ({
   useEffect(() => {
     // Never auto-close the Final Blow "Claim Victory & Spoils" overlay so players never miss their victory & loot!
     if (stage < 5 || !canContinue || isFinalBlow) return;
-    setSecondsLeft(Math.ceil(AUTO_CONTINUE_MS / 1000));
+    const autoMs = timing.autoContinue;
+    setSecondsLeft(Math.ceil(autoMs / 1000));
     const startedAt = Date.now();
     const tickId = setInterval(() => {
-      const leftSec = Math.max(1, Math.ceil((AUTO_CONTINUE_MS - (Date.now() - startedAt)) / 1000));
+      const leftSec = Math.max(1, Math.ceil((autoMs - (Date.now() - startedAt)) / 1000));
       setSecondsLeft(leftSec);
-    }, 250);
+    }, 200);
     const doneId = setTimeout(() => {
       triggerContinue();
-    }, AUTO_CONTINUE_MS);
+    }, autoMs);
     return () => {
       clearInterval(tickId);
       clearTimeout(doneId);
     };
-  }, [stage, canContinue, triggerContinue]);
+  }, [stage, canContinue, isFinalBlow, timing.autoContinue, triggerContinue]);
 
   const primaryTargetId = event.targetId ?? event.targetIds?.[0];
   if (!primaryTargetId || (event.actorSide !== 'HERO' && event.actorSide !== 'ENEMY')) {
@@ -258,7 +284,17 @@ export const DuelClashOverlay: React.FC<Props> = ({
       : leftHp;
 
   return (
-    <div className="duel-clash-backdrop" role="dialog" aria-label="Combat Duel Clash">
+    <div
+      className="duel-clash-backdrop"
+      role="dialog"
+      aria-label="Combat Duel Clash"
+      onClick={() => {
+        if (stage < 5 && canContinue) {
+          handleFastForwardOrContinue();
+        }
+      }}
+      style={{ cursor: stage < 5 && canContinue ? 'pointer' : undefined }}
+    >
       <div
         className={`stone-panel duel-clash-stage ${resultRevealed && (isFinalBlow || isNat20) ? 'nat20-celebration' : ''} ${resultRevealed && isNat1 ? 'nat1-ohno' : ''}`}
         style={{
@@ -512,7 +548,10 @@ export const DuelClashOverlay: React.FC<Props> = ({
                     fontSize: 'var(--text-base)',
                     marginTop: 4,
                   }}
-                  onClick={triggerContinue}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    triggerContinue();
+                  }}
                 >
                   <span>
                     {isFinalBlow
@@ -527,7 +566,13 @@ export const DuelClashOverlay: React.FC<Props> = ({
                     )}
                   </span>{' '}
                   <ArrowRight size={16} />
-                  {!isFinalBlow && <span aria-hidden="true" className="clash-countdown-fill" />}
+                  {!isFinalBlow && (
+                    <span
+                      aria-hidden="true"
+                      className="clash-countdown-fill"
+                      style={{ animationDuration: `${timing.autoContinue}ms` }}
+                    />
+                  )}
                 </button>
               ) : (
                 <div
@@ -547,6 +592,23 @@ export const DuelClashOverlay: React.FC<Props> = ({
                   Waiting for <strong>{continueOwnerLabel ?? 'Active Player'}</strong> to continue…
                 </div>
               )
+            )}
+            {stage < 5 && canContinue && (
+              <div style={{ fontSize: '0.68rem', color: '#94a3b8', letterSpacing: '0.04em', marginTop: 2 }}>
+                Click anywhere or press{' '}
+                <kbd
+                  style={{
+                    padding: '1px 5px',
+                    borderRadius: 4,
+                    background: 'rgba(255,255,255,0.08)',
+                    border: '1px solid rgba(255,255,255,0.16)',
+                    color: '#cbd5e1',
+                  }}
+                >
+                  Space
+                </kbd>{' '}
+                to skip
+              </div>
             )}
           </div>
 
