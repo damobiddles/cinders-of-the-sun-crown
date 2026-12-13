@@ -165,6 +165,7 @@ export default function App() {
     tone: 'GOLD' | 'CRIMSON' | 'ARCANE';
   } | null>(null);
 
+  const hydratedRoomCodeRef = useRef<string | null>(null);
   const lastSeenEventIdRef = useRef<string | null>(null);
   const lastRoundRef = useRef<number>(0);
   const prevRangedExposedRef = useRef<boolean>(false);
@@ -439,6 +440,35 @@ export default function App() {
       setRoom((prev) =>
         _preserveOverland ? { ...nextRoom, overland: prev?.overland ?? null } : nextRoom
       );
+
+      // Initial hydration on join/resume/reconnect: seed all "already-seen" refs silently
+      // so historical combat clashes, old Final Blows, old Victory modals, 3D dice & banners NEVER replay!
+      if (hydratedRoomCodeRef.current !== nextRoom.roomCode) {
+        hydratedRoomCodeRef.current = nextRoom.roomCode;
+        const latestHistorical = nextRoom.combatLog[nextRoom.combatLog.length - 1];
+        lastSeenEventIdRef.current = latestHistorical?.id ?? null;
+        seenFinalBlowIdRef.current =
+          nextRoom.combatLog.slice(-5).find((e) => e.isFinalBlow)?.id ?? null;
+        seenVictoryIdRef.current = nextRoom.lastVictorySummary?.id ?? null;
+        lastRoundRef.current = nextRoom.room.round;
+        prevPhaseRef.current = nextRoom.phase;
+        prevAwaitingClashAckRef.current = Boolean(nextRoom.awaitingClashAck);
+        prevRangedExposedRef.current =
+          nextRoom.phase === 'COMBAT' &&
+          nextRoom.heroes.some((h) => h.zone === 'RANGED' && h.hp > 0) &&
+          !isRangedProtected(nextRoom.heroes);
+        setSelectedAbility(null);
+        setDuelQueue([]);
+        setPendingVictory(null);
+        if (nextRoom.phase === 'COMBAT') {
+          preloadCombatPortraits(nextRoom.heroes, nextRoom.enemies);
+          if (nextRoom.awaitingClashAck) {
+            socket.emit('combat:continueClash', () => {});
+          }
+        }
+        return;
+      }
+
       // Preserve Final Blow clash even after phase transitions out of COMBAT!
       const recentFinalBlow = nextRoom.combatLog
         .slice(-5)
@@ -943,6 +973,11 @@ export default function App() {
     setSelectedAbility(null);
     setDuelQueue([]);
     setPendingVictory(null);
+    hydratedRoomCodeRef.current = null;
+    lastSeenEventIdRef.current = null;
+    seenFinalBlowIdRef.current = null;
+    seenVictoryIdRef.current = null;
+    lastRoundRef.current = 0;
     setRoom(null);
     setPlayerId(null);
   };
