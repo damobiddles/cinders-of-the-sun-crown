@@ -1977,6 +1977,16 @@ export default function App() {
                 showError(r?.error);
               })
             }
+            onSalvageLoot={(heroId, lootId) =>
+              getSocket().emit(
+                'loot:salvagePick',
+                { heroId, lootId },
+                (r: { ok: boolean; error?: string }) => {
+                  if (r?.ok) soundEngine.playForgeHammer();
+                  showError(r?.error);
+                }
+              )
+            }
             onFinishDraft={() =>
               getSocket().emit('loot:finish', (r: { ok: boolean; error?: string }) =>
                 showError(r?.error)
@@ -2112,6 +2122,56 @@ export default function App() {
                 (r: { ok: boolean; error?: string }) => showError(r?.error)
               )
             }
+            onSalvageItem={(heroId, backpackIndex) =>
+              getSocket().emit(
+                'hero:salvageItem',
+                { heroId, backpackIndex },
+                (r: { ok: boolean; error?: string }) => {
+                  if (r?.ok) soundEngine.playForgeHammer();
+                  showError(r?.error);
+                }
+              )
+            }
+            onTemperItem={(heroId, equippedIndex) =>
+              getSocket().emit(
+                'forge:temper',
+                { heroId, equippedIndex },
+                (r: { ok: boolean; error?: string }) => {
+                  if (r?.ok) soundEngine.playForgeHammer();
+                  showError(r?.error);
+                }
+              )
+            }
+            onReforgeSuffix={(heroId, equippedIndex) =>
+              getSocket().emit(
+                'forge:reforge',
+                { heroId, equippedIndex },
+                (r: { ok: boolean; error?: string }) => {
+                  if (r?.ok) soundEngine.playForgeHammer();
+                  showError(r?.error);
+                }
+              )
+            }
+            onMasterworkInfuse={(heroId, equippedIndex, rider) =>
+              getSocket().emit(
+                'forge:masterwork',
+                { heroId, equippedIndex, rider },
+                (r: { ok: boolean; error?: string }) => {
+                  if (r?.ok) soundEngine.playChoir();
+                  showError(r?.error);
+                }
+              )
+            }
+            onCleanseScar={(heroId) =>
+              getSocket().emit(
+                'temple:cleanseScar',
+                { heroId },
+                (r: { ok: boolean; error?: string }) => {
+                  if (r?.ok) soundEngine.playChoir();
+                  showError(r?.error);
+                }
+              )
+            }
             onLeave={() =>
               getSocket().emit('overland:leaveTown', (r: { ok: boolean; error?: string }) =>
                 showError(r?.error)
@@ -2198,6 +2258,16 @@ export default function App() {
                   { heroId, backpackIndex },
                   (r: { ok: boolean; error?: string }) => {
                     if (r?.ok) soundEngine.playEquip();
+                    showError(r?.error);
+                  }
+                )
+              }
+              onSalvage={(heroId, backpackIndex) =>
+                getSocket().emit(
+                  'hero:salvageItem',
+                  { heroId, backpackIndex },
+                  (r: { ok: boolean; error?: string }) => {
+                    if (r?.ok) soundEngine.playForgeHammer();
                     showError(r?.error);
                   }
                 )

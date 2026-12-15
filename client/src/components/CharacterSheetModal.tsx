@@ -6,12 +6,13 @@ import {
   getEffectiveAC,
   getHeroAllAbilities,
   getHeroStat,
+  getSalvageYield,
   type Hero,
   type StatKey,
 } from '@four-zones/shared';
 import { HERO_PORTRAIT_GALLERY, getHeroPortrait } from '../assets/artMap.ts';
 import { downloadHeroJson } from '../utils/heroRoster.ts';
-import { ArrowRightLeft, Backpack, Download, FlaskConical, Pencil, Shield, Sparkles, Swords, Wand2, X } from 'lucide-react';
+import { ArrowRightLeft, Backpack, Download, Flame, FlaskConical, Pencil, Shield, Sparkles, Swords, Wand2, X } from 'lucide-react';
 
 interface Props {
   hero: Hero;
@@ -19,6 +20,7 @@ interface Props {
   canManage: boolean;
   inCombat: boolean;
   onEquip: (heroId: string, backpackIndex: number) => void;
+  onSalvage?: (heroId: string, backpackIndex: number) => void;
   onUnequip: (heroId: string, equippedIndex: number) => void;
   onGiveItem: (
     fromHeroId: string,
@@ -43,6 +45,7 @@ export const CharacterSheetModal: React.FC<Props> = ({
   canManage,
   inCombat,
   onEquip,
+  onSalvage,
   onUnequip,
   onGiveItem,
   onGiftGold,
@@ -667,7 +670,10 @@ export const CharacterSheetModal: React.FC<Props> = ({
                 <Backpack size={14} style={{ verticalAlign: 'middle', marginRight: 5 }} />
                 Backpack ({backpack.length})
               </strong>
-              <span style={{ fontSize: '0.7rem', color: '#cbd5e1' }}>Inactive until equipped</span>
+              <span style={{ fontSize: '0.72rem', color: '#fed7aa', fontWeight: 700 }}>
+                <Flame size={12} style={{ verticalAlign: 'middle', marginRight: 3 }} />
+                {hero.cinderDust ?? 0} Cinder Dust
+              </span>
             </div>
 
             {backpack.length === 0 ? (
@@ -689,10 +695,25 @@ export const CharacterSheetModal: React.FC<Props> = ({
                       )}
                     </div>
                     {canManage && (
-                      <div style={{ display: 'flex', gap: 6 }}>
+                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                         <button className="btn btn-gold" style={{ padding: '3px 8px', fontSize: '0.72rem' }} onClick={() => onEquip(hero.id, idx)}>
                           Equip
                         </button>
+                        {onSalvage && (() => {
+                          const y = getSalvageYield(item);
+                          return (
+                            <button
+                              type="button"
+                              className="btn"
+                              disabled={inCombat}
+                              title={inCombat ? 'Salvaging is available out of combat' : `Salvage ${item.name} into +${y.dust} Cinder Dust & +${y.gold}g`}
+                              style={{ padding: '3px 8px', fontSize: '0.72rem', borderColor: 'rgba(245, 158, 11, 0.45)', color: '#fcd34d' }}
+                              onClick={() => onSalvage(hero.id, idx)}
+                            >
+                              <Flame size={11} /> Salvage (+{y.dust} Dust)
+                            </button>
+                          );
+                        })()}
                         {targetAlly && (
                           <button
                             className="btn"

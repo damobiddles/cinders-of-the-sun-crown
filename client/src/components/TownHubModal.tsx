@@ -2,11 +2,17 @@ import React, { useState } from 'react';
 import {
   AILMENT_META,
   BLUE_FEATHER_GHOSTS,
+  MASTERWORK_COST,
+  RARITY_META,
   SHOP_ITEMS,
+  getReforgeCost,
+  getSalvageYield,
   getSellValue,
+  getTemperCost,
   type BountyState,
   type GhostQuestState,
   type Hero,
+  type MasterworkRider,
   type SettlementNode,
 } from '@four-zones/shared';
 import { soundEngine } from '../audio/soundEngine.ts';
@@ -14,8 +20,11 @@ import {
   Beer,
   Coins,
   Dices,
+  Flame,
   Ghost,
+  Hammer,
   HeartPulse,
+  RefreshCw,
   ScrollText,
   Shield,
   Sparkles,
@@ -44,10 +53,15 @@ interface Props {
   onTurnInBounty: (bountyId: string) => void;
   onBuyGhostRound: () => void;
   onSellItem: (heroId: string, backpackIndex: number) => void;
+  onSalvageItem?: (heroId: string, backpackIndex: number) => void;
+  onTemperItem?: (heroId: string, equippedIndex: number) => void;
+  onReforgeSuffix?: (heroId: string, equippedIndex: number) => void;
+  onMasterworkInfuse?: (heroId: string, equippedIndex: number, rider: MasterworkRider) => void;
+  onCleanseScar?: (heroId: string) => void;
   onLeave: () => void;
 }
 
-type TownTab = 'PUB' | 'TEMPLE' | 'MERCHANT' | 'WIZARD';
+type TownTab = 'PUB' | 'TEMPLE' | 'MERCHANT' | 'FORGE' | 'WIZARD';
 
 export const TownHubModal: React.FC<Props> = ({
   settlement,
@@ -65,6 +79,11 @@ export const TownHubModal: React.FC<Props> = ({
   onTurnInBounty,
   onBuyGhostRound,
   onSellItem,
+  onSalvageItem,
+  onTemperItem,
+  onReforgeSuffix,
+  onMasterworkInfuse,
+  onCleanseScar,
   onLeave,
 }) => {
   const [tab, setTab] = useState<TownTab>('PUB');
@@ -164,6 +183,9 @@ export const TownHubModal: React.FC<Props> = ({
             <button className={`btn ${tab === 'MERCHANT' ? 'btn-gold' : ''}`} onClick={() => setTab('MERCHANT')}>
               <Store size={15} /> {settlement.isHub ? 'Ironwright Merchant' : 'Local Merchant'}
             </button>
+            <button className={`btn ${tab === 'FORGE' ? 'btn-gold' : ''}`} onClick={() => setTab('FORGE')}>
+              <Hammer size={15} /> Sun-Crown Forge
+            </button>
             {settlement.isHub && (
               <button className={`btn ${tab === 'WIZARD' ? 'btn-gold' : ''}`} onClick={() => setTab('WIZARD')}>
                 <Sparkles size={15} /> Hedge Wizard’s Shop
@@ -182,7 +204,7 @@ export const TownHubModal: React.FC<Props> = ({
               style={{ padding: '5px 10px', fontSize: '0.78rem' }}
               onClick={() => setSelectedHeroId(h.id)}
             >
-              {h.name} ({h.classId} Lv{h.level}) — {h.hp}/{h.maxHp} HP • {h.gold ?? 0}g
+              {h.name} ({h.classId} Lv{h.level}) — {h.hp}/{h.maxHp} HP • {h.gold ?? 0}g • ✨ {h.cinderDust ?? 0} Dust
             </button>
           ))}
         </div>
@@ -591,6 +613,33 @@ export const TownHubModal: React.FC<Props> = ({
               </div>
             )}
 
+            {heroes.some((h) => (h.scars?.length ?? 0) > 0) && onCleanseScar && (
+              <div className="parchment-card" style={{ padding: 16, borderColor: 'rgba(196, 181, 253, 0.5)' }}>
+                <strong style={{ color: '#e9d5ff' }}>Altar of Restoration — Cleanse Battle Scars</strong>
+                <div style={{ fontSize: '0.82rem', color: '#cbd5e1', marginBottom: 10 }}>
+                  Purify permanent Battle Scars (50g × Hero Level) to restore +1 Max HP per scar cleansed.
+                </div>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  {heroes
+                    .filter((h) => (h.scars?.length ?? 0) > 0)
+                    .map((h) => {
+                      const cost = 50 * Math.max(1, h.level ?? 1);
+                      return (
+                        <button
+                          key={h.id}
+                          type="button"
+                          className="btn btn-gold"
+                          disabled={(h.gold ?? 0) < cost}
+                          onClick={() => onCleanseScar(h.id)}
+                        >
+                          ☀ Cleanse {h.name}'s Scar ({h.scars!.length} left) — {cost}g
+                        </button>
+                      );
+                    })}
+                </div>
+              </div>
+            )}
+
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 10 }}>
               {filteredItems.map((item) => (
                 <div key={item.id} className="parchment-card" style={{ padding: 12, display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 8 }}>
@@ -611,8 +660,209 @@ export const TownHubModal: React.FC<Props> = ({
           </div>
         )}
 
+        {!inCrookedRaven && tab === 'FORGE' && selectedHero && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+            <div className="parchment-card" style={{ padding: 14, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+              <div>
+                <strong style={{ color: '#fde68a', fontSize: '0.96rem' }}>
+                  <Hammer size={15} style={{ verticalAlign: 'middle', marginRight: 6 }} />
+                  Sun-Crown Forge — Temper, Reforge &amp; Salvage
+                </strong>
+                <div style={{ fontSize: '0.8rem', color: '#cbd5e1', marginTop: 2 }}>
+                  Salvage unwanted gear into <strong>Cinder Dust</strong>, temper Weapons &amp; Armor up to <strong>+3</strong>, reforge Suffixes on Rare+ gear, or Masterwork Infuse Epics/Legendaries (Lv 7+).
+                </div>
+              </div>
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                <span className="badge" style={{ background: 'rgba(250, 204, 21, 0.16)', border: '1px solid rgba(250, 204, 21, 0.45)', color: '#fef08a', padding: '5px 10px' }}>
+                  {selectedHero.gold ?? 0}g
+                </span>
+                <span className="badge" style={{ background: 'rgba(245, 158, 11, 0.2)', border: '1px solid rgba(251, 146, 60, 0.55)', color: '#fed7aa', padding: '5px 10px' }}>
+                  <Flame size={12} /> {selectedHero.cinderDust ?? 0} Cinder Dust
+                </span>
+              </div>
+            </div>
+
+            <div className="stone-panel" style={{ padding: 14 }}>
+              <strong style={{ color: '#e9d5ff', fontSize: '0.9rem' }}>
+                Equipped Gear — {selectedHero.name}
+              </strong>
+              {selectedHero.loot.length === 0 ? (
+                <div style={{ fontSize: '0.82rem', color: '#94a3b8', marginTop: 8 }}>
+                  No equipped gear yet. Find loot in dungeons or buy gear from the Merchant!
+                </div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 10 }}>
+                  {selectedHero.loot.map((item, idx) => {
+                    const meta = RARITY_META[item.rarity ?? 'WHITE'];
+                    const temperLvl = item.temperLevel ?? 0;
+                    const temperCost = item.slot === 'WEAPON' || item.slot === 'ARMOR' ? getTemperCost(temperLvl) : null;
+                    const canReforge = Boolean(item.baseName && RARITY_META[item.rarity ?? 'WHITE'].score >= 2);
+                    const reforgeCost = getReforgeCost(item.reforgeCount ?? 0);
+                    const canMasterwork =
+                      (item.rarity === 'PURPLE' || item.rarity === 'GOLD') &&
+                      !item.masterworkInfused &&
+                      selectedHero.level >= MASTERWORK_COST.minLevel;
+
+                    return (
+                      <div
+                        key={`${item.id}_${idx}`}
+                        style={{
+                          padding: 12,
+                          borderRadius: 10,
+                          background: '#11141c',
+                          border: `1.5px solid ${meta.border}`,
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: 8,
+                        }}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                          <div>
+                            <span style={{ fontSize: '0.68rem', fontWeight: 800, color: meta.color, textTransform: 'uppercase' }}>
+                              {item.slot} • {meta.label} {temperLvl > 0 ? `• Temper +${temperLvl}` : ''}
+                            </span>
+                            <div style={{ fontWeight: 800, fontSize: '0.94rem', color: '#f8fafc' }}>{item.name}</div>
+                            <div style={{ fontSize: '0.78rem', color: '#cbd5e1' }}>{item.description}</div>
+                          </div>
+                          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                            {temperCost && onTemperItem && (
+                              <button
+                                type="button"
+                                className="btn btn-gold"
+                                style={{ padding: '6px 10px', fontSize: '0.74rem' }}
+                                disabled={
+                                  (selectedHero.gold ?? 0) < temperCost.gold ||
+                                  (selectedHero.cinderDust ?? 0) < temperCost.dust
+                                }
+                                onClick={() => onTemperItem(selectedHero.id, idx)}
+                                title={
+                                  item.slot === 'WEAPON'
+                                    ? 'Anvil Temper: +1 Attack & +1 Effort'
+                                    : 'Anvil Temper: +1 AC & +4 Max HP'
+                                }
+                              >
+                                <Hammer size={12} /> Temper +{temperLvl + 1} ({temperCost.gold}g + {temperCost.dust} Dust)
+                              </button>
+                            )}
+                            {canReforge && onReforgeSuffix && (
+                              <button
+                                type="button"
+                                className="btn"
+                                style={{ padding: '6px 10px', fontSize: '0.74rem' }}
+                                disabled={
+                                  (selectedHero.gold ?? 0) < reforgeCost.gold ||
+                                  (selectedHero.cinderDust ?? 0) < reforgeCost.dust
+                                }
+                                onClick={() => onReforgeSuffix(selectedHero.id, idx)}
+                                title="Reroll only the Suffix from valid build tags (keeps Base & Prefix intact!)"
+                              >
+                                <RefreshCw size={12} /> Reforge Suffix ({reforgeCost.gold}g + {reforgeCost.dust} Dust)
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        {canMasterwork && onMasterworkInfuse && (
+                          <div
+                            style={{
+                              paddingTop: 8,
+                              borderTop: '1px solid rgba(255,255,255,0.08)',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              flexWrap: 'wrap',
+                              gap: 8,
+                            }}
+                          >
+                            <span style={{ fontSize: '0.74rem', color: '#fde68a', fontWeight: 700 }}>
+                              ☀ Sun-Crown Masterwork ({MASTERWORK_COST.gold}g + {MASTERWORK_COST.dust} Dust):
+                            </span>
+                            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                              {(['CRIT', 'LIFESTEAL', 'EFFORT'] as MasterworkRider[]).map((r) => (
+                                <button
+                                  key={r}
+                                  type="button"
+                                  className="btn btn-gold"
+                                  style={{ padding: '4px 9px', fontSize: '0.7rem' }}
+                                  disabled={
+                                    (selectedHero.gold ?? 0) < MASTERWORK_COST.gold ||
+                                    (selectedHero.cinderDust ?? 0) < MASTERWORK_COST.dust
+                                  }
+                                  onClick={() => onMasterworkInfuse(selectedHero.id, idx, r)}
+                                >
+                                  {r === 'CRIT' ? 'Crit 19+' : r === 'LIFESTEAL' ? 'Lifesteal +1' : '+3 Effort'}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {(selectedHero.backpack?.length ?? 0) > 0 && onSalvageItem && (
+              <div className="stone-panel" style={{ padding: 14 }}>
+                <strong style={{ color: '#fed7aa', fontSize: '0.9rem' }}>
+                  Salvage Backpack Gear → Cinder Dust &amp; Gold
+                </strong>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 8, marginTop: 8 }}>
+                  {(selectedHero.backpack ?? []).map((item, idx) => {
+                    const y = getSalvageYield(item);
+                    return (
+                      <div key={`${item.id}_${idx}`} style={{ padding: 9, borderRadius: 8, background: '#11141c', border: '1px solid var(--stone-border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                        <div style={{ fontSize: '0.78rem' }}>
+                          <strong>{item.name}</strong>
+                          <div style={{ fontSize: '0.7rem', color: '#94a3b8' }}>{item.description}</div>
+                        </div>
+                        <button
+                          type="button"
+                          className="btn btn-gold"
+                          style={{ padding: '4px 9px', fontSize: '0.72rem', whiteSpace: 'nowrap' }}
+                          onClick={() => onSalvageItem(selectedHero.id, idx)}
+                        >
+                          <Flame size={11} /> +{y.dust} Dust / +{y.gold}g
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
         {!inCrookedRaven && (tab === 'MERCHANT' || tab === 'WIZARD') && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+            {heroes.some((h) => (h.scars?.length ?? 0) > 0) && onCleanseScar && (
+              <div className="parchment-card" style={{ padding: 16, borderColor: 'rgba(196, 181, 253, 0.5)' }}>
+                <strong style={{ color: '#e9d5ff' }}>Altar of Restoration — Cleanse Battle Scars</strong>
+                <div style={{ fontSize: '0.82rem', color: '#cbd5e1', marginBottom: 10 }}>
+                  Purify permanent Battle Scars (50g × Hero Level) to restore +1 Max HP per scar cleansed.
+                </div>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  {heroes
+                    .filter((h) => (h.scars?.length ?? 0) > 0)
+                    .map((h) => {
+                      const cost = 50 * Math.max(1, h.level ?? 1);
+                      return (
+                        <button
+                          key={h.id}
+                          type="button"
+                          className="btn btn-gold"
+                          disabled={(h.gold ?? 0) < cost}
+                          onClick={() => onCleanseScar(h.id)}
+                        >
+                          ☀ Cleanse {h.name}'s Scar ({h.scars!.length} left) — {cost}g
+                        </button>
+                      );
+                    })}
+                </div>
+              </div>
+            )}
+
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 10 }}>
               {filteredItems.map((item) => (
                 <div key={item.id} className="parchment-card" style={{ padding: 12, display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 8 }}>

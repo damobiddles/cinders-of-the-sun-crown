@@ -25,6 +25,15 @@ export const SHOP_ITEMS: ShopItem[] = [
     description: 'Stows in Backpack (+8 HP & Cleanse) — drink as a 1/turn Free Action in combat or anytime!',
     healAmount: 8,
   },
+  {
+    id: 'shop_sunflare_tonic',
+    name: 'Sun-Flare Tonic',
+    category: 'POTION',
+    cost: 35,
+    minLevel: 2,
+    description: 'Stows in Backpack (+6 HP, Cleanse & +1 Hero Coin) — tactical prep for boss fights!',
+    healAmount: 6,
+  },
   // MERCHANT WEAPONS & ARMOR
   {
     id: 'shop_steel_blade',
@@ -309,6 +318,7 @@ export function buyShopItemForHero(
       name: item.name,
       healAmount: item.healAmount,
       cleansesAilments: true,
+      grantsHeroCoin: item.id === 'shop_sunflare_tonic',
       description: item.description,
     });
     if (!stored.ok) return stored;

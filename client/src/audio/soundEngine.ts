@@ -1,4 +1,4 @@
-import type { CombatEvent } from '@four-zones/shared';
+import type { CombatEvent, LootRarity } from '@four-zones/shared';
 
 export type MusicState = 'NONE' | 'EXPLORE' | 'COMBAT' | 'BOSS';
 export type AmbienceState =
@@ -384,6 +384,44 @@ class SoundEngine {
 
   playLoot(): void {
     this.playClip('/assets/audio/sfx-loot.mp3', 0.5);
+  }
+
+  /** Rarity-tiered drop feedback: subtle clink -> bright chime -> harp glissando -> choir + bass boom! */
+  playLootReveal(highestRarity: LootRarity): void {
+    if (this.muted || !this.unlocked) return;
+    if (highestRarity === 'GOLD') {
+      this.duckMusic(1400, 0.08);
+      this.playCritBassDrop();
+      this.playClip('/assets/audio/sfx-choir.mp3', 0.6);
+      setTimeout(() => this.playClip('/assets/audio/sfx-hero-coin.mp3', 0.52), 220);
+    } else if (highestRarity === 'PURPLE') {
+      this.duckMusic(1000, 0.11);
+      this.playClip('/assets/audio/sfx-hero-coin.mp3', 0.54);
+    } else if (highestRarity === 'BLUE') {
+      this.playClip('/assets/audio/sfx-loot.mp3', 0.54);
+    } else {
+      this.playClip('/assets/audio/sfx-loot.mp3', 0.4);
+    }
+  }
+
+  /** Crisp anvil ring + steel clang when tempering, reforging, or infusing gear at the Town Forge */
+  playForgeHammer(): void {
+    if (this.muted || !this.unlocked) return;
+    this.playClip('/assets/audio/sfx-sword-clash.mp3', 0.48);
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(1480, now);
+    osc.frequency.exponentialRampToValueAtTime(1240, now + 0.45);
+    gain.gain.setValueAtTime(0.14, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.48);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.5);
   }
 
   playPotion(): void {

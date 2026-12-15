@@ -343,6 +343,81 @@ io.on('connection', (socket) => {
     }
   );
 
+  socket.on(
+    'loot:salvagePick',
+    (payload: { heroId: string; lootId: string }, cb?: (r: { ok: boolean; error?: string; summary?: string }) => void) => {
+      if (!boundRoom || !boundPlayerId) return;
+      const res = rooms.salvageLootDraftPick(boundRoom, boundPlayerId, payload.heroId, payload.lootId);
+      if (!res.ok) return cb?.({ ok: false, error: res.reason });
+      cb?.({ ok: true, summary: res.summary });
+      broadcastAndScheduleAi(res.room.roomCode);
+    }
+  );
+
+  socket.on(
+    'hero:salvageItem',
+    (payload: { heroId: string; backpackIndex: number }, cb?: (r: { ok: boolean; error?: string; summary?: string }) => void) => {
+      if (!boundRoom || !boundPlayerId) return;
+      const res = rooms.salvageHeroBackpackItem(boundRoom, boundPlayerId, payload.heroId, payload.backpackIndex);
+      if (!res.ok) return cb?.({ ok: false, error: res.reason });
+      cb?.({ ok: true, summary: res.summary });
+      broadcastAndScheduleAi(res.room.roomCode);
+    }
+  );
+
+  socket.on(
+    'forge:temper',
+    (payload: { heroId: string; equippedIndex: number }, cb?: (r: { ok: boolean; error?: string; summary?: string }) => void) => {
+      if (!boundRoom || !boundPlayerId) return;
+      const res = rooms.forgeTemperItem(boundRoom, boundPlayerId, payload.heroId, payload.equippedIndex);
+      if (!res.ok) return cb?.({ ok: false, error: res.reason });
+      cb?.({ ok: true, summary: res.summary });
+      broadcastAndScheduleAi(res.room.roomCode);
+    }
+  );
+
+  socket.on(
+    'forge:reforge',
+    (payload: { heroId: string; equippedIndex: number }, cb?: (r: { ok: boolean; error?: string; summary?: string }) => void) => {
+      if (!boundRoom || !boundPlayerId) return;
+      const res = rooms.forgeReforgeSuffix(boundRoom, boundPlayerId, payload.heroId, payload.equippedIndex);
+      if (!res.ok) return cb?.({ ok: false, error: res.reason });
+      cb?.({ ok: true, summary: res.summary });
+      broadcastAndScheduleAi(res.room.roomCode);
+    }
+  );
+
+  socket.on(
+    'forge:masterwork',
+    (
+      payload: { heroId: string; equippedIndex: number; rider: 'CRIT' | 'LIFESTEAL' | 'EFFORT' },
+      cb?: (r: { ok: boolean; error?: string; summary?: string }) => void
+    ) => {
+      if (!boundRoom || !boundPlayerId) return;
+      const res = rooms.forgeMasterworkInfuse(
+        boundRoom,
+        boundPlayerId,
+        payload.heroId,
+        payload.equippedIndex,
+        payload.rider
+      );
+      if (!res.ok) return cb?.({ ok: false, error: res.reason });
+      cb?.({ ok: true, summary: res.summary });
+      broadcastAndScheduleAi(res.room.roomCode);
+    }
+  );
+
+  socket.on(
+    'temple:cleanseScar',
+    (payload: { heroId: string }, cb?: (r: { ok: boolean; error?: string; summary?: string }) => void) => {
+      if (!boundRoom || !boundPlayerId) return;
+      const res = rooms.templeCleanseScar(boundRoom, boundPlayerId, payload.heroId);
+      if (!res.ok) return cb?.({ ok: false, error: res.reason });
+      cb?.({ ok: true, summary: res.summary });
+      broadcastAndScheduleAi(res.room.roomCode);
+    }
+  );
+
   socket.on('loot:finish', (cb?: (r: { ok: boolean; error?: string }) => void) => {
     if (!boundRoom || !boundPlayerId) {
       return cb?.({ ok: false, error: 'Reconnecting to server — please click again in a moment.' });

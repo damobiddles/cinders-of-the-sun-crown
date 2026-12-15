@@ -20,16 +20,22 @@ import {
   drinkHeroPotion,
   generateProceduralLoot,
   getHeroAllAbilities,
+  getSalvageYield,
+  infuseMasterworkRider,
   makeWildCamp,
+  reforgeItemSuffix,
   resolveOverlandChoice,
   resolveDeathMove,
   rollFateDieForHero,
   revealAroundHex,
   rollExplodingRarity,
+  rollLootDraftChoicesForHero,
   rollUnownedPathItem,
+  salvageBackpackItem,
   scoutWildHex,
   socketPathItemOnHero,
   switchHeroPathAndShatter,
+  temperHeroItem,
   tickHeroCombatStatuses,
   attemptFleeCombat,
   attemptRecovery,
@@ -53,7 +59,6 @@ import {
   playGhostDiceGame,
   resolveHeroAbility,
   resolveRoomChoice,
-  rollLootDraftChoices,
   runCompanionAiTurn,
   runEnemyAiTurn,
   sanitizeImportedHero,
@@ -75,6 +80,7 @@ import {
   type DeathMoveChoice,
   type VictoryHeroSummary,
   type LootCard,
+  type MasterworkRider,
   type PlayerZone,
   type TurnActorRef,
   type VoteKind,
@@ -1069,10 +1075,28 @@ export class RoomManager {
             })),
           };
         }
+        if (!room.lootPity) room.lootPity = { epicDryCount: 0, goldDryCount: 0 };
+        const ownedNames = new Set<string>();
+        for (const hh of room.heroes) {
+          for (const it of [...hh.loot, ...(hh.backpack ?? [])]) ownedNames.add(it.name);
+        }
+        const lootSource = room.enemies.some((e) => e.isBoss)
+          ? 'BOSS'
+          : room.enemies.some((e) => Boolean(e.affix))
+            ? 'ELITE'
+            : 'DUNGEON';
         const choicesByHeroId: Record<string, LootCard[]> = {};
         const pickedByHeroId: Record<string, string | null> = {};
         for (const h of room.heroes) {
-          choicesByHeroId[h.id] = rollLootDraftChoices(lvl, false, 3);
+          choicesByHeroId[h.id] = rollLootDraftChoicesForHero({
+            hero: h,
+            partyHeroes: room.heroes,
+            partyLevel: lvl,
+            source: lootSource,
+            ownedNames,
+            pity: room.lootPity,
+            count: 3,
+          });
           if (h.isAiCompanion) {
             const pick = choicesByHeroId[h.id][0];
             applyLootToHero(h, { ...pick });
@@ -1852,6 +1876,48 @@ export class RoomManager {
     // Keep the Loot Chest open even after the final hero picks so everyone can admire their loot!
     saveCampaignToDisk(room);
     return { ok: true, room };
+  }
+
+  salvageLootDraftPick(
+    roomCode: string,
+    playerId: string,
+    heroId: string,
+    lootId: string
+  ): { ok: true; room: GameRoomState; summary: string } | { ok: false; reason: string } {
+    const room = this.getRoom(roomCode);
+    if (!room || room.phase !== 'LOOT_DRAFT' || !room.lootDraft) {
+      return { ok: false, reason: 'Not in loot draft.' };
+    }
+    if (!this.canControlHero(room, playerId, heroId)) {
+      return { ok: false, reason: 'Not your hero.' };
+    }
+    if (room.lootDraft.pickedByHeroId[heroId]) {
+      return { ok: false, reason: 'Already claimed loot for this hero.' };
+    }
+    const choices = room.lootDraft.choicesByHeroId[heroId] ?? [];
+    const card = choices.find((c) => c.id === lootId);
+    if (!card) return { ok: false, reason: 'Invalid loot choice.' };
+
+    const hero = room.heroes.find((h) => h.id === heroId)!;
+    const { dust, gold } = getSalvageYield(card);
+    hero.cinderDust = (hero.cinderDust ?? 0) + dust;
+    hero.gold = (hero.gold ?? 0) + gold;
+    room.partyGold = syncPartyGoldTotal(room.heroes);
+    room.lootDraft.pickedByHeroId[heroId] = card.id;
+    if (!room.lootDraft.placementByHeroId) room.lootDraft.placementByHeroId = {};
+    room.lootDraft.placementByHeroId[heroId] = 'SALVAGED';
+
+    const summary = `${hero.name} salvaged ${card.name} for +${dust} Cinder Dust & +${gold}g!`;
+    appendLog(room, {
+      id: uid('evt'),
+      timestamp: Date.now(),
+      round: room.room.round,
+      actorName: hero.name,
+      actorSide: 'HERO',
+      summary,
+    });
+    saveCampaignToDisk(room);
+    return { ok: true, room, summary };
   }
 
   finishLootDraft(
@@ -2940,6 +3006,152 @@ export class RoomManager {
     });
     saveCampaignToDisk(room);
     return { ok: true, room };
+  }
+
+  salvageHeroBackpackItem(
+    roomCode: string,
+    playerId: string,
+    heroId: string,
+    backpackIndex: number
+  ): { ok: true; room: GameRoomState; summary: string } | { ok: false; reason: string } {
+    const room = this.getRoom(roomCode);
+    if (!room) return { ok: false, reason: 'Room not found.' };
+    if (!this.canControlHero(room, playerId, heroId)) {
+      return { ok: false, reason: 'Not authorized for this hero.' };
+    }
+    const hero = room.heroes.find((h) => h.id === heroId);
+    if (!hero) return { ok: false, reason: 'Hero not found.' };
+
+    const res = salvageBackpackItem(hero, backpackIndex);
+    if (!res.ok) return res;
+    room.partyGold = syncPartyGoldTotal(room.heroes);
+    appendLog(room, {
+      id: uid('evt'),
+      timestamp: Date.now(),
+      round: room.room.round,
+      actorName: hero.name,
+      actorSide: 'HERO',
+      summary: res.summary,
+    });
+    saveCampaignToDisk(room);
+    return { ok: true, room, summary: res.summary };
+  }
+
+  forgeTemperItem(
+    roomCode: string,
+    playerId: string,
+    heroId: string,
+    equippedIndex: number
+  ): { ok: true; room: GameRoomState; summary: string } | { ok: false; reason: string } {
+    const room = this.getRoom(roomCode);
+    if (!room || room.phase !== 'TOWN') return { ok: false, reason: 'Must be at a Town Forge to temper gear.' };
+    if (!this.canControlHero(room, playerId, heroId)) return { ok: false, reason: 'Not authorized for this hero.' };
+    const hero = room.heroes.find((h) => h.id === heroId);
+    if (!hero) return { ok: false, reason: 'Hero not found.' };
+
+    const res = temperHeroItem(hero, equippedIndex);
+    if (!res.ok) return res;
+    room.partyGold = syncPartyGoldTotal(room.heroes);
+    appendLog(room, {
+      id: uid('evt'),
+      timestamp: Date.now(),
+      round: 1,
+      actorName: hero.name,
+      actorSide: 'HERO',
+      summary: res.summary,
+    });
+    saveCampaignToDisk(room);
+    return { ok: true, room, summary: res.summary };
+  }
+
+  forgeReforgeSuffix(
+    roomCode: string,
+    playerId: string,
+    heroId: string,
+    equippedIndex: number
+  ): { ok: true; room: GameRoomState; summary: string } | { ok: false; reason: string } {
+    const room = this.getRoom(roomCode);
+    if (!room || room.phase !== 'TOWN') return { ok: false, reason: 'Must be at a Town Forge to reforge gear.' };
+    if (!this.canControlHero(room, playerId, heroId)) return { ok: false, reason: 'Not authorized for this hero.' };
+    const hero = room.heroes.find((h) => h.id === heroId);
+    if (!hero) return { ok: false, reason: 'Hero not found.' };
+
+    const res = reforgeItemSuffix(hero, equippedIndex);
+    if (!res.ok) return res;
+    room.partyGold = syncPartyGoldTotal(room.heroes);
+    appendLog(room, {
+      id: uid('evt'),
+      timestamp: Date.now(),
+      round: 1,
+      actorName: hero.name,
+      actorSide: 'HERO',
+      summary: res.summary,
+    });
+    saveCampaignToDisk(room);
+    return { ok: true, room, summary: res.summary };
+  }
+
+  forgeMasterworkInfuse(
+    roomCode: string,
+    playerId: string,
+    heroId: string,
+    equippedIndex: number,
+    rider: MasterworkRider
+  ): { ok: true; room: GameRoomState; summary: string } | { ok: false; reason: string } {
+    const room = this.getRoom(roomCode);
+    if (!room || room.phase !== 'TOWN') return { ok: false, reason: 'Must be at a Town Forge for Masterwork Infusion.' };
+    if (!this.canControlHero(room, playerId, heroId)) return { ok: false, reason: 'Not authorized for this hero.' };
+    const hero = room.heroes.find((h) => h.id === heroId);
+    if (!hero) return { ok: false, reason: 'Hero not found.' };
+
+    const res = infuseMasterworkRider(hero, equippedIndex, rider);
+    if (!res.ok) return res;
+    room.partyGold = syncPartyGoldTotal(room.heroes);
+    appendLog(room, {
+      id: uid('evt'),
+      timestamp: Date.now(),
+      round: 1,
+      actorName: hero.name,
+      actorSide: 'HERO',
+      summary: res.summary,
+    });
+    saveCampaignToDisk(room);
+    return { ok: true, room, summary: res.summary };
+  }
+
+  templeCleanseScar(
+    roomCode: string,
+    playerId: string,
+    heroId: string
+  ): { ok: true; room: GameRoomState; summary: string } | { ok: false; reason: string } {
+    const room = this.getRoom(roomCode);
+    if (!room || room.phase !== 'TOWN') return { ok: false, reason: 'Must be at a Town Temple to cleanse a Battle Scar.' };
+    if (!this.canControlHero(room, playerId, heroId)) return { ok: false, reason: 'Not authorized for this hero.' };
+    const hero = room.heroes.find((h) => h.id === heroId);
+    if (!hero) return { ok: false, reason: 'Hero not found.' };
+    if (!hero.scars || hero.scars.length === 0) {
+      return { ok: false, reason: `${hero.name} has no Battle Scars to cleanse.` };
+    }
+    const cost = 50 * Math.max(1, hero.level ?? 1);
+    if ((hero.gold ?? 0) < cost) {
+      return { ok: false, reason: `Need ${cost}g to cleanse a Battle Scar (have ${hero.gold ?? 0}g).` };
+    }
+    hero.gold = (hero.gold ?? 0) - cost;
+    const removed = hero.scars.pop()!;
+    hero.maxHp += 1;
+    hero.hp = Math.min(hero.maxHp, hero.hp + 1);
+    room.partyGold = syncPartyGoldTotal(room.heroes);
+    const summary = `☀ Temple priests cleansed "${removed}" from ${hero.name} (+1 Max HP restored, -${cost}g)!`;
+    appendLog(room, {
+      id: uid('evt'),
+      timestamp: Date.now(),
+      round: 1,
+      actorName: hero.name,
+      actorSide: 'HERO',
+      summary,
+    });
+    saveCampaignToDisk(room);
+    return { ok: true, room, summary };
   }
 
   innBuyGhostRound(

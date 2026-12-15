@@ -31,6 +31,7 @@ import {
   checkMinionRout,
   cleanseHeroAilments,
   clearHeroCombatStatuses,
+  compareItemUpgrade,
   createEnemyFromBestiary,
   createHeroFromDraft,
   cureHeroDarkCurse,
@@ -45,6 +46,13 @@ import {
   getBattleEscalation,
   getHeroAllAbilities,
   getHeroStat,
+  getSalvageYield,
+  infuseMasterworkRider,
+  reforgeItemSuffix,
+  rollCascadingRarity,
+  rollLootDraftChoicesForHero,
+  salvageBackpackItem,
+  temperHeroItem,
   resolveDeathMove,
   rollFateDieForHero,
   getValidEnemyTargetsForHero,
@@ -1920,5 +1928,73 @@ describe('Four Zones & ICRPG Rules Engine', () => {
     bossA.isBoss = true;
     bossA.hp = 2;
     assert.equal(checkMinionRout([goblinA, bossA], 3, () => 0.5), null, 'Bosses must never rout');
+  });
+
+  it('supports Loot & Economy Overhaul: Cascading Rarity + Ember Pity, Smart Class Affixes, Salvage Cinder Dust, Tempering, Suffix Reforging & Masterwork', () => {
+    // 1) Ember Pity guarantees PURPLE+ on 5th dry dungeon chest & GOLD on 4th dry boss
+    const pity = { epicDryCount: 4, goldDryCount: 0 };
+    const forcedEpic = rollCascadingRarity('DUNGEON', 3, pity, () => 0.01);
+    assert.equal(forcedEpic.rarity, 'PURPLE');
+    assert.equal(pity.epicDryCount, 0);
+
+    const bossPity = { epicDryCount: 0, goldDryCount: 3 };
+    const forcedGold = rollCascadingRarity('BOSS', 5, bossPity, () => 0.01);
+    assert.equal(forcedGold.rarity, 'GOLD');
+    assert.equal(bossPity.goldDryCount, 0);
+
+    // 2) Smart Tag-Filtered Affixes: Mage drops never roll dead Ballistic Atk
+    const mage = makeMage();
+    const mageChoices = rollLootDraftChoicesForHero({
+      hero: mage,
+      partyHeroes: [mage],
+      partyLevel: 5,
+      source: 'DUNGEON',
+      count: 6,
+      rng: () => 0.45,
+    });
+    assert.equal(mageChoices.length, 6);
+    for (const c of mageChoices) {
+      assert.equal(c.ballisticAttackBonus ?? 0, 0, `Mage smart drop "${c.name}" must not roll dead Ballistic Atk`);
+    }
+
+    // 3) Salvage -> Cinder Dust + Gold
+    const warrior = makeWarrior();
+    warrior.gold = 500;
+    warrior.level = 8;
+    const blueSword = generateProceduralLoot('BLUE', false, () => 0.05, 'WARRIOR');
+    warrior.backpack.push({ ...blueSword });
+    const yieldInfo = getSalvageYield(blueSword);
+    assert.equal(yieldInfo.dust, 12);
+    const salv = salvageBackpackItem(warrior, 0);
+    assert.equal(salv.ok, true);
+    assert.equal(warrior.cinderDust, 12);
+
+    // 4) Anvil Tempering (+1) + Suffix Reforging + Masterwork Infusion
+    const epicSword = generateProceduralLoot('PURPLE', false, () => 0.05, 'WARRIOR');
+    warrior.loot = [epicSword];
+    warrior.cinderDust = 150;
+    const prevEff = epicSword.effortBonus ?? 0;
+    const tempRes = temperHeroItem(warrior, 0);
+    assert.equal(tempRes.ok, true);
+    assert.equal(epicSword.temperLevel, 1);
+    assert.equal(epicSword.effortBonus, prevEff + 1);
+    assert.ok(epicSword.name.endsWith('+1'));
+
+    const oldSuffix = epicSword.suffixName;
+    const reforgeRes = reforgeItemSuffix(warrior, 0, () => 0.85);
+    assert.equal(reforgeRes.ok, true);
+    assert.equal(epicSword.reforgeCount, 1);
+    assert.notEqual(epicSword.suffixName, oldSuffix);
+
+    const mwRes = infuseMasterworkRider(warrior, 0, 'LIFESTEAL');
+    assert.equal(mwRes.ok, true);
+    assert.equal(epicSword.masterworkInfused, true);
+    assert.ok((epicSword.lifestealOnHit ?? 0) >= 1);
+
+    // 5) Upgrade delta comparison helper
+    const goldSword = CURATED_SIGNATURE_LOOT.find((c) => c.id === 'sig_suncrown_blade')!;
+    const cmp = compareItemUpgrade(warrior, goldSword);
+    assert.equal(cmp.isUpgrade, true);
+    assert.ok(cmp.deltas.length > 0);
   });
 });

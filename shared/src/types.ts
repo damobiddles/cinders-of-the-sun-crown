@@ -156,6 +156,17 @@ export interface LootCard {
   critThreshold?: number; // e.g. 19 -> Crits on 19-20
   lifestealOnHit?: number; // heals hero on successful hit
   grantedAbility?: Ability;
+  /** Smart procedural parts so Suffix Reforging keeps Base + Prefix intact */
+  baseName?: string;
+  prefixName?: string;
+  suffixName?: string;
+  affixTags?: string[];
+  /** Anvil Tempering level (0..3) */
+  temperLevel?: number;
+  /** Number of times this item's suffix was reforged (scales gold cost) */
+  reforgeCount?: number;
+  /** True once Sun-Crown Masterwork Infusion has been applied */
+  masterworkInfused?: boolean;
 }
 
 export interface LastAttemptInfo {
@@ -182,6 +193,8 @@ export interface Hero {
   originalOwnerPlayerId?: string | null; // remembered on disconnect for auto-reclaim
   isAiCompanion: boolean;
   gold: number; // Personal gold pouch
+  /** Salvaged Cinder Dust crafting currency for Town Forge Tempering, Reforging & Masterwork */
+  cinderDust?: number;
   zone: PlayerZone;
   stats: Stats;
   level: number;
@@ -338,7 +351,7 @@ export interface TurnActorRef {
 export interface LootDraftState {
   choicesByHeroId: Record<string, LootCard[]>;
   pickedByHeroId: Record<string, string | null>;
-  placementByHeroId?: Record<string, 'EQUIPPED' | 'BACKPACK'>;
+  placementByHeroId?: Record<string, 'EQUIPPED' | 'BACKPACK' | 'SALVAGED'>;
 }
 
 export type DungeonRoomKind = 'ENTRANCE' | 'COMBAT' | 'STORY' | 'BOSS';
@@ -757,6 +770,8 @@ export interface GameRoomState {
   chatMessages?: ChatMessage[];
   combatLog: CombatEvent[];
   lootDraft: LootDraftState | null;
+  /** Hidden campaign Ember Pity bad-luck protection counters */
+  lootPity?: { epicDryCount: number; goldDryCount: number };
   lastVictorySummary?: BattleVictorySummary | null;
 }
 
