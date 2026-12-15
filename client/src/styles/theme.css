@@ -941,6 +941,28 @@ select:focus-visible {
   }
 }
 
+.zone-telegraphed-danger {
+  border-color: rgba(248, 113, 113, 0.85) !important;
+  box-shadow:
+    inset 0 0 24px rgba(220, 38, 38, 0.25),
+    0 0 18px rgba(239, 68, 68, 0.35);
+  animation: dangerZonePulse 1.6s ease-in-out infinite;
+}
+
+@keyframes dangerZonePulse {
+  0%,
+  100% {
+    box-shadow:
+      inset 0 0 18px rgba(220, 38, 38, 0.18),
+      0 0 12px rgba(239, 68, 68, 0.28);
+  }
+  50% {
+    box-shadow:
+      inset 0 0 32px rgba(234, 88, 12, 0.34),
+      0 0 24px rgba(248, 113, 113, 0.55);
+  }
+}
+
 .table-load-ring {
   position: absolute;
   inset: 0;

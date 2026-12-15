@@ -28,6 +28,7 @@ import {
   canMoveToDungeonRoom,
   canMoveToHex,
   chargePartyServiceGold,
+  checkMinionRout,
   cleanseHeroAilments,
   clearHeroCombatStatuses,
   createEnemyFromBestiary,
@@ -41,6 +42,7 @@ import {
   getActiveZoneSynergy,
   getAverageGearScore,
   getEffectiveAC,
+  getBattleEscalation,
   getHeroAllAbilities,
   getHeroStat,
   resolveDeathMove,
@@ -51,6 +53,8 @@ import {
   inflictHeroAilment,
   makeWildCamp,
   resolveOverlandChoice,
+  resolveTelegraphedStrike,
+  tryWindUpTelegraphedStrike,
   revealAroundHex,
   rollOverlandD100,
   tickDarkCursesOnHexMove,
@@ -167,8 +171,8 @@ describe('Four Zones & ICRPG Rules Engine', () => {
       true
     );
     assert.equal(
-      canHeroUseAbility(mage, mage.abilities.find((a) => a.kind === 'MELEE')!).ok,
-      false
+      canHeroUseAbility(mage, mage.abilities.find((a) => a.id === 'arcane_pulse')!).ok,
+      true
     );
 
     const cleric = makeCleric();
@@ -1812,5 +1816,109 @@ describe('Four Zones & ICRPG Rules Engine', () => {
     assert.equal(hBoon.maxHp, 18);
     assert.equal(hBoon.hp, 18);
     assert.equal(hBoon.boons?.length, 1);
+  });
+
+  it('supports Tactical Combat Loop Overhaul: OPEN Momentum, EXPOSED combos & interrupts, Telegraphed Wind-Ups, Battle Escalation, and Minion Rout', () => {
+    // 1) Battle Escalation scales 0 -> +1 -> +2 -> +3 -> +4 (capped)
+    assert.equal(getBattleEscalation(1), 0);
+    assert.equal(getBattleEscalation(2), 1);
+    assert.equal(getBattleEscalation(5), 4);
+    assert.equal(getBattleEscalation(9), 4);
+
+    // 2) Moving into OPEN grants Momentum (+1 Atk)
+    const warrior = makeWarrior();
+    warrior.zone = 'DEFENSIVE';
+    warrior.moveRemaining = 1;
+    const mv = moveHeroToZone(warrior, 'OPEN', 2, () => 0.5);
+    assert.equal(mv.ok, true);
+    assert.equal(warrior.momentumActive, true);
+
+    // 3) Boss/Specialist Telegraphed Wind-Up + Dodge vs Interrupt!
+    const drake = createEnemyFromBestiary('cinder_drake');
+    drake.hp = 40;
+    drake.maxHp = 40;
+    const windup = tryWindUpTelegraphedStrike({
+      enemy: drake,
+      heroes: [warrior],
+      round: 2,
+      rng: () => 0.1, // triggers (< 0.45)
+    });
+    assert.ok(windup, 'Cinder Drake should wind up a Telegraphed Strike on Round 2');
+    assert.equal(drake.telegraphedStrike?.targetZone, 'OPEN');
+
+    // Warrior uses Vanguard Bash (appliesExposed) -> INTERRUPTS wind-up & tags EXPOSED!
+    warrior.actionRemaining = 1;
+    const bash = resolveHeroAbility({
+      hero: warrior,
+      abilityId: 'vanguard_bash',
+      targetId: drake.id,
+      heroes: [warrior],
+      enemies: [drake],
+      roomTarget: 12,
+      round: 2,
+      rng: () => 0.75, // d20 = 16 -> hit
+    });
+    assert.equal(bash.ok, true);
+    assert.equal(drake.telegraphedStrike, undefined, 'Vanguard Bash must interrupt active telegraphedStrike');
+    assert.equal(drake.exposedRounds, 1, 'Vanguard Bash must tag foe EXPOSED');
+    assert.equal(warrior.momentumActive, false, 'Momentum consumed after attack');
+
+    // Ranger cashes in EXPOSED with Deadeye Shot (-3 TN + +4 payoff DMG)
+    const ranger = createHeroFromDraft(
+      {
+        name: 'Lyra',
+        classId: 'RANGER',
+        isAiCompanion: false,
+        bonusStat1: 'DEX',
+        bonusStat2: 'CON',
+        startingLootId: 'keen_whetstone',
+      },
+      null
+    );
+    ranger.zone = 'RANGED';
+    ranger.actionRemaining = 1;
+    const hpBeforeDeadeye = drake.hp;
+    const deadeye = resolveHeroAbility({
+      hero: ranger,
+      abilityId: 'deadeye_shot',
+      targetId: drake.id,
+      heroes: [warrior, ranger],
+      enemies: [drake],
+      roomTarget: 12,
+      round: 2,
+      rng: () => 0.6, // d20 = 13, effort d6 = 4
+    });
+    assert.equal(deadeye.ok, true);
+    if (deadeye.ok) {
+      assert.equal(deadeye.events[0].targetNumber, 11, '12 + 2 (Deadeye) - 3 (EXPOSED) = TN 11');
+      assert.ok(hpBeforeDeadeye - drake.hp >= 12, 'Deadeye Shot on EXPOSED foe should deal amplified payoff damage');
+      assert.equal(drake.exposedRounds, 0, 'EXPOSED consumed on hit');
+    }
+
+    // 4) Dodging clear of a Telegraphed Strike makes it whiff harmlessly
+    drake.telegraphedStrike = { targetZone: 'DEFENSIVE', name: 'Charged Flame', bonusDamage: 3 };
+    const dodgeEvt = resolveTelegraphedStrike({
+      enemy: drake,
+      heroes: [warrior, ranger], // neither is in DEFENSIVE
+      round: 3,
+      rng: () => 0.5,
+    });
+    assert.ok(dodgeEvt);
+    assert.equal(dodgeEvt?.isHit, false);
+    assert.ok(dodgeEvt?.summary.includes('dodged clear'));
+
+    // 5) Lone wounded regular minion panics & routs; Boss/Elite never rout
+    const goblinA = createEnemyFromBestiary('goblin_raider');
+    const goblinB = createEnemyFromBestiary('goblin_raider');
+    goblinA.hp = 0;
+    goblinB.hp = Math.floor(goblinB.maxHp * 0.25);
+    const rout = checkMinionRout([goblinA, goblinB], 2, () => 0.5);
+    assert.ok(rout, 'Lone wounded regular minion should rout');
+    assert.equal(goblinB.hp, 0);
+
+    const bossA = createEnemyFromBestiary('cinder_drake');
+    bossA.isBoss = true;
+    bossA.hp = 2;
+    assert.equal(checkMinionRout([goblinA, bossA], 3, () => 0.5), null, 'Bosses must never rout');
   });
 });

@@ -6,6 +6,7 @@ import {
   ZONE_META,
   canMoveHeroToZone,
   getActiveZoneSynergy,
+  getBattleEscalation,
   getEffectiveAC,
   getHeroStat,
   getValidEnemyTargetsForHero,
@@ -43,6 +44,7 @@ interface Props {
   enemies: Enemy[];
   roomIndex: number;
   roomTarget?: number;
+  roundNumber?: number;
   activeHero: Hero | null;
   activeEnemyId: string | null;
   underAttackUnitId?: string | null;
@@ -69,6 +71,7 @@ export const BattlefieldBoard: React.FC<Props> = React.memo(({
   enemies,
   roomIndex,
   roomTarget = 12,
+  roundNumber = 1,
   activeHero,
   activeEnemyId,
   underAttackUnitId,
@@ -141,17 +144,24 @@ export const BattlefieldBoard: React.FC<Props> = React.memo(({
     canControlActive && activeHero && selectedAbility && selectedAbility.targetScope === 'ALLY'
   );
 
-  // Precompute hover preview stats for effectiveEnemyAbility
-  const attackPreview = (() => {
+  // Precompute hover preview helper for effectiveEnemyAbility (includes Escalation, Momentum & Exposed!)
+  const getAttackPreviewFor = (enemy: Enemy) => {
     if (!activeHero || !effectiveEnemyAbility) return null;
+    const escalation = getBattleEscalation(roundNumber);
+    const momentum = activeHero.momentumActive ? 1 : 0;
     const statVal =
       getHeroStat(activeHero, effectiveEnemyAbility.stat) +
+      escalation +
+      momentum +
       (activeHero.classId === 'MAGE' &&
       activeHero.zone === 'RANGED' &&
       effectiveEnemyAbility.kind === 'RANGED_SPELL'
         ? 1
         : 0);
-    const needed = Math.max(2, Math.min(20, roomTarget - statVal));
+    const isExposed = (enemy.exposedRounds ?? 0) > 0;
+    const baseTn = roomTarget + (effectiveEnemyAbility.difficultyOffset ?? 0);
+    const effectiveTn = isExposed ? Math.max(5, baseTn - 3) : baseTn;
+    const needed = Math.max(2, Math.min(20, effectiveTn - statVal));
     const hitPct = Math.round(((21 - needed) / 20) * 100);
     const zoneDmgMod =
       activeHero.zone === 'FORWARD'
@@ -161,15 +171,22 @@ export const BattlefieldBoard: React.FC<Props> = React.memo(({
           : activeHero.classId === 'RANGER' && activeHero.zone === 'RANGED'
             ? 1
             : 0;
-    const dmgModStr = zoneDmgMod > 0 ? `+${zoneDmgMod}` : zoneDmgMod < 0 ? `${zoneDmgMod}` : '';
+    const payoffMod =
+      effectiveEnemyAbility.exposedBonusDamage &&
+      (isExposed || enemy.hp <= Math.floor(enemy.maxHp * 0.5))
+        ? effectiveEnemyAbility.exposedBonusDamage
+        : 0;
+    const totalMod = zoneDmgMod + (effectiveEnemyAbility.bonusDamage ?? 0) + payoffMod;
+    const dmgModStr = totalMod > 0 ? `+${totalMod}` : totalMod < 0 ? `${totalMod}` : '';
     return {
       hitPct,
-      tn: roomTarget,
+      tn: effectiveTn,
       dmgLabel: `d${effectiveEnemyAbility.effortDie}${dmgModStr}`,
       isQuick: !selectedAbility,
-      abilityName: effectiveEnemyAbility.name,
+      isExposed,
+      payoffMod,
     };
-  })();
+  };
 
   const renderHeroToken = (h: Hero) => {
     const isActive = activeHero?.id === h.id;
@@ -352,6 +369,23 @@ export const BattlefieldBoard: React.FC<Props> = React.memo(({
             ✦ {getActiveZoneSynergy(h)}
           </div>
         )}
+        {h.momentumActive && h.hp > 0 && (
+          <div style={{ marginTop: 3 }}>
+            <span
+              className="badge"
+              title="Moved into Open this turn: +1 Attack on your next strike!"
+              style={{
+                background: 'rgba(139, 92, 246, 0.28)',
+                border: '1px solid rgba(196, 181, 253, 0.65)',
+                color: '#ede9fe',
+                fontSize: '0.62rem',
+                padding: '1px 6px',
+              }}
+            >
+              ⚡ Momentum (+1 Atk)
+            </span>
+          </div>
+        )}
         {h.activePathId && (
           <div
             style={{
@@ -444,18 +478,25 @@ export const BattlefieldBoard: React.FC<Props> = React.memo(({
                     {popup.text}
                   </div>
                 )}
-                {isValidTarget && isHovered && attackPreview && (
-                  <div className="target-hit-preview">
-                    <span>
-                      <strong>{attackPreview.hitPct}%</strong> Hit (TN {attackPreview.tn})
-                    </span>
-                    <span style={{ opacity: 0.7 }}>•</span>
-                    <span style={{ color: '#fde68a' }}>{attackPreview.dmgLabel}</span>
-                    {attackPreview.isQuick && (
-                      <span style={{ color: '#c4b5fd', fontSize: '0.62rem' }}>Quick</span>
-                    )}
-                  </div>
-                )}
+                {isValidTarget && isHovered && (() => {
+                  const preview = getAttackPreviewFor(e);
+                  if (!preview) return null;
+                  return (
+                    <div className="target-hit-preview">
+                      <span>
+                        <strong>{preview.hitPct}%</strong> Hit (TN {preview.tn})
+                      </span>
+                      <span style={{ opacity: 0.7 }}>•</span>
+                      <span style={{ color: '#fde68a' }}>{preview.dmgLabel}</span>
+                      {preview.isExposed && (
+                        <span style={{ color: '#86efac', fontSize: '0.62rem' }}>EASY</span>
+                      )}
+                      {preview.isQuick && !preview.isExposed && (
+                        <span style={{ color: '#c4b5fd', fontSize: '0.62rem' }}>Quick</span>
+                      )}
+                    </div>
+                  );
+                })()}
 
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6, gap: 8, minWidth: 0 }}>
                   <span style={{ display: 'flex', alignItems: 'center', gap: 9, minWidth: 0, flex: 1 }}>
@@ -508,8 +549,40 @@ export const BattlefieldBoard: React.FC<Props> = React.memo(({
                   <span style={{ flexShrink: 0 }}>{e.hp}/{e.maxHp}</span>
                   <span style={{ fontSize: 'var(--text-xs)', color: '#cbd5e1', fontWeight: 500, overflowWrap: 'anywhere', textAlign: 'right' }}>{e.intent}</span>
                 </div>
-                {((e.traits && e.traits.length > 0) || hasZoneAoE) && (
+                {((e.traits && e.traits.length > 0) || hasZoneAoE || e.telegraphedStrike || (e.exposedRounds ?? 0) > 0) && (
                   <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginTop: 5 }}>
+                    {e.telegraphedStrike && (
+                      <span
+                        className="badge"
+                        title={`Winding up ${e.telegraphedStrike.name} on ${ZONE_META[e.telegraphedStrike.targetZone].label} next turn! Move out or Stagger (Vanguard Bash / Arcane Pulse / Sanctified Mace) to interrupt!`}
+                        style={{
+                          background: 'rgba(234, 88, 12, 0.34)',
+                          border: '1px solid #fb923c',
+                          color: '#ffedd5',
+                          fontSize: '0.62rem',
+                          fontWeight: 800,
+                          padding: '1px 6px',
+                        }}
+                      >
+                        ⚡ CHARGING → {ZONE_META[e.telegraphedStrike.targetZone].label}
+                      </span>
+                    )}
+                    {(e.exposedRounds ?? 0) > 0 && (
+                      <span
+                        className="badge"
+                        title="Exposed: next hero attack gets EASY (-3 TN) and triggers payoff damage!"
+                        style={{
+                          background: 'rgba(139, 92, 246, 0.32)',
+                          border: '1px solid #c4b5fd',
+                          color: '#f5f3ff',
+                          fontSize: '0.62rem',
+                          fontWeight: 800,
+                          padding: '1px 6px',
+                        }}
+                      >
+                        🎯 EXPOSED (-3 TN)
+                      </span>
+                    )}
                     {hasZoneAoE && (
                       <span
                         className="badge"
@@ -685,10 +758,14 @@ export const BattlefieldBoard: React.FC<Props> = React.memo(({
           const moveCheck =
             canControlActive && activeHero ? canMoveHeroToZone(activeHero, zoneId) : { ok: false as const };
 
+          const incomingTelegraphs = enemies.filter(
+            (e) => e.hp > 0 && e.telegraphedStrike?.targetZone === zoneId
+          );
+
           return (
             <div
               key={zoneId}
-              className={`zone-lane ${ZONE_CLASS[zoneId]} ${moveCheck.ok ? 'move-target' : ''}`}
+              className={`zone-lane ${ZONE_CLASS[zoneId]} ${moveCheck.ok ? 'move-target' : ''} ${incomingTelegraphs.length > 0 ? 'zone-telegraphed-danger' : ''}`}
               onClick={() => {
                 if (moveCheck.ok) {
                   onMoveToZone(zoneId);
@@ -698,10 +775,29 @@ export const BattlefieldBoard: React.FC<Props> = React.memo(({
                 moveCheck.ok
                   ? moveCheck.isSprint
                     ? `Sprint to ${meta.label} (uses Move + Action)`
-                    : `Move to ${meta.label} (Free Move)`
+                    : zoneId === 'OPEN'
+                      ? `Move to Open (Free Move + Momentum: +1 Atk this turn!)`
+                      : `Move to ${meta.label} (Free Move)`
                   : meta.description
               }
             >
+              {incomingTelegraphs.length > 0 && (
+                <div
+                  style={{
+                    marginBottom: 6,
+                    padding: '4px 7px',
+                    borderRadius: 6,
+                    background: 'rgba(220, 38, 38, 0.28)',
+                    border: '1px solid rgba(248, 113, 113, 0.8)',
+                    color: '#fef08a',
+                    fontSize: '0.66rem',
+                    fontWeight: 800,
+                    lineHeight: 1.25,
+                  }}
+                >
+                  ⚠ INCOMING: {incomingTelegraphs[0].telegraphedStrike!.name} — Move out or Stagger!
+                </div>
+              )}
               <div style={{ borderBottom: '1px solid rgba(255,255,255,0.12)', paddingBottom: 6 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 4 }}>
                   <span className="font-display" style={{ fontSize: 'var(--text-sm)', fontWeight: 700 }}>
@@ -709,7 +805,11 @@ export const BattlefieldBoard: React.FC<Props> = React.memo(({
                   </span>
                   {moveCheck.ok ? (
                     <span className="badge" style={{ background: 'rgba(250,204,21,0.2)', color: '#fde68a', fontSize: 'var(--text-xs)' }}>
-                      {moveCheck.isSprint ? 'Sprint' : 'Move'}
+                      {moveCheck.isSprint ? 'Sprint' : zoneId === 'OPEN' ? 'Move (+1 Atk)' : 'Move'}
+                    </span>
+                  ) : zoneId === 'OPEN' ? (
+                    <span className="badge" style={{ background: 'rgba(139,92,246,0.2)', color: '#ddd6fe', fontSize: 'var(--text-xs)' }}>
+                      Momentum +1
                     </span>
                   ) : zoneId === 'DEFENSIVE' ? (
                     <span className="badge" style={{ background: 'rgba(16,185,129,0.22)', color: '#6ee7b7', fontSize: 'var(--text-xs)' }}>

@@ -1,12 +1,16 @@
 import type { CombatEvent, Enemy, Hero, PlayerZone } from './types.js';
 import {
+  PLAYER_ZONE_ORDER,
   defaultRng,
+  getHeroAllAbilities,
   getValidEnemyTargetsForHero,
   getValidHeroTargetsForEnemy,
   moveHeroToZone,
   resolveEnemyAttack,
   resolveHeroAbility,
+  resolveTelegraphedStrike,
   tickEnemyStartOfTurn,
+  tryWindUpTelegraphedStrike,
   type RngFn,
 } from './rules.js';
 
@@ -24,6 +28,22 @@ export function runEnemyAiTurn(params: {
   const events: CombatEvent[] = [];
   const regenEvt = tickEnemyStartOfTurn(enemy, round, rng);
   if (regenEvt) events.push(regenEvt);
+
+  // 1. If this enemy wound up a Telegraphed Zone Strike last turn, unleash it now!
+  if (enemy.telegraphedStrike) {
+    const unleashed = resolveTelegraphedStrike({ enemy, heroes, round, rng });
+    if (unleashed) {
+      events.push(unleashed);
+      return events;
+    }
+  }
+
+  // 2. Bosses, Elites & Zone-Specialists may telegraph a heavy Zone Strike for next turn
+  const windup = tryWindUpTelegraphedStrike({ enemy, heroes, round, rng });
+  if (windup) {
+    events.push(windup);
+    return events;
+  }
 
   const validTargets = getValidHeroTargetsForEnemy(enemy.attackKind, heroes);
   if (validTargets.length === 0) return [];
@@ -69,7 +89,27 @@ export function runCompanionAiTurn(params: {
 
   if (hero.hp <= 0) return events;
 
-  // 1. Smart tactical zone positioning
+  // 1. Smart tactical zone positioning — dodge telegraphed zone strikes first!
+  const dangerZones = new Set<PlayerZone>(
+    enemies
+      .filter((e) => e.hp > 0 && e.telegraphedStrike)
+      .map((e) => e.telegraphedStrike!.targetZone)
+  );
+  if (dangerZones.has(hero.zone) && hero.moveRemaining > 0) {
+    const idx = PLAYER_ZONE_ORDER.indexOf(hero.zone);
+    const adjacent = [PLAYER_ZONE_ORDER[idx - 1], PLAYER_ZONE_ORDER[idx + 1]].filter(
+      (z): z is PlayerZone => Boolean(z) && !dangerZones.has(z)
+    );
+    const safeZone =
+      adjacent.find((z) =>
+        hero.classId === 'MAGE' || hero.classId === 'RANGER' ? z === 'RANGED' || z === 'DEFENSIVE' : z === 'OPEN' || z === 'DEFENSIVE'
+      ) ?? adjacent[0];
+    if (safeZone) {
+      const mv = moveHeroToZone(hero, safeZone, round, rng);
+      if (mv.ok) events.push(mv.event);
+    }
+  }
+
   const hasRangedAlly = heroes.some((h) => h.zone === 'RANGED' && h.hp > 0);
   const otherDefenders = heroes.some(
     (h) => h.id !== hero.id && h.zone === 'DEFENSIVE' && h.hp > 0
@@ -147,8 +187,9 @@ export function runCompanionAiTurn(params: {
     }
   }
 
-  // 3. Pick best usable offensive ability
-  const usable = hero.abilities.filter(
+  // 3. Pick best usable offensive ability (including equipped weapons & gear-granted abilities!)
+  const allAbilities = getHeroAllAbilities(hero);
+  const usable = allAbilities.filter(
     (a) =>
       a.cooldownRemaining === 0 &&
       a.targetScope !== 'SELF' &&
@@ -159,14 +200,55 @@ export function runCompanionAiTurn(params: {
         a.kind === 'PRAYER')
   );
 
-  for (const ability of usable) {
+  // Priority A: Interrupt an enemy currently winding up a Telegraphed Strike!
+  const chargingEnemies = enemies.filter((e) => e.hp > 0 && e.telegraphedStrike);
+  if (chargingEnemies.length > 0) {
+    const interrupter = usable.find((a) => a.appliesExposed);
+    if (interrupter) {
+      const valid = getValidEnemyTargetsForHero(hero, interrupter, enemies);
+      const target = valid.find((e) => e.telegraphedStrike);
+      if (target) {
+        const res = resolveHeroAbility({
+          hero,
+          abilityId: interrupter.id,
+          targetId: target.id,
+          heroes,
+          enemies,
+          roomTarget,
+          round,
+          rng,
+        });
+        if (res.ok) {
+          events.push(...res.events);
+          return events;
+        }
+      }
+    }
+  }
+
+  // Priority B: Cash in exposedBonusDamage (e.g. Deadeye Shot) on an Exposed or wounded target!
+  const exposedEnemies = enemies.filter((e) => e.hp > 0 && (e.exposedRounds ?? 0) > 0);
+  const sortedUsable = [...usable].sort((a, b) => {
+    const score = (ab: typeof a) =>
+      (exposedEnemies.length > 0 && ab.exposedBonusDamage ? 30 : 0) +
+      ab.effortDie +
+      (ab.bonusDamage ?? 0);
+    return score(b) - score(a);
+  });
+
+  for (const ability of sortedUsable) {
     const targets = getValidEnemyTargetsForHero(hero, ability, enemies);
     if (targets.length === 0) continue;
-    const lowest = [...targets].sort((a, b) => a.hp - b.hp)[0];
+    const chosen = [...targets].sort((a, b) => {
+      const aExp = (a.exposedRounds ?? 0) > 0 ? 0 : 1;
+      const bExp = (b.exposedRounds ?? 0) > 0 ? 0 : 1;
+      if (aExp !== bExp) return aExp - bExp;
+      return a.hp - b.hp;
+    })[0];
     const res = resolveHeroAbility({
       hero,
       abilityId: ability.id,
-      targetId: lowest.id,
+      targetId: chosen.id,
       heroes,
       enemies,
       roomTarget,

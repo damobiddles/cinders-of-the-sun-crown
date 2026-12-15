@@ -53,6 +53,10 @@ export interface Ability {
   difficultyOffset: number; // -3 Easy, 0 Standard, +3 Hard
   bonusDamage?: number;
   tempAcSelf?: number;
+  /** On hit, tags the enemy EXPOSED (-3 TN on next hero hit) and interrupts any telegraphed wind-up */
+  appliesExposed?: boolean;
+  /** Extra bonus damage dealt when striking an EXPOSED or badly wounded (<50% HP) enemy */
+  exposedBonusDamage?: number;
   cooldownMax: number;
   cooldownRemaining: number;
   description: string;
@@ -200,6 +204,8 @@ export interface Hero {
   boons?: DeathBoon[];
   moveRemaining: number;
   actionRemaining: number;
+  /** True when the hero moved into OPEN this turn (+1 Atk on next attack this turn) */
+  momentumActive?: boolean;
   abilities: Ability[];
   loot: LootCard[]; // Equipped loadout: max 1 WEAPON, 1 ARMOR, 2 TRINKET
   backpack: LootCard[];
@@ -255,6 +261,14 @@ export interface Enemy {
   isBoss?: boolean;
   affix?: EliteAffix;
   intent: string;
+  /** Exposed/Staggered: next hero hit gets EASY (-3 TN) and consumes Exposed */
+  exposedRounds?: number;
+  /** Telegraphed heavy zone attack winding up for the enemy's next turn (dodge out or Stagger to interrupt!) */
+  telegraphedStrike?: {
+    targetZone: PlayerZone;
+    name: string;
+    bonusDamage: number;
+  };
 }
 
 export interface RoomHazard {

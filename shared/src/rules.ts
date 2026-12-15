@@ -391,6 +391,10 @@ export function getValidHeroTargetsForEnemy(
   return living;
 }
 
+export function getBattleEscalation(round: number): number {
+  return Math.max(0, Math.min(4, Math.floor(round) - 1));
+}
+
 export function getZoneDistance(from: PlayerZone, to: PlayerZone): number {
   return Math.abs(PLAYER_ZONE_ORDER.indexOf(from) - PLAYER_ZONE_ORDER.indexOf(to));
 }
@@ -433,9 +437,11 @@ export function moveHeroToZone(
   const toLabel = ZONE_META[targetZone].label;
   hero.zone = targetZone;
   hero.moveRemaining -= 1;
+  hero.momentumActive = targetZone === 'OPEN';
   if (check.isSprint) {
     hero.actionRemaining -= 1;
   }
+  const momentumNote = targetZone === 'OPEN' ? ' — gains Momentum (+1 Atk this turn)!' : '';
   return {
     ok: true,
     event: {
@@ -447,8 +453,8 @@ export function moveHeroToZone(
       actorSide: 'HERO',
       vfxKind: 'MOVE',
       summary: check.isSprint
-        ? `${hero.name} sprints from ${fromLabel} to ${toLabel} (used Move + Action).`
-        : `${hero.name} moves from ${fromLabel} to ${toLabel}.`,
+        ? `${hero.name} sprints from ${fromLabel} to ${toLabel} (used Move + Action)${momentumNote}.`
+        : `${hero.name} moves from ${fromLabel} to ${toLabel}${momentumNote}.`,
     },
   };
 }
@@ -517,12 +523,20 @@ export function resolveHeroAbility(params: {
   if (!usable.ok) return usable;
 
   const events: CombatEvent[] = [];
-  const statBonus = getHeroStat(hero, ability.stat) + getAbilityGearAttackBonus(hero, ability.kind);
+  const isOffensive = ability.targetScope === 'ENEMY' || ability.targetScope === 'ENEMY_LANE';
+  const escalationBonus = isOffensive ? getBattleEscalation(round) : 0;
+  const momentumBonus = isOffensive && hero.momentumActive ? 1 : 0;
+  const statBonus =
+    getHeroStat(hero, ability.stat) +
+    getAbilityGearAttackBonus(hero, ability.kind) +
+    escalationBonus +
+    momentumBonus;
   const tn = roomTarget + ability.difficultyOffset;
 
   // SELF SUPPORT / SELF HEAL (e.g., Brace / Guard / Iron Grit)
   if (ability.targetScope === 'SELF') {
     hero.actionRemaining -= 1;
+    hero.momentumActive = false;
     if (ability.cooldownMax > 0) ability.cooldownRemaining = ability.cooldownMax;
     if (ability.kind === 'HEAL_PRAYER') {
       const roll = rollDie(ability.effortDie, rng);
@@ -567,6 +581,7 @@ export function resolveHeroAbility(params: {
     if (!ally) return { ok: false, reason: 'Select an ally to heal.' };
 
     hero.actionRemaining -= 1;
+    hero.momentumActive = false;
     if (ability.cooldownMax > 0) ability.cooldownRemaining = ability.cooldownMax;
 
     const d20 = rollDie(20, rng);
@@ -669,6 +684,7 @@ export function resolveHeroAbility(params: {
     const laneTargets = enemies.filter((e) => e.zone === chosen.zone && e.hp > 0).slice(0, 2);
 
     hero.actionRemaining -= 1;
+    hero.momentumActive = false;
     if (ability.cooldownMax > 0) ability.cooldownRemaining = ability.cooldownMax;
 
     const d20 = rollDie(20, rng);
@@ -783,13 +799,17 @@ export function resolveHeroAbility(params: {
   }
 
   hero.actionRemaining -= 1;
+  hero.momentumActive = false;
   if (ability.cooldownMax > 0) ability.cooldownRemaining = ability.cooldownMax;
   if (ability.tempAcSelf) hero.tempAcBonus += ability.tempAcSelf;
+
+  const wasExposed = (target.exposedRounds ?? 0) > 0;
+  const effectiveTn = wasExposed ? Math.max(5, tn - 3) : tn;
 
   const d20 = rollDie(20, rng);
   const isCrit = d20 >= getHeroCritThreshold(hero);
   const total = d20 + statBonus;
-  const isHit = isCrit || (d20 !== 1 && total >= tn);
+  const isHit = isCrit || (d20 !== 1 && total >= effectiveTn);
 
   if (!isHit) {
     hero.lastAttempt = {
@@ -799,7 +819,7 @@ export function resolveHeroAbility(params: {
       isCrit: false,
       d20Roll: d20,
       totalRoll: total,
-      targetNumber: tn,
+      targetNumber: effectiveTn,
       damageDealt: 0,
       rerolled: false,
       ultimateAdded: false,
@@ -813,10 +833,10 @@ export function resolveHeroAbility(params: {
       actorSide: 'HERO',
       targetId: target.id,
       vfxKind: ability.kind,
-      summary: `${hero.name} ${getActionVerbs(ability.kind, ability.name).miss} ${target.name} with ${ability.name} and misses (${total} vs TN ${tn}).`,
+      summary: `${hero.name} ${getActionVerbs(ability.kind, ability.name).miss} ${target.name} with ${ability.name} and misses (${total} vs TN ${effectiveTn}).`,
       d20Roll: d20,
       statBonus,
-      targetNumber: tn,
+      targetNumber: effectiveTn,
       isCrit: false,
       isHit: false,
     });
@@ -826,17 +846,38 @@ export function resolveHeroAbility(params: {
   const effDie: EffortDie = isCrit ? 12 : ability.effortDie;
   const effortRoll = rollDie(effDie, rng);
   const zoneDmgMod = ZONE_META[hero.zone].dmgMod;
+  const isWoundedPayoff = target.hp <= Math.floor(target.maxHp * 0.5);
+  const exposedPayoff =
+    ability.exposedBonusDamage && (wasExposed || isWoundedPayoff) ? ability.exposedBonusDamage : 0;
   const dmg = Math.max(
     1,
     effortRoll +
       getHeroEffortBonus(hero, ability.kind) +
       (ability.bonusDamage ?? 0) +
+      exposedPayoff +
       zoneDmgMod +
       extraEffort -
       (target.affix === 'ARMORED' ? 1 : 0)
   );
 
   target.hp = Math.max(0, target.hp - dmg);
+  if (wasExposed) target.exposedRounds = 0;
+
+  const statusTags: string[] = [];
+  if (exposedPayoff > 0) statusTags.push(`Payoff +${exposedPayoff} DMG`);
+  if (target.hp > 0 && ability.appliesExposed) {
+    target.exposedRounds = 1;
+    if (target.telegraphedStrike) {
+      const brokenName = target.telegraphedStrike.name;
+      target.telegraphedStrike = undefined;
+      statusTags.push(`INTERRUPTED ${brokenName}!`);
+    }
+    statusTags.push('EXPOSED -3 TN');
+  } else if (target.hp === 0) {
+    target.telegraphedStrike = undefined;
+    target.exposedRounds = 0;
+  }
+
   const steal = getHeroLifesteal(hero);
   if (steal > 0) {
     hero.hp = Math.min(hero.maxHp, hero.hp + steal);
@@ -855,12 +896,13 @@ export function resolveHeroAbility(params: {
     isCrit,
     d20Roll: d20,
     totalRoll: total,
-    targetNumber: tn,
+    targetNumber: effectiveTn,
     damageDealt: dmg,
     rerolled: false,
     ultimateAdded: false,
   };
 
+  const tagSuffix = statusTags.length > 0 ? ` [${statusTags.join(' • ')}]` : '';
   events.push({
     id: uid('evt', rng),
     timestamp: Date.now(),
@@ -870,10 +912,10 @@ export function resolveHeroAbility(params: {
     actorSide: 'HERO',
     targetId: target.id,
     vfxKind: ability.kind,
-    summary: `${hero.name} ${getActionVerbs(ability.kind, ability.name).hit} ${target.name} with ${ability.name} for ${dmg} damage${steal > 0 ? ` (+${steal} HP Lifesteal)` : ''}${target.hp === 0 ? ' (DEFEATED!)' : ''}${isCrit ? ' [NAT 20 ULTIMATE +1 Hero Coin!]' : ''}.`,
+    summary: `${hero.name} ${getActionVerbs(ability.kind, ability.name).hit} ${target.name} with ${ability.name} for ${dmg} damage${steal > 0 ? ` (+${steal} HP Lifesteal)` : ''}${tagSuffix}${target.hp === 0 ? ' (DEFEATED!)' : ''}${isCrit ? ' [NAT 20 ULTIMATE +1 Hero Coin!]' : ''}.`,
     d20Roll: d20,
     statBonus,
-    targetNumber: tn,
+    targetNumber: effectiveTn,
     isCrit,
     isHit: true,
     effortRoll,
@@ -1699,7 +1741,8 @@ export function resolveEnemyAttack(params: {
       enemy.family &&
         allEnemies?.some((e) => e.id !== enemy.id && e.hp > 0 && e.family === enemy.family)
     );
-  const effectiveAtkBonus = enemy.attackBonus + (packFrenzyActive ? 2 : 0);
+  const bossEscalation = enemy.isBoss ? getBattleEscalation(round) : 0;
+  const effectiveAtkBonus = enemy.attackBonus + (packFrenzyActive ? 2 : 0) + bossEscalation;
 
   const ac = getEffectiveAC(targetHero, heroes);
   const d20 = rollDie(20, rng);
@@ -2243,5 +2286,152 @@ export function executeTwoWayTrade(
   return {
     ok: true,
     summary: `Trade Complete: ${fromHero.name} gave ${fromDesc} ↔ ${toHero.name} gave ${toDesc}.`,
+  };
+}
+
+/**
+ * Bosses, Elites, and Zone-Specialist foes can telegraph a heavy zone-targeted attack
+ * for their NEXT turn — breaking static Ranged + Defensive turtle formations.
+ */
+export function tryWindUpTelegraphedStrike(params: {
+  enemy: Enemy;
+  heroes: Hero[];
+  round: number;
+  rng?: RngFn;
+}): CombatEvent | null {
+  const { enemy, heroes, round } = params;
+  const rng = params.rng ?? defaultRng;
+  if (enemy.hp <= 0 || enemy.telegraphedStrike || round < 2) return null;
+
+  const isZoneSpecialist = Boolean(
+    enemy.traits?.some(
+      (t) => t === 'SPLASH_BOMB' || t === 'ZONE_SWEEP' || t === 'KNOCKBACK' || t === 'PULL_IN'
+    )
+  );
+  if (!enemy.isBoss && !enemy.affix && !isZoneSpecialist) return null;
+
+  // ~45% chance to wind up a telegraphed zone strike instead of a routine swing
+  if (rng() > 0.45) return null;
+
+  const standing = heroes.filter((h) => h.hp > 0 && !h.isUnconscious && !h.isDead);
+  if (standing.length === 0) return null;
+
+  // Target the zone with the most standing heroes (tie-break: Defensive -> Ranged -> Forward -> Open)
+  const counts: Record<PlayerZone, number> = { RANGED: 0, DEFENSIVE: 0, OPEN: 0, FORWARD: 0 };
+  for (const h of standing) counts[h.zone] += 1;
+  const tieOrder: PlayerZone[] = ['DEFENSIVE', 'RANGED', 'FORWARD', 'OPEN'];
+  const targetZone = tieOrder.reduce((best, z) => (counts[z] > counts[best] ? z : best), tieOrder[0]);
+  if (counts[targetZone] === 0) return null;
+
+  const baseIntent = enemy.intent ? enemy.intent.replace(/\s*\([^)]*\)$/, '') : 'Crushing Blow';
+  const strikeName = enemy.isBoss ? `Cataclysmic ${baseIntent}` : `Charged ${baseIntent}`;
+  enemy.telegraphedStrike = {
+    targetZone,
+    name: strikeName,
+    bonusDamage: enemy.isBoss ? 4 : 3,
+  };
+
+  return {
+    id: uid('evt', rng),
+    timestamp: Date.now(),
+    round,
+    actorId: enemy.id,
+    actorName: enemy.name,
+    actorSide: 'ENEMY',
+    vfxKind: 'HAZARD',
+    summary: `⚡ ${enemy.name} winds up ${strikeName} on ${ZONE_META[targetZone].label}! Move out or Stagger to interrupt!`,
+  };
+}
+
+/**
+ * Unleash an enemy's telegraphed zone strike on its next turn.
+ * If all heroes moved out of the telegraphed zone, it whiffs harmlessly!
+ */
+export function resolveTelegraphedStrike(params: {
+  enemy: Enemy;
+  heroes: Hero[];
+  round: number;
+  rng?: RngFn;
+}): CombatEvent | null {
+  const { enemy, heroes, round } = params;
+  const rng = params.rng ?? defaultRng;
+  const strike = enemy.telegraphedStrike;
+  if (!strike || enemy.hp <= 0) return null;
+  enemy.telegraphedStrike = undefined;
+
+  const zoneLabel = ZONE_META[strike.targetZone].label;
+  const victims = heroes.filter(
+    (h) => h.hp > 0 && !h.isUnconscious && !h.isDead && h.zone === strike.targetZone
+  );
+
+  if (victims.length === 0) {
+    return {
+      id: uid('evt', rng),
+      timestamp: Date.now(),
+      round,
+      actorId: enemy.id,
+      actorName: enemy.name,
+      actorSide: 'ENEMY',
+      vfxKind: 'HAZARD',
+      isHit: false,
+      summary: `💨 ${enemy.name} unleashes ${strike.name} into empty ${zoneLabel} — the party dodged clear!`,
+    };
+  }
+
+  const effortRoll = rollDie(enemy.effortDie, rng);
+  const dmg = Math.max(2, effortRoll + enemy.damageBonus + strike.bonusDamage);
+  for (const v of victims) {
+    v.hp = Math.max(0, v.hp - dmg);
+    if (v.hp === 0 && v.dyingTimer === null) {
+      v.dyingTimer = rollDie(4, rng);
+    }
+  }
+
+  return {
+    id: uid('evt', rng),
+    timestamp: Date.now(),
+    round,
+    actorId: enemy.id,
+    actorName: enemy.name,
+    actorSide: 'ENEMY',
+    targetId: victims[0].id,
+    targetIds: victims.map((v) => v.id),
+    vfxKind: enemy.attackKind,
+    isHit: true,
+    effortRoll,
+    effortDie: enemy.effortDie,
+    finalValue: dmg,
+    summary: `💥 ${enemy.name} unleashes ${strike.name} across ${zoneLabel}, blasting ${victims.map((v) => v.name).join(' & ')} for ${dmg} damage!`,
+  };
+}
+
+/**
+ * Eliminates slow cleanup rounds: if a multi-enemy fight is down to 1 regular (non-Boss, non-Elite)
+ * minion at <=35% HP, it panics and routs from the battlefield — granting full XP & loot immediately!
+ */
+export function checkMinionRout(
+  enemies: Enemy[],
+  round: number,
+  rng: RngFn = defaultRng
+): CombatEvent | null {
+  if (enemies.length < 2) return null;
+  const living = enemies.filter((e) => e.hp > 0);
+  if (living.length !== 1) return null;
+  const lone = living[0];
+  if (lone.isBoss || lone.affix) return null;
+  if (lone.hp > Math.ceil(lone.maxHp * 0.35)) return null;
+
+  lone.hp = 0;
+  lone.telegraphedStrike = undefined;
+  lone.exposedRounds = 0;
+  return {
+    id: uid('evt', rng),
+    timestamp: Date.now(),
+    round,
+    actorId: lone.id,
+    actorName: lone.name,
+    actorSide: 'ENEMY',
+    vfxKind: 'MOVE',
+    summary: `🏃 ${lone.name} breaks morale at the slaughter and flees the battlefield! (Routed)`,
   };
 }

@@ -1,6 +1,6 @@
 import React from 'react';
-import type { Enemy, Hero, TurnActorRef } from '@four-zones/shared';
-import { Skull, Zap } from 'lucide-react';
+import { getBattleEscalation, type Enemy, type Hero, type TurnActorRef } from '@four-zones/shared';
+import { Flame, Skull, Zap } from 'lucide-react';
 import { getEnemyPortrait, getHeroPortrait } from '../assets/artMap.ts';
 
 export type CombatSpeedMode = 'NORMAL' | 'FAST' | 'BOARD';
@@ -74,6 +74,27 @@ export const TurnOrderRibbon: React.FC<Props> = React.memo(({
             }}
           >
             ROUND {roundNumber}
+          </span>
+        )}
+        {typeof roundNumber === 'number' && getBattleEscalation(roundNumber) > 0 && (
+          <span
+            className="badge"
+            title={`Battle Escalation: +${getBattleEscalation(roundNumber)} Attack to all Heroes & Bosses this round!`}
+            style={{
+              background: 'rgba(234, 88, 12, 0.25)',
+              border: '1px solid rgba(251, 146, 60, 0.65)',
+              color: '#fed7aa',
+              fontSize: '0.66rem',
+              fontWeight: 800,
+              padding: '2px 7px',
+              whiteSpace: 'nowrap',
+              flexShrink: 0,
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 3,
+            }}
+          >
+            <Flame size={11} color="#fb923c" /> +{getBattleEscalation(roundNumber)} Atk
           </span>
         )}
         <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>

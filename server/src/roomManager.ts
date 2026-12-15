@@ -13,6 +13,7 @@ import {
   buildOverlandAmbush,
   buildPathLairEncounter,
   buyMerchantOffer,
+  checkMinionRout,
   cleanseHeroAilments,
   clearHeroCombatStatuses,
   cureHeroDarkCurse,
@@ -796,6 +797,10 @@ export class RoomManager {
   }
 
   private checkEncounterOutcome(room: GameRoomState): boolean {
+    const routEvt = checkMinionRout(room.enemies, room.room.round);
+    if (routEvt) {
+      appendLog(room, routEvt);
+    }
     const allEnemiesDown = room.enemies.every((e) => e.hp <= 0);
     if (allEnemiesDown) {
       clearHeroCombatStatuses(room.heroes);
@@ -1642,6 +1647,13 @@ export class RoomManager {
 
   advanceTurn(room: GameRoomState): void {
     if (room.phase !== 'COMBAT') return;
+
+    // Clear 1-turn OPEN Momentum on the outgoing hero
+    const prevActor = room.turnOrder[room.activeTurnIndex];
+    if (prevActor?.side === 'HERO') {
+      const prevHero = room.heroes.find((h) => h.id === prevActor.id);
+      if (prevHero) prevHero.momentumActive = false;
+    }
 
     let safety = 0;
     while (safety < 20) {
