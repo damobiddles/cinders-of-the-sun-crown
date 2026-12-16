@@ -1594,7 +1594,7 @@ export default function App() {
             }
           />
         )}
-      {duelQueue.length === 0 && !pendingVictory && <Dice3DOverlay event={diceEvent} />}
+      {duelQueue.length === 0 && !pendingVictory && !room.overland?.inCrookedRaven && <Dice3DOverlay event={diceEvent} />}
 
       <div
         style={{
