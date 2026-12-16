@@ -929,6 +929,28 @@ io.on('connection', (socket) => {
   );
 
   socket.on(
+    'town:recruitHero',
+    (payload: { draft: HeroDraftInput }, cb?: (r: { ok: boolean; error?: string }) => void) => {
+      if (!boundRoom || !boundPlayerId) return;
+      const res = rooms.townRecruitHero(boundRoom, boundPlayerId, payload.draft);
+      if (!res.ok) return cb?.({ ok: false, error: res.reason });
+      cb?.({ ok: true });
+      io.to(res.room.roomCode).emit('room:state', publicRoom(res.room));
+    }
+  );
+
+  socket.on(
+    'town:dismissHero',
+    (payload: { heroId: string }, cb?: (r: { ok: boolean; error?: string }) => void) => {
+      if (!boundRoom || !boundPlayerId) return;
+      const res = rooms.townDismissHero(boundRoom, boundPlayerId, payload.heroId);
+      if (!res.ok) return cb?.({ ok: false, error: res.reason });
+      cb?.({ ok: true });
+      io.to(res.room.roomCode).emit('room:state', publicRoom(res.room));
+    }
+  );
+
+  socket.on(
     'coop:passLeadership',
     (payload: { targetPlayerId: string }, cb?: (r: { ok: boolean; error?: string }) => void) => {
       if (!boundRoom || !boundPlayerId) return;

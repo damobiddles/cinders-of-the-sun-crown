@@ -35,6 +35,7 @@ export const FateRollModal: React.FC<Props> = React.memo(({
 }) => {
   // Track which hero is currently in the middle of the dramatic decelerating roll animation
   const [rollingHeroId, setRollingHeroId] = useState<string | null>(null);
+  const [lastRolledHeroId, setLastRolledHeroId] = useState<string | null>(null);
   const [displayFace, setDisplayFace] = useState<number>(12);
   const [revealedIds, setRevealedIds] = useState<Set<string>>(() => new Set());
   const timersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
@@ -66,6 +67,7 @@ export const FateRollModal: React.FC<Props> = React.memo(({
   const handleTossDie = (entry: FateRollEntry) => {
     if (rollingHeroId || entry.roll !== undefined) return;
     setRollingHeroId(entry.heroId);
+    setLastRolledHeroId(entry.heroId);
     soundEngine.playDiceRoll();
 
     onRollFate(
@@ -119,6 +121,7 @@ export const FateRollModal: React.FC<Props> = React.memo(({
 
   const activeSpotlight =
     pending.entries.find((e) => e.heroId === rollingHeroId) ??
+    (lastRolledHeroId ? pending.entries.find((e) => e.heroId === lastRolledHeroId) : undefined) ??
     pending.entries.find((e) => e.roll === undefined) ??
     pending.entries[pending.entries.length - 1];
 
@@ -364,7 +367,7 @@ export const FateRollModal: React.FC<Props> = React.memo(({
                     className="btn btn-gold"
                     disabled={!canRoll}
                     onClick={() => handleTossDie(entry)}
-                    style={{ whiteSpace: 'nowrap' }}
+                    style={{ whiteSpace: 'nowrap', minWidth: 205, flexShrink: 0 }}
                   >
                     <Dices size={15} /> {isThisRolling ? 'Rolling…' : `Toss d12 for ${entry.heroName}`}
                   </button>

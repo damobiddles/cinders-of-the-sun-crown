@@ -226,21 +226,23 @@ export const ActionBar: React.FC<Props> = React.memo(({
             <HeartPulse size={13} /> Recovery
             <kbd style={kbdStyle}>R</kbd>
           </button>
-          <button
-            className="btn"
-            style={compactBtnStyle}
-            disabled={activeHero.actionRemaining <= 0 || Boolean(isBossFight)}
-            onClick={onFlee}
-            title={
-              isBossFight
-                ? 'Cannot flee from a Dungeon Boss fight!'
-                : activeHero.zone === 'RANGED'
-                  ? 'EASY (-3 TN) DEX check from Ranged to flee combat!'
-                  : 'DEX check vs Room Target to flee combat (EASY -3 TN from Ranged)'
-            }
-          >
-            <Footprints size={13} /> Flee{activeHero.zone === 'RANGED' ? ' (-3 TN)' : ''}
-          </button>
+          {activeHero.dyingTimer === null && activeHero.hp > 0 && (
+            <button
+              className="btn"
+              style={compactBtnStyle}
+              disabled={activeHero.actionRemaining <= 0 || Boolean(isBossFight)}
+              onClick={onFlee}
+              title={
+                isBossFight
+                  ? 'Cannot flee from a Dungeon Boss fight!'
+                  : activeHero.zone === 'RANGED'
+                    ? 'EASY (-3 TN) DEX check from Ranged to flee combat!'
+                    : 'DEX check vs Room Target to flee combat (EASY -3 TN from Ranged)'
+              }
+            >
+              <Footprints size={13} /> Flee{activeHero.zone === 'RANGED' ? ' (-3 TN)' : ''}
+            </button>
+          )}
           <button className="btn btn-danger" style={compactBtnStyle} onClick={onEndTurn} title="End your turn [E]">
             <SkipForward size={13} /> End Turn
             <kbd style={kbdStyle}>E</kbd>

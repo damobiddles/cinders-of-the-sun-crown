@@ -1,8 +1,9 @@
-import React, { useMemo } from 'react';
-import type { GameRoomState, Hero } from '@four-zones/shared';
+import React, { useMemo, useState } from 'react';
+import type { GameRoomState, Hero, HeroDraftInput } from '@four-zones/shared';
 import { getHeroPortrait } from '../assets/artMap.ts';
 import { loadMyHeroes } from '../utils/heroRoster.ts';
-import { Coins, Crown, MessageSquare, UserPlus } from 'lucide-react';
+import { HeroBuilderModal } from './HeroBuilderModal.tsx';
+import { Coins, Crown, Link2, MessageSquare, Plus, UserPlus } from 'lucide-react';
 
 interface Props {
   room: GameRoomState;
@@ -13,6 +14,7 @@ interface Props {
   onToggleChat: () => void;
   onClaimHero: (heroId: string) => void;
   onDropInHero?: (hero: Hero) => void;
+  onRecruitHero?: (draft: HeroDraftInput) => void;
   onPassLeadership: (targetPlayerId: string) => void;
 }
 
@@ -25,11 +27,22 @@ export const PartyPresenceBar: React.FC<Props> = React.memo(({
   onToggleChat,
   onClaimHero,
   onDropInHero,
+  onRecruitHero,
   onPassLeadership,
 }) => {
+  const [copiedInvite, setCopiedInvite] = useState(false);
+  const [showDropInBuilder, setShowDropInBuilder] = useState(false);
   const isLeader = room.leaderPlayerId === playerId;
   const myOwnedHeroes = room.heroes.filter((h) => h.ownerPlayerId === playerId && !h.isAiCompanion);
-  const claimableAiHeroes = room.heroes.filter((h) => h.isAiCompanion);
+  const hostOwnedHeroes = room.heroes.filter(
+    (h) => !h.isAiCompanion && h.ownerPlayerId === room.leaderPlayerId
+  );
+  const claimableSeats = room.heroes.filter(
+    (h) =>
+      h.isAiCompanion ||
+      (!h.isAiCompanion && h.ownerPlayerId === room.leaderPlayerId && hostOwnedHeroes.length > 1)
+  );
+  const livingCount = room.heroes.filter((h) => !h.isDead).length;
   const needsSavedRoster = room.phase !== 'LOBBY' && myOwnedHeroes.length === 0;
   const savedVeteranHeroes = useMemo(
     () => (needsSavedRoster ? loadMyHeroes().slice(0, 3) : []),
@@ -37,10 +50,20 @@ export const PartyPresenceBar: React.FC<Props> = React.memo(({
   );
   const otherConnectedPlayers = room.players.filter((p) => p.connected && p.playerId !== playerId);
 
+  const handleCopyInvite = () => {
+    const origin = typeof window !== 'undefined' ? window.location.origin : 'https://cindersofthesuncrown.netlify.app';
+    const url = `${origin}/?room=${room.roomCode}`;
+    if (typeof navigator !== 'undefined' && navigator.clipboard) {
+      void navigator.clipboard.writeText(url).catch(() => {});
+    }
+    setCopiedInvite(true);
+    setTimeout(() => setCopiedInvite(false), 2600);
+  };
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-      {/* Drop-in Seat Claim Banner for a player who joined mid-campaign without a hero */}
-      {room.phase !== 'LOBBY' && myOwnedHeroes.length === 0 && claimableAiHeroes.length > 0 && (
+      {/* Always-available Drop-in Seat Banner for a player who joined mid-campaign without a hero */}
+      {room.phase !== 'LOBBY' && myOwnedHeroes.length === 0 && (
         <div
           className="stone-panel"
           style={{
@@ -53,12 +76,12 @@ export const PartyPresenceBar: React.FC<Props> = React.memo(({
             gap: 10,
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 'var(--text-sm)', color: '#fef08a' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 'var(--text-sm)', color: '#e3cea3' }}>
             <UserPlus size={16} />
-            <strong>Welcome to the table! Claim an AI Companion seat to play:</strong>
+            <strong>Welcome to Table #{room.roomCode}! Choose how to join the party:</strong>
           </div>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            {claimableAiHeroes.map((h) => (
+            {claimableSeats.map((h) => (
               <button
                 key={h.id}
                 type="button"
@@ -75,9 +98,19 @@ export const PartyPresenceBar: React.FC<Props> = React.memo(({
                   decoding="async"
                   style={{ width: 18, height: 18, borderRadius: '50%', objectFit: 'cover' }}
                 />
-                Claim {h.name} ({h.classId})
+                Take Over {h.name} ({h.classId})
               </button>
             ))}
+            {onRecruitHero && livingCount < 4 && (
+              <button
+                type="button"
+                className="btn btn-gold"
+                style={{ padding: '5px 12px', fontSize: 'var(--text-xs)' }}
+                onClick={() => setShowDropInBuilder(true)}
+              >
+                <Plus size={13} /> Create New Character
+              </button>
+            )}
             {onDropInHero &&
               savedVeteranHeroes.map((rec) => (
                 <button
@@ -88,7 +121,7 @@ export const PartyPresenceBar: React.FC<Props> = React.memo(({
                     padding: '5px 12px',
                     fontSize: 'var(--text-xs)',
                     borderColor: 'var(--gold-bright)',
-                    color: '#fef08a',
+                    color: '#e3cea3',
                   }}
                   onClick={() => onDropInHero(rec.hero)}
                 >
@@ -175,7 +208,17 @@ export const PartyPresenceBar: React.FC<Props> = React.memo(({
           })}
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            className="btn"
+            style={{ padding: '4px 10px', fontSize: 'var(--text-xs)' }}
+            onClick={handleCopyInvite}
+            title={`Copy direct invite link for Table #${room.roomCode}. Friends who join can claim a seat or create a character; if they leave, AI smoothly pilots their character.`}
+          >
+            <Link2 size={13} /> {copiedInvite ? `Copied #${room.roomCode}!` : `Invite (#${room.roomCode})`}
+          </button>
+
           {isLeader && otherConnectedPlayers.length > 0 && (
             <select
               aria-label="Pass Party Crown"
@@ -230,6 +273,17 @@ export const PartyPresenceBar: React.FC<Props> = React.memo(({
           </button>
         </div>
       </div>
+      {showDropInBuilder && onRecruitHero && (
+        <HeroBuilderModal
+          hideAiOption
+          submitLabel="Join Party with Character"
+          onClose={() => setShowDropInBuilder(false)}
+          onSubmit={(draft) => {
+            onRecruitHero({ ...draft, isAiCompanion: false });
+            setShowDropInBuilder(false);
+          }}
+        />
+      )}
     </div>
   );
 });

@@ -3057,8 +3057,11 @@ export class RoomManager {
     if (!beneficiary) return { ok: false, reason: 'No living character available.' };
 
     trace.paidRespects = true;
+    const wasMaxed = (beneficiary.heroCoins ?? 0) >= 3;
     beneficiary.heroCoins = Math.min(3, (beneficiary.heroCoins ?? 0) + 1);
-    const summary = `🕯 ${beneficiary.name} pays respects at ${trace.title}'s cairn (+1 Hero Coin).`;
+    const summary = wasMaxed
+      ? `🕯 ${beneficiary.name} pays respects at ${trace.title}'s cairn (Hero Coins already maxed at 3/3).`
+      : `🕯 ${beneficiary.name} pays respects at ${trace.title}'s cairn (+1 Hero Coin).`;
     room.overland.overlandLog.push(summary);
     appendLog(room, {
       id: uid('evt'),
@@ -3661,6 +3664,8 @@ export class RoomManager {
       return { ok: false, reason: 'Buying a spectral round costs 15g total.' };
     }
     room.partyGold = charge.totalRemaining;
+    let gainedCoins = 0;
+    let alreadyMaxed = 0;
     for (const h of room.heroes) {
       if (h.isDead) continue;
       h.hp = h.maxHp;
@@ -3669,17 +3674,27 @@ export class RoomManager {
       h.bleedRounds = 0;
       h.poisonRounds = 0;
       h.webbedRounds = 0;
-      h.heroCoins = Math.min(3, h.heroCoins + 1);
+      if ((h.heroCoins ?? 0) < 3) {
+        h.heroCoins = Math.min(3, (h.heroCoins ?? 0) + 1);
+        gainedCoins += 1;
+      } else {
+        alreadyMaxed += 1;
+      }
     }
     cleanseHeroAilments(room.heroes);
+    const coinNote =
+      gainedCoins === 0
+        ? 'Hero Coins already maxed (3/3) for everyone'
+        : alreadyMaxed > 0
+          ? `+1 Hero Coin (${alreadyMaxed} already at 3/3 max)`
+          : '+1 Hero Coin for every character';
     appendLog(room, {
       id: uid('evt'),
       timestamp: Date.now(),
       round: 1,
       actorName: 'The Crooked Raven',
       actorSide: 'GM',
-      summary:
-        'Xian, Stephan, Banjo, Mellion, Liblo, Stink & the whole Crooked Raven raise a glass! Full HP restored, ailments cleansed & +1 Hero Coin for every character (-15g)!',
+      summary: `Xian, Stephan, Banjo, Mellion, Liblo, Stink & the whole Crooked Raven raise a glass! Full HP restored, ailments cleansed & ${coinNote} (-15g)!`,
     });
     saveCampaignToDisk(room);
     return { ok: true, room };
@@ -3862,7 +3877,12 @@ export class RoomManager {
     if (!player) return { ok: false, reason: 'Player not in room.' };
     const hero = room.heroes.find((h) => h.id === heroId);
     if (!hero) return { ok: false, reason: 'Hero not found.' };
-    if (!hero.isAiCompanion) {
+    const hostOwnedCount = room.heroes.filter(
+      (h) => !h.isAiCompanion && h.ownerPlayerId === hero.ownerPlayerId
+    ).length;
+    const isSpareHostHero =
+      !hero.isAiCompanion && hero.ownerPlayerId === room.leaderPlayerId && hostOwnedCount > 1;
+    if (!hero.isAiCompanion && !isSpareHostHero) {
       return { ok: false, reason: `${hero.name} is already controlled by another player.` };
     }
     hero.ownerPlayerId = playerId;
@@ -3875,6 +3895,86 @@ export class RoomManager {
       actorName: player.name,
       actorSide: 'GM',
       summary: `${player.name} joined the table and took command of ${hero.name}!`,
+    });
+    saveCampaignToDisk(room);
+    return { ok: true, room };
+  }
+
+  townRecruitHero(
+    roomCode: string,
+    playerId: string,
+    draft: HeroDraftInput
+  ): { ok: true; room: GameRoomState } | { ok: false; reason: string } {
+    const room = this.getRoom(roomCode);
+    if (!room) return { ok: false, reason: 'Room not found.' };
+    if (!room.players.some((p) => p.playerId === playerId)) {
+      return { ok: false, reason: 'Player not in room.' };
+    }
+    const ownsHero = room.heroes.some((h) => h.ownerPlayerId === playerId && !h.isAiCompanion);
+    const inTown = room.phase === 'TOWN';
+    if (!inTown && ownsHero) {
+      return { ok: false, reason: 'Visit a Town Tavern (Wick or Sootfall) to recruit new characters.' };
+    }
+    const livingCount = room.heroes.filter((h) => !h.isDead).length;
+    if (livingCount >= 4) {
+      return { ok: false, reason: 'Party is full (4 living characters). Dismiss a character first.' };
+    }
+    if (inTown && ownsHero && room.players.length > 1 && !this.isPartyLeader(room, playerId)) {
+      return { ok: false, reason: 'Only the Party Leader can recruit new characters at the Tavern.' };
+    }
+    // Remove permadead corpses if at 4 total entries so roster stays at max 4
+    if (room.heroes.length >= 4) {
+      const deadIdx = room.heroes.findIndex((h) => h.isDead);
+      if (deadIdx >= 0) room.heroes.splice(deadIdx, 1);
+    }
+    const avgLvl = Math.max(1, getAveragePartyLevel(room.heroes) - 1);
+    const hero = createHeroFromDraft(draft, draft.isAiCompanion ? 'AI' : playerId);
+    hero.originalOwnerPlayerId = draft.isAiCompanion ? undefined : playerId;
+    if (avgLvl > 1) {
+      hero.level = avgLvl;
+      hero.maxHp += (avgLvl - 1) * 3;
+      hero.hp = hero.maxHp;
+    }
+    room.heroes.push(hero);
+    appendLog(room, {
+      id: uid('evt'),
+      timestamp: Date.now(),
+      round: 1,
+      actorName: hero.name,
+      actorSide: 'HERO',
+      summary: `🍺 ${hero.name} (Lv${hero.level} ${hero.classId}) joined the party!`,
+    });
+    saveCampaignToDisk(room);
+    return { ok: true, room };
+  }
+
+  townDismissHero(
+    roomCode: string,
+    playerId: string,
+    heroId: string
+  ): { ok: true; room: GameRoomState } | { ok: false; reason: string } {
+    const room = this.getRoom(roomCode);
+    if (!room || room.phase !== 'TOWN') {
+      return { ok: false, reason: 'Must be at a Town Tavern to dismiss a character.' };
+    }
+    if (room.players.length > 1 && !this.isPartyLeader(room, playerId)) {
+      return { ok: false, reason: 'Only the Party Leader can dismiss a character.' };
+    }
+    const idx = room.heroes.findIndex((h) => h.id === heroId);
+    if (idx < 0) return { ok: false, reason: 'Character not found.' };
+    const target = room.heroes[idx];
+    const remainingLiving = room.heroes.filter((h) => h.id !== heroId && !h.isDead).length;
+    if (remainingLiving < 1) {
+      return { ok: false, reason: 'You must keep at least 1 living character in your party.' };
+    }
+    room.heroes.splice(idx, 1);
+    appendLog(room, {
+      id: uid('evt'),
+      timestamp: Date.now(),
+      round: 1,
+      actorName: 'Town Tavern',
+      actorSide: 'GM',
+      summary: `👋 ${target.name} parted ways with the company at the tavern.`,
     });
     saveCampaignToDisk(room);
     return { ok: true, room };

@@ -10,6 +10,7 @@ import {
   resolveEnemyAttack,
   resolveHeroAbility,
   resolveTelegraphedStrike,
+  spendHeroCoin,
   tickEnemyStartOfTurn,
   tryWindUpTelegraphedStrike,
   type RngFn,
@@ -262,6 +263,32 @@ export function runCompanionAiTurn(params: {
     });
     if (res.ok) {
       events.push(...res.events);
+      // Smart AI Hero Coin spend: reroll a miss vs Boss/Elite, or add +1d12 Ultimate on Boss hit when holding 2+ coins
+      if (hero.heroCoins > 0 && hero.lastAttempt && (chosen.isBoss || Boolean(chosen.affix))) {
+        if (!hero.lastAttempt.isHit) {
+          const reroll = spendHeroCoin({
+            hero,
+            mode: 'REROLL',
+            heroes,
+            enemies,
+            roomTarget,
+            round,
+            rng,
+          });
+          if (reroll.ok) events.push(reroll.event);
+        } else if (chosen.isBoss && chosen.hp > 0 && hero.heroCoins >= 2) {
+          const ult = spendHeroCoin({
+            hero,
+            mode: 'ULTIMATE',
+            heroes,
+            enemies,
+            roomTarget,
+            round,
+            rng,
+          });
+          if (ult.ok) events.push(ult.event);
+        }
+      }
       return events;
     }
   }

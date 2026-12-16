@@ -130,6 +130,50 @@ class SoundEngine {
   private tavernVoiceTimer: ReturnType<typeof setTimeout> | null = null;
   private lastTavernVoiceIdx = -1;
   private tavernTrackListeners = new Set<(title: string) => void>();
+  private lifecycleBound = false;
+  private backgroundSuspended = false;
+  private lastPotionSfxAt = 0;
+
+  private bindPageLifecycle(): void {
+    if (this.lifecycleBound || typeof document === 'undefined') return;
+    this.lifecycleBound = true;
+    const pauseAllForBackground = () => {
+      if (this.backgroundSuspended) return;
+      this.backgroundSuspended = true;
+      this.musicAudio?.pause();
+      this.ambienceAudio?.pause();
+      this.tavernMusicAudio?.pause();
+      this.tavernWallaAudio?.pause();
+      this.tavernVoiceAudio?.pause();
+      this.deathWhispersAudio?.pause();
+      this.fanfareAudio?.pause();
+      for (const sfx of this.activeSfxPool) sfx.pause();
+      if (this.ctx && this.ctx.state === 'running') {
+        void this.ctx.suspend().catch(() => {});
+      }
+    };
+    const resumeFromBackground = () => {
+      if (!this.backgroundSuspended) return;
+      this.backgroundSuspended = false;
+      if (this.muted || !this.unlocked) return;
+      if (this.ctx && this.ctx.state === 'suspended') {
+        void this.ctx.resume().catch(() => {});
+      }
+      if (this.tavernActive) {
+        if (this.tavernMusicAudio) void this.tavernMusicAudio.play().catch(() => {});
+        if (this.tavernWallaAudio) void this.tavernWallaAudio.play().catch(() => {});
+      } else {
+        this.syncMusic();
+        this.syncAmbience();
+      }
+    };
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) pauseAllForBackground();
+      else resumeFromBackground();
+    });
+    window.addEventListener('pagehide', pauseAllForBackground);
+    window.addEventListener('freeze', pauseAllForBackground);
+  }
 
   private ensureContext(): AudioContext | null {
     if (this.muted) return null;
@@ -148,6 +192,7 @@ class SoundEngine {
 
   unlock(): void {
     this.unlocked = true;
+    this.bindPageLifecycle();
     this.ensureContext();
     this.preloadVictoryBuffer();
     this.syncMusic();
@@ -495,7 +540,26 @@ class SoundEngine {
   }
 
   playPotion(): void {
+    const now = Date.now();
+    if (now - this.lastPotionSfxAt < 380) return;
+    this.lastPotionSfxAt = now;
     this.playClip('/assets/audio/sfx/sfx-potion.mp3', 0.52);
+  }
+
+  /** Plays Helen's comforting Wick voiceline when a defeated party wakes up back in Wick */
+  playWickDefeatVoice(): void {
+    if (this.muted || !this.unlocked || this.backgroundSuspended) return;
+    if (this.tavernVoiceAudio) {
+      this.tavernVoiceAudio.pause();
+      this.tavernVoiceAudio = null;
+    }
+    const audio = new Audio('/assets/audio/voices/wick/wick-helen.mp3');
+    audio.volume = 0.72;
+    audio.onended = () => {
+      if (this.tavernVoiceAudio === audio) this.tavernVoiceAudio = null;
+    };
+    this.tavernVoiceAudio = audio;
+    void audio.play().catch(() => {});
   }
 
   playEquip(): void {

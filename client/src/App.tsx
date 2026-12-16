@@ -1158,6 +1158,13 @@ export default function App() {
                 showError(r?.error)
               )
             }
+            onRenameHero={(heroId: string, name: string) =>
+              getSocket().emit(
+                'hero:updateProfile',
+                { heroId, name },
+                (r: { ok: boolean; error?: string }) => showError(r?.error)
+              )
+            }
             onStartGame={() =>
               getSocket().emit('lobby:start', (r: { ok: boolean; error?: string }) =>
                 showError(r?.error)
@@ -1700,6 +1707,11 @@ export default function App() {
               showError(r?.error)
             )
           }
+          onRecruitHero={(draft) =>
+            getSocket().emit('town:recruitHero', { draft }, (r: { ok: boolean; error?: string }) =>
+              showError(r?.error)
+            )
+          }
           onPassLeadership={(targetPlayerId) =>
             getSocket().emit(
               'coop:passLeadership',
@@ -1743,7 +1755,7 @@ export default function App() {
                   className="btn btn-gold"
                   onClick={() =>
                     getSocket().emit('combat:recoverFromDefeat', (r: { ok: boolean; error?: string }) => {
-                      if (r?.ok) soundEngine.playChoir();
+                      if (r?.ok) soundEngine.playWickDefeatVoice();
                       showError(r?.error);
                     })
                   }
@@ -2269,6 +2281,16 @@ export default function App() {
             }
             onLeave={() =>
               getSocket().emit('overland:leaveTown', (r: { ok: boolean; error?: string }) =>
+                showError(r?.error)
+              )
+            }
+            onRecruitHero={(draft) =>
+              getSocket().emit('town:recruitHero', { draft }, (r: { ok: boolean; error?: string }) =>
+                showError(r?.error)
+              )
+            }
+            onDismissHero={(heroId) =>
+              getSocket().emit('town:dismissHero', { heroId }, (r: { ok: boolean; error?: string }) =>
                 showError(r?.error)
               )
             }

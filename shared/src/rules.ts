@@ -716,7 +716,7 @@ export function resolveHeroAbility(params: {
   const terrainAtkBonus =
     (terrain === 'ELVEN_WOODS' && ability.kind === 'RANGED_SPELL' ? 1 : 0) +
     ((terrain === 'FOREST' || terrain === 'MOUNTAIN') && ability.kind === 'BALLISTIC' ? 1 : 0);
-  const darkPenalty = isOffensive && inTheDark ? -1 : 0;
+  const darkPenalty = isOffensive && inTheDark ? -2 : 0;
   const terrainEffortBonus =
     ((terrain === 'CAVE_PEAKS' || terrain === 'MOUNTAIN') && ability.kind === 'MELEE' ? 1 : 0) +
     ((terrain === 'RIVER' || terrain === 'LAKE') && ability.kind === 'RANGED_SPELL' ? 2 : 0) +
@@ -774,6 +774,63 @@ export function resolveHeroAbility(params: {
 
   // HEAL PRAYER
   if (ability.kind === 'HEAL_PRAYER' && ability.targetScope === 'ALLY') {
+    // Clerics can channel Healing Prayers offensively to sear/turn UNDEAD enemies!
+    const undeadTarget =
+      hero.classId === 'CLERIC'
+        ? enemies.find((e) => e.id === targetId && e.hp > 0 && e.family === 'UNDEAD')
+        : undefined;
+    if (undeadTarget) {
+      hero.actionRemaining -= 1;
+      if (ability.cooldownMax > 0) ability.cooldownRemaining = ability.cooldownMax;
+      const d20 = rollDie(20, rng);
+      const isCrit = d20 >= getHeroCritThreshold(hero, realmBlessings);
+      const radiantStat = statBonus + 2;
+      const total = d20 + radiantStat;
+      const isHit = isCrit || (d20 !== 1 && total >= tn);
+      if (!isHit) {
+        events.push({
+          id: uid('evt', rng),
+          timestamp: Date.now(),
+          round,
+          actorId: hero.id,
+          actorName: hero.name,
+          actorSide: 'HERO',
+          targetId: undeadTarget.id,
+          vfxKind: 'PRAYER',
+          summary: `${hero.name} channels ${ability.name} to turn ${undeadTarget.name}, but the shadow resists (${total} vs TN ${tn}).`,
+          d20Roll: d20,
+          statBonus: radiantStat,
+          targetNumber: tn,
+          isCrit: false,
+          isHit: false,
+        });
+        return { ok: true, events };
+      }
+      const effDie: EffortDie = isCrit ? 12 : ability.effortDie;
+      const effortRoll = rollDie(effDie, rng);
+      const dmg = Math.max(1, effortRoll + getHeroStat(hero, ability.stat) + getHeroEffortBonus(hero, 'PRAYER', realmBlessings) + 3);
+      undeadTarget.hp = Math.max(0, undeadTarget.hp - dmg);
+      events.push({
+        id: uid('evt', rng),
+        timestamp: Date.now(),
+        round,
+        actorId: hero.id,
+        actorName: hero.name,
+        actorSide: 'HERO',
+        targetId: undeadTarget.id,
+        vfxKind: 'PRAYER',
+        summary: `✦ TURN UNDEAD! ${hero.name} sears ${undeadTarget.name} with ${ability.name} for ${dmg} Radiant DMG (${undeadTarget.hp}/${undeadTarget.maxHp} HP)!`,
+        d20Roll: d20,
+        statBonus: radiantStat,
+        targetNumber: tn,
+        isCrit,
+        isHit: true,
+        effortRoll,
+        effortDie: effDie,
+        finalValue: dmg,
+      });
+      return { ok: true, events };
+    }
     const ally = heroes.find((h) => h.id === targetId);
     if (!ally) return { ok: false, reason: 'Select an ally to heal.' };
 
@@ -890,7 +947,8 @@ export function resolveHeroAbility(params: {
     const laneMastery = chosen.bestiaryId
       ? getBestiaryMastery(bestiaryKills?.[chosen.bestiaryId] ?? 0)
       : null;
-    const laneStatBonus = statBonus + (laneMastery?.atkBonus ?? 0);
+    const clericUndeadLane = hero.classId === 'CLERIC' && laneTargets.some((t) => t.family === 'UNDEAD');
+    const laneStatBonus = statBonus + (laneMastery?.atkBonus ?? 0) + (clericUndeadLane ? 2 : 0);
     const d20 = rollDie(20, rng);
     const isCrit = d20 >= getHeroCritThreshold(hero);
     const total = d20 + laneStatBonus;
@@ -944,7 +1002,8 @@ export function resolveHeroAbility(params: {
     );
 
     for (const enemy of laneTargets) {
-      const actualDmg = enemy.affix === 'ARMORED' ? Math.max(1, dmg - 1) : dmg;
+      const clericUndeadBonus = hero.classId === 'CLERIC' && enemy.family === 'UNDEAD' ? 3 : 0;
+      const actualDmg = Math.max(1, dmg + clericUndeadBonus - (enemy.affix === 'ARMORED' ? 1 : 0));
       enemy.hp = Math.max(0, enemy.hp - actualDmg);
     }
     const steal = getHeroLifesteal(hero);
@@ -1014,7 +1073,8 @@ export function resolveHeroAbility(params: {
   const targetMastery = target.bestiaryId
     ? getBestiaryMastery(bestiaryKills?.[target.bestiaryId] ?? 0)
     : null;
-  const effectiveStatBonus = statBonus + (targetMastery?.atkBonus ?? 0);
+  const clericVsUndead = hero.classId === 'CLERIC' && target.family === 'UNDEAD';
+  const effectiveStatBonus = statBonus + (targetMastery?.atkBonus ?? 0) + (clericVsUndead ? 2 : 0);
 
   const d20 = rollDie(20, rng);
   const isCrit = d20 >= getHeroCritThreshold(hero, realmBlessings);
@@ -1077,6 +1137,7 @@ export function resolveHeroAbility(params: {
       perkExecDmg +
       terrainEffortBonus +
       (targetMastery?.dmgBonus ?? 0) +
+      (clericVsUndead ? 3 : 0) +
       zoneDmgMod +
       extraEffort -
       (target.affix === 'ARMORED' ? 1 : 0)
@@ -1086,6 +1147,7 @@ export function resolveHeroAbility(params: {
   if (wasExposed) target.exposedRounds = 0;
 
   const statusTags: string[] = [];
+  if (clericVsUndead) statusTags.push('✦ Radiant +3 vs Undead');
   if (exposedPayoff > 0) statusTags.push(`Payoff +${exposedPayoff} DMG`);
   if (target.hp > 0 && ability.appliesExposed) {
     target.exposedRounds = 1;

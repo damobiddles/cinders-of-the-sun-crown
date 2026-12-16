@@ -80,7 +80,9 @@ import {
   grantTreasureMap,
   inflictHeroAilment,
   makeWildCamp,
+  pickBestHeroForCheck,
   resolveOverlandChoice,
+  rollWildernessTreasureDie,
   resolveTelegraphedStrike,
   tryWindUpTelegraphedStrike,
   revealAroundHex,
@@ -2324,5 +2326,51 @@ describe('Four Zones & ICRPG Rules Engine', () => {
     assert.equal(full.maxHpBonus, 4);
     assert.equal(full.startingMomentum, 1);
     assert.equal(full.crit19, true);
+  });
+
+  it('supports Clerics vs Undead (+2 Atk, +3 Radiant DMG, Turn Undead), Smart Event Rollers, d20 Treasure Roll & 0 Provisions starvation', () => {
+    const cleric = createHeroFromDraft({ name: 'Sera', classId: 'CLERIC', bonusStat1: 'WIS', bonusStat2: 'CON', isAiCompanion: false, startingLootId: 'bulwark_buckler' }, 'p1');
+    const ranger = createHeroFromDraft({ name: 'Vex', classId: 'RANGER', bonusStat1: 'DEX', bonusStat2: 'WIS', isAiCompanion: false, startingLootId: 'fletcher_sight' }, 'p1');
+    const warrior = createHeroFromDraft({ name: 'Kaelen', classId: 'WARRIOR', bonusStat1: 'STR', bonusStat2: 'CON', isAiCompanion: false, startingLootId: 'bulwark_buckler' }, 'p1');
+    const mage = createHeroFromDraft({ name: 'Lyra', classId: 'MAGE', bonusStat1: 'INT', bonusStat2: 'DEX', isAiCompanion: false, startingLootId: 'aether_focus' }, 'p1');
+    const party = [warrior, ranger, mage, cleric];
+
+    // Smart Event Default Rollers pick the right specialist
+    assert.equal(pickBestHeroForCheck(party, 'WIS', 'Sanctify the Holy Shrine')?.classId, 'CLERIC');
+    assert.equal(pickBestHeroForCheck(party, 'DEX', 'Disarm the Lock and Trap')?.classId, 'RANGER');
+    assert.equal(pickBestHeroForCheck(party, 'STR', 'Lift the Fallen Pillar')?.classId, 'WARRIOR');
+    assert.equal(pickBestHeroForCheck(party, 'INT', 'Decipher the Arcane Rune')?.classId, 'MAGE');
+
+    // Cleric Healing Prayer can sear/turn an Undead enemy
+    const undead = createEnemyFromBestiary('ash_spectre');
+    const healAbility = cleric.abilities.find((a) => a.kind === 'HEAL_PRAYER')!;
+    const turnRes = resolveHeroAbility({
+      hero: cleric,
+      abilityId: healAbility.id,
+      targetId: undead.id,
+      heroes: party,
+      enemies: [undead],
+      roomTarget: 10,
+      round: 1,
+      rng: () => 0.85,
+    });
+    assert.equal(turnRes.ok, true);
+    assert.ok(undead.hp < undead.maxHp, 'Cleric Healing Prayer should damage Undead enemy');
+
+    // d20 Wilderness Treasure Roll tiers
+    assert.equal(rollWildernessTreasureDie(() => 0.05).rarity, 'WHITE'); // d20 = 2
+    assert.equal(rollWildernessTreasureDie(() => 0.5).rarity, 'GREEN'); // d20 = 11
+    assert.equal(rollWildernessTreasureDie(() => 0.8).rarity, 'BLUE'); // d20 = 17
+    assert.equal(rollWildernessTreasureDie(() => 0.92).rarity, 'PURPLE'); // d20 = 19
+    assert.equal(rollWildernessTreasureDie(() => 0.99).rarity, 'GOLD'); // d20 = 20
+
+    // 0 Provisions in the wilds drains 1 HP per hex (clamped at 1 HP, never lethal)
+    const overland = buildOverlandState();
+    overland.supplies = 0;
+    warrior.hp = 5;
+    ranger.hp = 1;
+    movePartyToHex({ overland, targetHexId: '14,14', heroes: [warrior, ranger], rng: () => 0.3 });
+    assert.equal(warrior.hp, 4, 'Marching at 0 provisions drains 1 HP');
+    assert.equal(ranger.hp, 1, 'Starvation never drops below 1 HP');
   });
 });

@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import type { Hero, OverlandEventState, PartyVoteState, PlayerSession } from '@four-zones/shared';
 import { ArrowRight, BookOpen, Coins, Compass, Crown, Dices, Moon, Sparkles, Store, Swords } from 'lucide-react';
+import { soundEngine } from '../audio/soundEngine.ts';
 
 interface Props {
   event: OverlandEventState;
@@ -31,7 +32,44 @@ export const OverlandEventModal: React.FC<Props> = ({
 }) => {
   const [selectedHeroId, setSelectedHeroId] = useState<string>(defaultHeroId || (heroes[0]?.id ?? ''));
   const [purchaseNotice, setPurchaseNotice] = useState<string | null>(null);
+  const [treasureFace, setTreasureFace] = useState<number>(20);
+  const [treasureRevealed, setTreasureRevealed] = useState<boolean>(false);
   const selectedHero = heroes.find((h) => h.id === selectedHeroId) ?? heroes[0];
+
+  // Dramatic upbeat d20 Wilderness Treasure Roll animation (never uses death music!)
+  useEffect(() => {
+    const tr = event.treasureRoll;
+    if (!tr) {
+      setTreasureRevealed(false);
+      return;
+    }
+    setTreasureRevealed(false);
+    soundEngine.playDiceRoll();
+    const delays = [50, 65, 85, 110, 150, 210, 290];
+    const timers: ReturnType<typeof setTimeout>[] = [];
+    let elapsed = 0;
+    delays.forEach((d) => {
+      elapsed += d;
+      timers.push(
+        setTimeout(() => {
+          setTreasureFace((prev) => {
+            let next = 1 + Math.floor(Math.random() * 20);
+            if (next === prev) next = (next % 20) + 1;
+            return next;
+          });
+        }, elapsed)
+      );
+    });
+    timers.push(
+      setTimeout(() => {
+        setTreasureFace(tr.roll);
+        setTreasureRevealed(true);
+        if (tr.rarity === 'GOLD') soundEngine.playChoir();
+        else soundEngine.playEquip();
+      }, elapsed + 260)
+    );
+    return () => timers.forEach(clearTimeout);
+  }, [event.id, event.treasureRoll?.itemName, event.treasureRoll?.roll]);
 
   const Icon =
     event.kind === 'MERCHANT'
@@ -186,6 +224,83 @@ export const OverlandEventModal: React.FC<Props> = ({
             >
               {event.rollResult.success ? '✓ SUCCESS' : '✕ FAILED'}
             </span>
+          </div>
+        )}
+
+        {/* Dramatic d20 Wilderness Treasure Roll Stage (upbeat treasure SFX, never death music) */}
+        {event.treasureRoll && (
+          <div
+            style={{
+              marginBottom: 14,
+              padding: '12px 16px',
+              borderRadius: 4,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 14,
+              flexWrap: 'wrap',
+              background: '#110f19',
+              border:
+                treasureRevealed && event.treasureRoll.rarity === 'GOLD'
+                  ? '2px solid #e3cea3'
+                  : treasureRevealed && event.treasureRoll.rarity === 'PURPLE'
+                    ? '2px solid #c29ee8'
+                    : '1px solid #4a3d2b',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+              <div
+                style={{
+                  width: 54,
+                  height: 54,
+                  borderRadius: 4,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  background: '#1c1529',
+                  border: '1.5px solid #b89348',
+                  color: '#e3cea3',
+                  fontWeight: 800,
+                }}
+              >
+                <span className="font-display" style={{ fontSize: '1.35rem', lineHeight: 1 }}>
+                  {treasureFace}
+                </span>
+                <span style={{ fontSize: '0.58rem', letterSpacing: '0.1em' }}>d20 LOOT</span>
+              </div>
+              <div>
+                <div style={{ fontSize: '0.72rem', textTransform: 'uppercase', letterSpacing: '0.06em', color: '#c4a35a', fontWeight: 700 }}>
+                  {treasureRevealed ? 'Wilderness Treasure Revealed!' : 'Rolling Wilderness Treasure Chest…'}
+                </div>
+                <div style={{ fontWeight: 700, color: '#f0e7d8', fontSize: '0.94rem', marginTop: 2 }}>
+                  {treasureRevealed
+                    ? `${event.treasureRoll.itemName} (${event.treasureRoll.rarity}) → ${event.treasureRoll.recipientName}`
+                    : '1–8 White • 9–14 Green • 15–18 Blue • 19 Purple • 20 Gold!'}
+                </div>
+              </div>
+            </div>
+            {treasureRevealed && (
+              <span
+                className="badge"
+                style={{
+                  background:
+                    event.treasureRoll.rarity === 'GOLD'
+                      ? '#8c6222'
+                      : event.treasureRoll.rarity === 'PURPLE'
+                        ? '#462768'
+                        : event.treasureRoll.rarity === 'BLUE'
+                          ? '#1e3a5f'
+                          : event.treasureRoll.rarity === 'GREEN'
+                            ? '#184735'
+                            : '#2b2836',
+                  border: '1px solid #b89348',
+                  color: '#fff',
+                }}
+              >
+                {event.treasureRoll.rarity === 'GOLD' ? '✦ NAT 20 LEGENDARY' : event.treasureRoll.rarity}
+              </span>
+            )}
           </div>
         )}
 

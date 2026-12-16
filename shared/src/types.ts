@@ -512,6 +512,14 @@ export interface TravellingMerchantOffer {
   sold?: boolean;
 }
 
+export interface WildernessTreasureRoll {
+  roll: number;
+  rarity: LootRarity;
+  itemName: string;
+  recipientName: string;
+  exploded?: boolean;
+}
+
 export interface OverlandEventState {
   id: string;
   kind: 'LANDMARK' | 'STORY' | 'MERCHANT' | 'DILEMMA' | 'JACKPOT' | 'OMEN';
@@ -522,6 +530,7 @@ export interface OverlandEventState {
   choices?: OverlandEventChoice[];
   merchantOffers?: TravellingMerchantOffer[];
   rollResult?: OverlandSkillRollResult;
+  treasureRoll?: WildernessTreasureRoll;
   escalatedCombat?: boolean;
   outcomeText?: string;
   resolved?: boolean;

@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   canMoveToDungeonRoom,
   getVisibleRoomIds,
+  pickBestHeroForCheck,
   type DungeonFloorplanState,
   type Hero,
   type PartyVoteState,
@@ -61,6 +62,15 @@ export const DungeonFloorplan: React.FC<Props> = React.memo(({
   const visibleIds = getVisibleRoomIds(dungeon);
   const currentRoom = dungeon.rooms[dungeon.currentRoomId];
   const roomsList = Object.values(dungeon.rooms).filter((r) => visibleIds.has(r.id));
+
+  // Auto-select the best specialist character for the current chamber's primary check
+  useEffect(() => {
+    const firstOpen = currentRoom?.choices.find((c) => !c.resolved && c.stat);
+    if (firstOpen?.stat && controllableHeroes.length > 0) {
+      const best = pickBestHeroForCheck(controllableHeroes, firstOpen.stat, firstOpen.label);
+      if (best) setSelectedHeroId(best.id);
+    }
+  }, [dungeon.currentRoomId]);
 
   // Build unique corridor pairs where at least one endpoint is visited
   const corridors: Array<{ from: string; to: string }> = [];

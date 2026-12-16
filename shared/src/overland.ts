@@ -824,9 +824,21 @@ export function movePartyToHex(params: {
   if (isHarshMarch && overland.turnCount % 2 === 0 && (overland.supplies ?? 0) > 0) {
     overland.supplies = Math.max(0, (overland.supplies ?? 0) - 1);
     if (overland.supplies === 0) {
-      overland.overlandLog.push('🕯 Your last torch gutters out! Out of Supplies (-1 Atk in combat until restocked in Town).');
+      overland.overlandLog.push('🕯 Your last torch & ration pack ran out! Pitch Darkness (-2 Atk in combat) & Wilds Starvation (-1 HP/hex) until restocked in Town.');
     } else if (overland.supplies === 1) {
       overland.overlandLog.push('🕯 Low Supplies: only 1 Torch & Ration Pack left!');
+    }
+  } else if ((overland.supplies ?? 0) <= 0 && !target.settlementId) {
+    // 0 Provisions in the Wilds: drain 1 HP per hex moved (clamped at 1 HP, never lethal)
+    let drainedCount = 0;
+    for (const h of heroes) {
+      if (!h.isDead && h.hp > 1) {
+        h.hp = Math.max(1, h.hp - 1);
+        drainedCount += 1;
+      }
+    }
+    if (drainedCount > 0) {
+      overland.overlandLog.push('🍞 Out of Provisions! Marching hungry drains 1 HP (min 1 HP) — restock at Wick or Sootfall.');
     }
   }
 

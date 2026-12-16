@@ -12,10 +12,12 @@ import {
   type BountyState,
   type GhostQuestState,
   type Hero,
+  type HeroDraftInput,
   type MasterworkRider,
   type SettlementNode,
 } from '@four-zones/shared';
 import { soundEngine } from '../audio/soundEngine.ts';
+import { HeroBuilderModal } from './HeroBuilderModal.tsx';
 import {
   Beer,
   Coins,
@@ -58,6 +60,8 @@ interface Props {
   onReforgeSuffix?: (heroId: string, equippedIndex: number) => void;
   onMasterworkInfuse?: (heroId: string, equippedIndex: number, rider: MasterworkRider) => void;
   onCleanseScar?: (heroId: string) => void;
+  onRecruitHero?: (draft: HeroDraftInput) => void;
+  onDismissHero?: (heroId: string) => void;
   onLeave: () => void;
 }
 
@@ -84,8 +88,11 @@ export const TownHubModal: React.FC<Props> = ({
   onReforgeSuffix,
   onMasterworkInfuse,
   onCleanseScar,
+  onRecruitHero,
+  onDismissHero,
   onLeave,
 }) => {
+  const [showRecruitModal, setShowRecruitModal] = useState(false);
   const [tab, setTab] = useState<TownTab>('PUB');
   const totalAilments = heroes.reduce((sum, h) => sum + (h.ailments?.length ?? 0), 0);
   const isHub = Boolean(settlement?.isHub);
@@ -260,6 +267,80 @@ export const TownHubModal: React.FC<Props> = ({
                 </button>
               </div>
             </div>
+
+            {/* Company Roster: Recruit Replacement or Dismiss Fallen/Living Characters */}
+            {(onRecruitHero || onDismissHero) && (
+              <div className="parchment-card" style={{ padding: 14 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 10 }}>
+                  <div>
+                    <strong style={{ color: '#e3cea3', fontSize: '0.94rem' }}>
+                      Company Roster ({heroes.filter((h) => !h.isDead).length}/4 Active)
+                    </strong>
+                    <div style={{ fontSize: '0.76rem', color: '#a398b0' }}>
+                      Recruit a replacement for fallen companions or dismiss a character at the tavern.
+                    </div>
+                  </div>
+                  {onRecruitHero && heroes.filter((h) => !h.isDead).length < 4 && (
+                    <button
+                      type="button"
+                      className="btn btn-gold"
+                      style={{ padding: '6px 12px', fontSize: '0.8rem' }}
+                      onClick={() => setShowRecruitModal(true)}
+                    >
+                      + Recruit Character
+                    </button>
+                  )}
+                </div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                  {heroes.map((h) => {
+                    const livingCount = heroes.filter((x) => !x.isDead).length;
+                    const canDismiss = Boolean(onDismissHero) && (h.isDead || livingCount > 1);
+                    return (
+                      <div
+                        key={h.id}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 8,
+                          padding: '6px 10px',
+                          borderRadius: 3,
+                          background: '#0c0a12',
+                          border: h.isDead ? '1px solid #731a22' : '1px solid #3a3047',
+                          fontSize: '0.8rem',
+                        }}
+                      >
+                        <strong style={{ color: h.isDead ? '#fca5a5' : '#f0e7d8' }}>
+                          {h.isDead ? '☠ ' : ''}{h.name}
+                        </strong>
+                        <span style={{ color: '#a398b0' }}>
+                          Lv{h.level} {h.classId}
+                        </span>
+                        {canDismiss && (
+                          <button
+                            type="button"
+                            className="btn btn-danger"
+                            style={{ padding: '2px 8px', fontSize: '0.7rem', minHeight: 26 }}
+                            onClick={() => onDismissHero?.(h.id)}
+                          >
+                            {h.isDead ? 'Release' : 'Dismiss'}
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+                {showRecruitModal && onRecruitHero && (
+                  <HeroBuilderModal
+                    submitLabel="Recruit into Company"
+                    onClose={() => setShowRecruitModal(false)}
+                    onSubmit={(draft) => {
+                      onRecruitHero(draft);
+                      setShowRecruitModal(false);
+                    }}
+                  />
+                )}
+              </div>
+            )}
 
             {settlement.hasShrine && (
               <div className="parchment-card" style={{ padding: 14, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, borderColor: '#38bdf8' }}>

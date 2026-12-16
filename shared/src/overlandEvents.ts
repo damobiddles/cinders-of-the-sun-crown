@@ -1,7 +1,9 @@
 import type {
   Enemy,
   Hero,
+  HeroClassId,
   LandmarkNode,
+  LootRarity,
   OverlandEventState,
   OverlandState,
   PathItem,
@@ -962,6 +964,54 @@ export function rollOverlandD100(params: {
   };
 }
 
+/**
+ * Pick the best living character for a skill check based on both class affinity
+ * (Cleric for holy/healing/WIS, Ranger for stealth/locks/traps/tracking/DEX,
+ * Warrior for strength/might/STR/CON, Mage for arcane/runes/INT/CHA) and stat score.
+ */
+export function pickBestHeroForCheck(
+  heroes: Hero[],
+  stat: StatKey,
+  labelHint = ''
+): Hero | undefined {
+  const living = heroes.filter((h) => !h.isDead && h.hp > 0);
+  const pool = living.length > 0 ? living : heroes;
+  if (pool.length === 0) return undefined;
+  const h = labelHint.toLowerCase();
+  let preferredClass: HeroClassId | null = null;
+  if (/holy|prayer|shrine|bless|heal|altar|spirit|sanct|purif/.test(h) || stat === 'WIS') {
+    preferredClass = 'CLERIC';
+  } else if (/stealth|lock|trap|track|scout|snare|wild|trail|hunt|sneak|pick/.test(h) || stat === 'DEX') {
+    preferredClass = 'RANGER';
+  } else if (/rune|arcane|spell|ward|tome|glyph|magic|decipher|study/.test(h) || stat === 'INT' || stat === 'CHA') {
+    preferredClass = 'MAGE';
+  } else if (/strength|lift|pry|smash|force|break|fight|brace/.test(h) || stat === 'STR' || stat === 'CON') {
+    preferredClass = 'WARRIOR';
+  }
+  return [...pool].sort((a, b) => {
+    const aScore = getHeroStat(a, stat) + (preferredClass && a.classId === preferredClass ? 2.5 : 0);
+    const bScore = getHeroStat(b, stat) + (preferredClass && b.classId === preferredClass ? 2.5 : 0);
+    return bScore - aScore;
+  })[0];
+}
+
+/**
+ * Dramatic d20 Wilderness Treasure Roll:
+ * 1-8 Common (WHITE), 9-14 Uncommon (GREEN), 15-18 Rare (BLUE), 19 Epic (PURPLE), 20 Legendary (GOLD!).
+ */
+export function rollWildernessTreasureDie(
+  rng: RngFn = defaultRng,
+  bonusRoll = 0
+): { roll: number; rarity: LootRarity; exploded: boolean } {
+  const raw = rollDie(20, rng);
+  const roll = Math.min(20, raw + bonusRoll);
+  if (roll >= 20) return { roll: 20, rarity: 'GOLD', exploded: true };
+  if (roll === 19) return { roll, rarity: 'PURPLE', exploded: true };
+  if (roll >= 15) return { roll, rarity: 'BLUE', exploded: false };
+  if (roll >= 9) return { roll, rarity: 'GREEN', exploded: false };
+  return { roll, rarity: 'WHITE', exploded: false };
+}
+
 export function resolveOverlandChoice(params: {
   overland: OverlandState;
   choiceId: string;
@@ -995,8 +1045,7 @@ export function resolveOverlandChoice(params: {
   if (choiceMeta?.statCheck) {
     const stat = choiceMeta.statCheck;
     const tn = choiceMeta.targetNumber ?? 12;
-    const bestHero =
-      [...heroes].sort((a, b) => getHeroStat(b, stat) - getHeroStat(a, stat))[0] ?? heroes[0];
+    const bestHero = pickBestHeroForCheck(heroes, stat, `${ev.title} ${choiceMeta.label}`) ?? heroes[0];
     const bonus = bestHero ? getHeroStat(bestHero, stat) : 1;
     const roll = rollDie(20, rng);
     const total = roll + bonus;
@@ -1016,14 +1065,21 @@ export function resolveOverlandChoice(params: {
 
     if (success) {
       if (choiceId === 'check_loot_combat' || choiceId === 'check_loot_trap') {
-        const { rarity, exploded } = rollExplodingRarity(partyLevel + 1, roll === 20, rng);
-        const relic = generateProceduralLoot(rarity, exploded, rng);
+        const tr = rollWildernessTreasureDie(rng, roll === 20 ? 2 : 0);
+        const relic = generateProceduralLoot(tr.rarity, tr.exploded, rng, bestHero?.classId);
         const recipient = bestHero ?? heroes[0];
         const place = recipient ? applyLootToHero(recipient, relic) : 'BACKPACK';
+        ev.treasureRoll = {
+          roll: tr.roll,
+          rarity: tr.rarity,
+          itemName: relic.name,
+          recipientName: recipient?.name ?? 'Party',
+          exploded: tr.exploded,
+        };
         const g = 22 + partyLevel * 4;
         newGold += g;
         xpGain = 35;
-        outcomeText = `SUCCESS (${rollTag})! Claimed ${relic.name} (${relic.rarity ?? 'BLUE'}${exploded ? ' • EXPLODED!' : ''}) for ${recipient?.name ?? 'party'} (${place}), plus +${g}g & +35 XP!`;
+        outcomeText = `SUCCESS (${rollTag})! Treasure d20 = ${tr.roll} → ${relic.name} (${tr.rarity}) for ${recipient?.name ?? 'party'} (${place}), plus +${g}g & +35 XP!`;
       } else if (choiceId === 'check_stat_combat' || choiceId === 'check_stat_trap') {
         const stats: StatKey[] = ['STR', 'DEX', 'CON', 'INT', 'WIS'];
         const boostStat = stats[Math.floor(rng() * stats.length)];
@@ -1110,12 +1166,19 @@ export function resolveOverlandChoice(params: {
     newGold -= 10;
     const d20 = rollDie(20, rng);
     if (d20 >= 11) {
-      const { rarity, exploded } = rollExplodingRarity(partyLevel + 1, d20 === 20, rng);
-      const relic = generateProceduralLoot(rarity, exploded, rng);
+      const tr = rollWildernessTreasureDie(rng, d20 === 20 ? 3 : 1);
       const recipient = heroes[Math.floor(rng() * Math.max(1, heroes.length))] ?? heroes[0];
+      const relic = generateProceduralLoot(tr.rarity, tr.exploded, rng, recipient?.classId);
       const place = recipient ? applyLootToHero(recipient, relic) : 'BACKPACK';
+      ev.treasureRoll = {
+        roll: tr.roll,
+        rarity: tr.rarity,
+        itemName: relic.name,
+        recipientName: recipient?.name ?? 'Party',
+        exploded: tr.exploded,
+      };
       xpGain = 30;
-      outcomeText = `Bone Dice roll d20(${d20}) — YOU WIN! The skeleton cackles and hands ${relic.name} (${relic.rarity ?? 'BLUE'}) to ${recipient?.name ?? 'party'} (${place}) + 30 XP!`;
+      outcomeText = `Bone Dice roll d20(${d20}) — YOU WIN! Treasure d20 = ${tr.roll} → ${relic.name} (${tr.rarity}) for ${recipient?.name ?? 'party'} (${place}) + 30 XP!`;
     } else {
       xpGain = 15;
       outcomeText = `Bone Dice roll d20(${d20}) — the skeleton sweeps up your 10g with a bony grin (+15 XP).`;
@@ -1149,15 +1212,22 @@ export function resolveOverlandChoice(params: {
     outcomeText =
       'FOURFOLD DAWNWATCH BLESSING! Every hero gains +1 Permanent Stat, Full HP, Full Cleanse, +1 Hero Coin & +50 XP!';
   } else if (choiceId === 'jackpot_vault_hoard') {
-    const { rarity, exploded } = rollExplodingRarity(partyLevel + 3, true, rng);
-    const relic = generateProceduralLoot(rarity, exploded, rng);
+    const tr = rollWildernessTreasureDie(rng, 4);
     const recipient = heroes[Math.floor(rng() * Math.max(1, heroes.length))] ?? heroes[0];
+    const relic = generateProceduralLoot(tr.rarity, tr.exploded, rng, recipient?.classId);
     const place = recipient ? applyLootToHero(recipient, relic) : 'BACKPACK';
+    ev.treasureRoll = {
+      roll: tr.roll,
+      rarity: tr.rarity,
+      itemName: relic.name,
+      recipientName: recipient?.name ?? 'Party',
+      exploded: tr.exploded,
+    };
     const g = 60 + partyLevel * 10;
     newGold += g;
     xpGain = 45;
     const marked = grantTreasureMap(overland, rng);
-    outcomeText = `SUN-CROWN VAULT LOOTED! ${relic.name} (${relic.rarity ?? 'GOLD'}${exploded ? ' • EXPLODED!' : ''}) → ${recipient?.name ?? 'party'} (${place}), +${g}g, +45 XP${marked ? ` & Buried Treasure ✕ marked at (${marked})` : ''}!`;
+    outcomeText = `SUN-CROWN VAULT LOOTED! Treasure d20 = ${tr.roll} → ${relic.name} (${tr.rarity}) → ${recipient?.name ?? 'party'} (${place}), +${g}g, +45 XP${marked ? ` & Buried Treasure ✕ marked at (${marked})` : ''}!`;
   } else if (choiceId === 'salute') {
     for (const h of heroes) h.heroCoins = Math.min(3, h.heroCoins + 1);
     xpGain = 20;

@@ -39,6 +39,7 @@ interface Props {
   onAddHero: (draft: HeroDraftInput) => void;
   onImportHero: (hero: Hero) => void;
   onRemoveHero: (heroId: string) => void;
+  onRenameHero?: (heroId: string, name: string) => void;
   onStartGame: () => void;
   onLeaveRoom: () => void;
   onOpenCookieSettings: () => void;
@@ -57,6 +58,7 @@ export const LobbyScreen: React.FC<Props> = React.memo(({
   onAddHero,
   onImportHero,
   onRemoveHero,
+  onRenameHero,
   onStartGame,
   onLeaveRoom,
   onOpenCookieSettings,
@@ -71,7 +73,15 @@ export const LobbyScreen: React.FC<Props> = React.memo(({
     }
   });
   const [homeTab, setHomeTab] = useState<'PLAY' | 'CHARACTERS' | 'CAMPAIGNS'>('PLAY');
-  const [joinCode, setJoinCode] = useState('');
+  const [joinCode, setJoinCode] = useState(() => {
+    if (typeof window === 'undefined') return '';
+    try {
+      const code = new URLSearchParams(window.location.search).get('room')?.trim().toUpperCase() ?? '';
+      return code.slice(0, 6);
+    } catch {
+      return '';
+    }
+  });
   const [newTableName, setNewTableName] = useState('');
   const [editingTableCode, setEditingTableCode] = useState<string | null>(null);
   const [editingTableName, setEditingTableName] = useState('');
@@ -1073,13 +1083,28 @@ export const LobbyScreen: React.FC<Props> = React.memo(({
                       </div>
                     </div>
                     {(isHost || h.ownerPlayerId === playerId) && (
-                      <button
-                        onClick={() => onRemoveHero(h.id)}
-                        style={{ background: 'none', border: 'none', color: '#fca5a5', cursor: 'pointer' }}
-                        title="Remove Hero"
-                      >
-                        <Trash2 size={16} />
-                      </button>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                        {onRenameHero && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const next = window.prompt(`Rename ${h.name}:`, h.name);
+                              if (next && next.trim()) onRenameHero(h.id, next.trim().slice(0, 20));
+                            }}
+                            style={{ background: 'none', border: 'none', color: '#e3cea3', cursor: 'pointer', fontSize: '0.78rem' }}
+                            title="Rename Character"
+                          >
+                            ✎
+                          </button>
+                        )}
+                        <button
+                          onClick={() => onRemoveHero(h.id)}
+                          style={{ background: 'none', border: 'none', color: '#fca5a5', cursor: 'pointer' }}
+                          title="Remove Hero"
+                        >
+                          <Trash2 size={16} />
+                        </button>
+                      </div>
                     )}
                   </div>
                   <div style={{ marginTop: 8, fontSize: '0.8rem', display: 'flex', gap: 10 }}>

@@ -82,19 +82,19 @@ export const SiteHeader: React.FC = () => {
         </a>
 
         <nav aria-label="Primary navigation" style={{ display: 'flex', alignItems: 'center', gap: 18, flexWrap: 'wrap', fontSize: 'var(--text-sm)' }}>
-          <a href="/" style={{ color: '#c9b5e8', fontWeight: 700, textDecoration: 'none' }}>
+          <a href="/" style={{ color: '#e3cea3', fontWeight: 700, textDecoration: 'none' }}>
             Play
           </a>
-          <a href="/how-to-play" style={{ color: '#ece6dc', textDecoration: 'none' }}>
+          <a href="/how-to-play" style={{ color: '#f0e7d8', textDecoration: 'none' }}>
             How to Play
           </a>
-          <a href="/lore-and-world" style={{ color: '#ece6dc', textDecoration: 'none' }}>
+          <a href="/lore-and-world" style={{ color: '#f0e7d8', textDecoration: 'none' }}>
             Lore &amp; World
           </a>
-          <a href="/updates" style={{ color: '#ece6dc', textDecoration: 'none' }}>
+          <a href="/updates" style={{ color: '#f0e7d8', textDecoration: 'none' }}>
             Updates
           </a>
-          <a href="/about" style={{ color: '#ece6dc', textDecoration: 'none' }}>
+          <a href="/about" style={{ color: '#f0e7d8', textDecoration: 'none' }}>
             About
           </a>
         </nav>
@@ -109,8 +109,8 @@ export const SiteHeader: React.FC = () => {
                 padding: '6px 12px',
                 fontSize: 'var(--text-xs)',
                 minHeight: 36,
-                borderColor: '#8b5fbf',
-                color: '#c9b5e8',
+                borderColor: '#b89348',
+                color: '#e3cea3',
               }}
               title="Install Cinders of the Sun-Crown as a standalone Chrome App"
             >

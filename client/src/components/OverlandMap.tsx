@@ -122,9 +122,20 @@ export const OverlandMap: React.FC<Props> = React.memo(({
   const [viewportW, setViewportW] = useState(760);
   const [viewportH, setViewportH] = useState(() =>
     typeof window !== 'undefined' && window.innerWidth <= 960
-      ? Math.max(320, Math.min(430, Math.round(window.innerHeight * 0.42)))
+      ? Math.max(420, Math.min(580, Math.round(window.innerHeight * 0.54)))
       : VIEWPORT_H
   );
+  const [mapZoom, setMapZoom] = useState<number>(() =>
+    typeof window !== 'undefined' && window.innerWidth <= 960 ? 0.82 : 1
+  );
+  const [panOffset, setPanOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const dragRef = useRef<{ active: boolean; startX: number; startY: number; origX: number; origY: number }>({
+    active: false,
+    startX: 0,
+    startY: 0,
+    origX: 0,
+    origY: 0,
+  });
   const [showMinimap, setShowMinimap] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth > 960 : true
   );
@@ -140,6 +151,7 @@ export const OverlandMap: React.FC<Props> = React.memo(({
 
   useEffect(() => {
     setHoveredHexId(null);
+    setPanOffset({ x: 0, y: 0 });
   }, [overland.currentHexId]);
 
   useEffect(() => {
@@ -150,7 +162,7 @@ export const OverlandMap: React.FC<Props> = React.memo(({
       if (typeof window !== 'undefined') {
         setViewportH(
           window.innerWidth <= 960
-            ? Math.max(320, Math.min(430, Math.round(window.innerHeight * 0.42)))
+            ? Math.max(420, Math.min(580, Math.round(window.innerHeight * 0.54)))
             : VIEWPORT_H
         );
       }
@@ -176,8 +188,12 @@ export const OverlandMap: React.FC<Props> = React.memo(({
   const worldH = Math.max(1660, Math.round(OFFSET_Y * 2 + overland.rows * Y_STEP + Y_STEP * 0.5));
   const { cx: partyCx, cy: partyCy } = hexCenter(currentHex.col, currentHex.row);
 
-  const camX = Math.max(0, Math.min(worldW - viewportW, partyCx - viewportW / 2));
-  const camY = Math.max(0, Math.min(worldH - viewportH, partyCy - viewportH / 2));
+  const scaledW = worldW * mapZoom;
+  const scaledH = worldH * mapZoom;
+  const baseCamX = Math.max(0, Math.min(Math.max(0, scaledW - viewportW), partyCx * mapZoom - viewportW / 2));
+  const baseCamY = Math.max(0, Math.min(Math.max(0, scaledH - viewportH), partyCy * mapZoom - viewportH / 2));
+  const camX = Math.max(0, Math.min(Math.max(0, scaledW - viewportW), baseCamX - panOffset.x));
+  const camY = Math.max(0, Math.min(Math.max(0, scaledH - viewportH), baseCamY - panOffset.y));
 
   const currentRegionId = currentHex.regionId ?? getRegionForHex(currentHex.col, currentHex.row);
   const currentRegion = WORLD_REGIONS.find((r) => r.id === currentRegionId) ?? WORLD_REGIONS[0];
@@ -403,27 +419,100 @@ export const OverlandMap: React.FC<Props> = React.memo(({
             </div>
           )}
 
-        {/* Zoomed Local Viewport — Pale Parchment Cartography */}
+        {/* Zoomed Local Viewport — Pale Parchment Cartography (Touch-Pan & Zoom Enabled) */}
         <div
           ref={viewportRef}
+          onPointerDown={(e) => {
+            if ((e.target as HTMLElement).closest('button')) return;
+            dragRef.current = {
+              active: true,
+              startX: e.clientX,
+              startY: e.clientY,
+              origX: panOffset.x,
+              origY: panOffset.y,
+            };
+          }}
+          onPointerMove={(e) => {
+            if (!dragRef.current.active) return;
+            const dx = e.clientX - dragRef.current.startX;
+            const dy = e.clientY - dragRef.current.startY;
+            if (Math.abs(dx) > 4 || Math.abs(dy) > 4) {
+              setPanOffset({ x: dragRef.current.origX + dx, y: dragRef.current.origY + dy });
+            }
+          }}
+          onPointerUp={() => {
+            dragRef.current.active = false;
+          }}
+          onPointerCancel={() => {
+            dragRef.current.active = false;
+          }}
           style={{
             position: 'relative',
             width: '100%',
             height: viewportH,
-            borderRadius: 12,
+            borderRadius: 4,
             overflow: 'hidden',
-            border: '2px solid rgba(184, 134, 32, 0.55)',
+            border: '2px solid rgba(184, 147, 72, 0.55)',
             background: PARCHMENT_BG,
             boxShadow: 'inset 0 0 38px rgba(92, 68, 32, 0.28)',
+            touchAction: 'none',
+            cursor: 'grab',
           }}
         >
+          {/* Floating Zoom & Center Controls for iPad / Touch & Desktop */}
+          <div
+            style={{
+              position: 'absolute',
+              top: 10,
+              right: 10,
+              zIndex: 12,
+              display: 'flex',
+              gap: 4,
+              background: 'rgba(14, 12, 21, 0.88)',
+              padding: 4,
+              borderRadius: 3,
+              border: '1px solid #4a3d2b',
+            }}
+          >
+            <button
+              type="button"
+              className="btn"
+              style={{ padding: '4px 9px', minHeight: 32, fontSize: '0.82rem' }}
+              onClick={() => setMapZoom((z) => Math.max(0.6, Number((z - 0.15).toFixed(2))))}
+              title="Zoom Out"
+            >
+              −
+            </button>
+            <button
+              type="button"
+              className="btn"
+              style={{ padding: '4px 9px', minHeight: 32, fontSize: '0.72rem' }}
+              onClick={() => {
+                setPanOffset({ x: 0, y: 0 });
+                setMapZoom(typeof window !== 'undefined' && window.innerWidth <= 960 ? 0.82 : 1);
+              }}
+              title="Center on Party"
+            >
+              Center
+            </button>
+            <button
+              type="button"
+              className="btn"
+              style={{ padding: '4px 9px', minHeight: 32, fontSize: '0.82rem' }}
+              onClick={() => setMapZoom((z) => Math.min(1.35, Number((z + 0.15).toFixed(2))))}
+              title="Zoom In"
+            >
+              +
+            </button>
+          </div>
           <div
             style={{
               position: 'relative',
               width: worldW,
               height: worldH,
-              transform: `translate3d(-${camX}px, -${camY}px, 0)`,
-              transition: 'transform 0.45s cubic-bezier(0.22, 1, 0.36, 1)',
+              transformOrigin: '0 0',
+              transform: `translate3d(-${camX}px, -${camY}px, 0) scale(${mapZoom})`,
+              transition: dragRef.current.active ? 'none' : 'transform 0.35s cubic-bezier(0.22, 1, 0.36, 1)',
             }}
           >
             <svg
