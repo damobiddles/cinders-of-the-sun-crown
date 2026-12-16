@@ -665,15 +665,24 @@ export function getPerksForMilestone(
 }
 
 export function getPendingMilestoneLevel(
-  hero: Pick<Hero, 'level' | 'chosenPerks' | 'isDead'>
+  hero: Pick<Hero, 'level' | 'milestonesEarned' | 'chosenPerks' | 'isDead'>
 ): MilestoneLevel | null {
   if (hero.isDead) return null;
-  const lvl = hero.level ?? 1;
-  const takenTiers = new Set<number>(
-    getHeroPerks(hero).map((p) => p.milestoneLevel)
-  );
+  const effectiveLvl =
+    hero.milestonesEarned !== undefined
+      ? hero.milestonesEarned * 2
+      : (hero.level ?? 1);
+  const takenTiers = new Set<number>();
+  for (const perkId of hero.chosenPerks ?? []) {
+    const def = CLASS_PERK_BY_ID[perkId];
+    if (def) takenTiers.add(def.milestoneLevel);
+    else if (perkId.startsWith('milestone_heart_')) {
+      const m = Number(perkId.replace('milestone_heart_', ''));
+      if (!Number.isNaN(m)) takenTiers.add(m);
+    }
+  }
   for (const m of MILESTONE_LEVELS) {
-    if (lvl >= m && !takenTiers.has(m)) return m;
+    if (effectiveLvl >= m && !takenTiers.has(m)) return m;
   }
   return null;
 }
@@ -682,18 +691,43 @@ export function applyClassPerkToHero(
   hero: Hero,
   perkId: string
 ): { ok: true; perk: ClassPerkDef } | { ok: false; reason: string } {
+  const pending = getPendingMilestoneLevel(hero);
+
+  // Authentic ICRPG Master Edition Milestone Choice: +1 Heart (+10 Max HP, capped at 4 Hearts = 40 HP)
+  if (perkId === `milestone_heart_${pending}` && pending) {
+    if (hero.maxHp >= 40) {
+      return { ok: false, reason: `${hero.name} is already at the 4-Heart (40 HP) maximum!` };
+    }
+    if (!hero.chosenPerks) hero.chosenPerks = [];
+    hero.chosenPerks.push(perkId);
+    hero.maxHp = Math.min(40, hero.maxHp + 10);
+    hero.hp = Math.min(hero.maxHp, hero.hp + 10);
+    hero.pendingMilestoneReward = getPendingMilestoneLevel(hero) !== null;
+    return {
+      ok: true,
+      perk: {
+        id: perkId,
+        classId: hero.classId,
+        milestoneLevel: pending,
+        name: '+1 Heart Container',
+        icon: '❤️',
+        summary: 'Permanently gain +1 ICRPG Heart (+10 Max HP, up to 4 Hearts MAX).',
+        maxHpBonus: 10,
+      },
+    };
+  }
+
   const perk = CLASS_PERK_BY_ID[perkId];
-  if (!perk) return { ok: false, reason: 'Perk not found.' };
+  if (!perk) return { ok: false, reason: 'Milestone Reward not found.' };
   if (perk.classId !== hero.classId) {
     return { ok: false, reason: `${perk.name} is for ${perk.classId}s only.` };
   }
-  const pending = getPendingMilestoneLevel(hero);
   if (!pending || perk.milestoneLevel !== pending) {
     return {
       ok: false,
       reason: pending
-        ? `Choose a Level ${pending} milestone perk first.`
-        : `${hero.name} has no pending Level-Up Milestone Perk.`,
+        ? `Choose a Tier ${Math.round(pending / 2)} Milestone Reward first.`
+        : `${hero.name} has no pending Milestone Reward.`,
     };
   }
   if (!hero.chosenPerks) hero.chosenPerks = [];
@@ -702,6 +736,7 @@ export function applyClassPerkToHero(
     hero.maxHp = Math.min(40, hero.maxHp + perk.maxHpBonus);
     hero.hp = Math.min(hero.maxHp, hero.hp + perk.maxHpBonus);
   }
+  hero.pendingMilestoneReward = getPendingMilestoneLevel(hero) !== null;
   return { ok: true, perk };
 }
 

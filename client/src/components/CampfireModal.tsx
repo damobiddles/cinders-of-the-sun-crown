@@ -51,8 +51,8 @@ export const CampfireModal: React.FC<Props> = ({
     const baseAmbush = hasSupplies ? 25 : 45;
     const ambushPct = isScouted ? 0 : Math.max(0, baseAmbush - counts.WATCH * 15);
     const totalHeal = (hasSupplies ? 6 : 2) + counts.COOK * 3;
-    const totalLostSpells = living.reduce((s, h) => s + (h.lostSpells?.length ?? 0), 0);
-    return { counts, ambushPct, totalHeal, totalLostSpells };
+    const sanityToRestore = living.filter((h) => (h.sanity ?? 10) < (h.maxSanity ?? 10)).length;
+    return { counts, ambushPct, totalHeal, sanityToRestore };
   }, [living, roles, hasSupplies, isScouted]);
 
   return (
@@ -139,10 +139,10 @@ export const CampfireModal: React.FC<Props> = ({
               <span style={{ color: '#c4b5fd' }}>🗺️ Map Radius 2 (+{preview.counts.SCOUT * 15} XP)</span>
             </>
           )}
-          {preview.totalLostSpells > 0 && (
+          {preview.sanityToRestore > 0 && (
             <>
               <span>•</span>
-              <span style={{ color: '#d8b4fe' }}>✨ Restores {preview.totalLostSpells} Lost Spells</span>
+              <span style={{ color: '#d8b4fe' }}>🧠 Restores Sanity Heart ({preview.sanityToRestore} hero{preview.sanityToRestore === 1 ? '' : 'es'})</span>
             </>
           )}
         </div>
@@ -172,8 +172,8 @@ export const CampfireModal: React.FC<Props> = ({
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <strong style={{ fontSize: '0.9rem', color: '#f8fafc' }}>{h.name}</strong>{' '}
                     <span style={{ fontSize: '0.75rem', color: '#cbd5e1' }}>
-                      Lv{h.level} {h.classId} • HP {h.hp}/{h.maxHp}
-                      {(h.lostSpells?.length ?? 0) > 0 ? ` • 🔒 ${h.lostSpells!.length} Lost Spells` : ''}
+                      Tier {h.milestonesEarned ?? 0} {h.classId} • HP {h.hp}/{h.maxHp}
+                      {(h.sanity ?? 10) < 10 ? ` • 🧠 Sanity ${h.sanity}/10` : ''}
                     </span>
                   </div>
                 </div>

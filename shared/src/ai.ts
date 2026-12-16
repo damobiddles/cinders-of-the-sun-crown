@@ -30,7 +30,10 @@ export function runEnemyAiTurn(params: {
   if (enemy.hp <= 0) return [];
 
   const events: CombatEvent[] = [];
-  const regenEvt = tickEnemyStartOfTurn(enemy, round, rng);
+  const regenBlocked = Boolean(
+    enemy.chunks?.some((c) => c.effect === 'REGEN_AURA' && c.destroyed)
+  );
+  const regenEvt = regenBlocked ? null : tickEnemyStartOfTurn(enemy, round, rng);
   if (regenEvt) events.push(regenEvt);
 
   // 0. Frozen by Frost Salt: enemy thaws out and loses its turn!
@@ -112,8 +115,11 @@ export function runEnemyAiTurn(params: {
     }
   }
 
-  // 2b. Bosses, Elites & Zone-Specialists may telegraph a heavy Zone Strike for next turn
-  const windup = tryWindUpTelegraphedStrike({ enemy, heroes, round, rng });
+  // 2b. Bosses, Elites & Zone-Specialists may telegraph a heavy Zone Strike (unless TELEGRAPH_SLAM Chunk was shattered!)
+  const slamDisabled = Boolean(
+    enemy.chunks?.some((c) => c.effect === 'TELEGRAPH_SLAM' && c.destroyed)
+  );
+  const windup = slamDisabled ? null : tryWindUpTelegraphedStrike({ enemy, heroes, round, rng });
   if (windup) {
     events.push(windup);
     return events;

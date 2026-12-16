@@ -988,7 +988,7 @@ export function switchHeroPathAndShatter(
   if (xpGain > 0) {
     awardHeroXp(hero, xpGain);
   }
-  hero.heroCoins = Math.min(3, (hero.heroCoins ?? 0) + 1);
+  hero.heroCoins = Math.min(1, (hero.heroCoins ?? 0) + 1);
 
   hero.activePathId = null;
   hero.pathItems = [];
@@ -1032,16 +1032,17 @@ export function sanitizeImportedHero(
 
   const rawStats = (obj.stats ?? {}) as Record<string, unknown>;
   const stats: Stats = {
-    STR: clampInt(rawStats.STR, -2, 12, 0),
-    DEX: clampInt(rawStats.DEX, -2, 12, 0),
-    CON: clampInt(rawStats.CON, -2, 12, 0),
-    INT: clampInt(rawStats.INT, -2, 12, 0),
-    WIS: clampInt(rawStats.WIS, -2, 12, 0),
-    CHA: clampInt(rawStats.CHA, -2, 12, 0),
+    STR: clampInt(rawStats.STR, -2, 10, 0),
+    DEX: clampInt(rawStats.DEX, -2, 10, 0),
+    CON: clampInt(rawStats.CON, -2, 10, 0),
+    INT: clampInt(rawStats.INT, -2, 10, 0),
+    WIS: clampInt(rawStats.WIS, -2, 10, 0),
+    CHA: clampInt(rawStats.CHA, -2, 10, 0),
   };
 
-  const level = clampInt(obj.level, 1, 20, 1);
-  const maxHp = clampInt(obj.maxHp, 10, 260, 10);
+  const level = clampInt(obj.level, 1, 10, 1);
+  const milestonesEarned = clampInt(obj.milestonesEarned, 0, 4, Math.max(0, Math.min(4, Math.floor((level - 1) / 2))));
+  const maxHp = clampInt(obj.maxHp, 10, 40, 10);
   const rawHp = clampInt(obj.hp, 1, maxHp, maxHp);
   const zone: PlayerZone = VALID_ZONES.includes(obj.zone as PlayerZone)
     ? (obj.zone as PlayerZone)
@@ -1096,20 +1097,29 @@ export function sanitizeImportedHero(
     zone,
     stats,
     level,
+    milestonesEarned,
     xp: clampInt(obj.xp, 0, 100000, 0),
     xpToNext: clampInt(obj.xpToNext, 50, 100000, 100),
-    effortBonusLevel: clampInt(obj.effortBonusLevel, 0, 10, 0),
+    effortBonusLevel: clampInt(obj.effortBonusLevel, 0, 8, 0),
     maxHp,
     hp: rawHp,
     armorBonus: clampInt(obj.armorBonus, 0, 8, 0),
     tempAcBonus: 0,
-    heroCoins: clampInt(obj.heroCoins, 0, 3, 1),
+    heroCoins: clampInt(obj.heroCoins, 0, 1, 1),
+    nat20Count: clampInt(obj.nat20Count, 0, 999, 0),
+    sanity: clampInt(obj.sanity, 0, 10, 10),
+    maxSanity: 10,
     dyingTimer: null,
+    isStabilized: false,
+    lastMissedAbilityId: null,
     moveRemaining: 1,
     actionRemaining: 1,
     abilities,
+    equippedSpellIds: Array.isArray(obj.equippedSpellIds)
+      ? obj.equippedSpellIds.filter((s): s is string => typeof s === 'string').slice(0, 10)
+      : undefined,
     loot: rawLoot.slice(0, 4).map((l) => ({ ...l })),
-    backpack: rawBackpack.slice(0, 30).map((b) => ({ ...b })),
+    backpack: rawBackpack.slice(0, 12).map((b) => ({ ...b })),
     activePathId,
     pathItems,
     pathTitle,

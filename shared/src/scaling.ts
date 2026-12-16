@@ -1,4 +1,4 @@
-import type { EliteAffix, Enemy, Hero, HeroClassId, LootRarity, StatKey } from './types.js';
+import type { EliteAffix, Enemy, Hero, LootRarity } from './types.js';
 import { applyClassPerkToHero, getPendingMilestoneLevel, getPerksForMilestone } from './progression.js';
 import { syncHeroSpellbook } from './spellbook.js';
 
@@ -28,71 +28,112 @@ export function getAverageGearScore(heroes: Hero[]): number {
   return total / pool.length;
 }
 
-const PRIMARY_STAT_BY_CLASS: Record<HeroClassId, StatKey> = {
-  WARRIOR: 'STR',
-  RANGER: 'DEX',
-  MAGE: 'INT',
-  CLERIC: 'WIS',
-};
+export const CHOSEN_TARGETS = [10, 12, 15, 18] as const;
+export type ChosenTarget = (typeof CHOSEN_TARGETS)[number];
 
-const SECONDARY_STAT_BY_CLASS: Record<HeroClassId, StatKey> = {
-  WARRIOR: 'CON',
-  RANGER: 'WIS',
-  MAGE: 'DEX',
-  CLERIC: 'CON',
-};
+/** Snaps any raw difficulty into one of ICRPG Master Edition's 4 Chosen Targets (10, 12, 15, 18 — p. 103). */
+export function snapToChosenTarget(raw: number): ChosenTarget {
+  if (raw <= 10) return 10;
+  if (raw <= 13) return 12;
+  if (raw <= 16) return 15;
+  return 18;
+}
+
+/** Escalates a Room Target up one ICRPG Chosen Target rung (10 -> 12 -> 15 -> 18). */
+export function escalateChosenTarget(current: number): ChosenTarget {
+  const snapped = snapToChosenTarget(current);
+  const idx = CHOSEN_TARGETS.indexOf(snapped);
+  return CHOSEN_TARGETS[Math.min(CHOSEN_TARGETS.length - 1, idx + 1)];
+}
+
+/** Lowers a Room Target down one ICRPG Chosen Target rung (18 -> 15 -> 12 -> 10). */
+export function weakenChosenTarget(current: number): ChosenTarget {
+  const snapped = snapToChosenTarget(current);
+  const idx = CHOSEN_TARGETS.indexOf(snapped);
+  return CHOSEN_TARGETS[Math.max(0, idx - 1)];
+}
+
+export const MAX_MILESTONES = 4;
+
+export function getHeroMilestoneTier(hero: Pick<Hero, 'milestonesEarned' | 'level'>): number {
+  if (hero.milestonesEarned !== undefined) {
+    return Math.max(0, Math.min(MAX_MILESTONES, hero.milestonesEarned));
+  }
+  return Math.max(0, Math.min(MAX_MILESTONES, Math.floor(((hero.level ?? 1) - 1) / 2)));
+}
 
 export function getAveragePartyLevel(heroes: Hero[]): number {
   const living = heroes.filter((h) => !h.isDead);
   const pool = living.length > 0 ? living : heroes;
   if (pool.length === 0) return 1;
-  const sum = pool.reduce((acc, h) => acc + (h.level ?? 1), 0);
-  return Math.max(1, Math.min(20, Math.round(sum / pool.length)));
+  const sum = pool.reduce((acc, h) => acc + Math.max(1, getHeroMilestoneTier(h) * 2), 0);
+  return Math.max(1, Math.min(10, Math.round(sum / pool.length)));
 }
 
-export function awardHeroXp(
-  hero: Hero,
-  xpGained: number
-): { leveledUpTo: number | null; learnedSpells: string[] } {
-  if (hero.level >= 20) return { leveledUpTo: null, learnedSpells: [] };
-  hero.xp += xpGained;
-  let leveledUpTo: number | null = null;
-  const learnedSpells: string[] = [];
+/**
+ * Grants an authentic ICRPG Master Edition Milestone (Tier 1..4, p. 75).
+ * No silent +2 HP / +1 Stat bloat — the player chooses a Class Milestone Perk OR +1 Heart (+10 Max HP, cap 4 Hearts),
+ * and casters unlock their next Spellbook tier (fitting within their 10 Equipped Slots).
+ */
+export function grantHeroMilestone(
+  hero: Hero
+): { milestoneTier: number | null; learnedSpells: string[] } {
+  const current = getHeroMilestoneTier(hero);
+  if (current >= MAX_MILESTONES) {
+    return { milestoneTier: null, learnedSpells: [] };
+  }
+  const next = current + 1;
+  hero.milestonesEarned = next;
+  hero.level = next * 2; // Maps Milestone 1..4 cleanly to Perk Tiers 2, 4, 6, 8
+  hero.pendingMilestoneReward = true;
+  hero.xpToNext = (next + 1) * 100;
 
-  while (hero.xp >= hero.xpToNext && hero.level < 20) {
-    hero.xp -= hero.xpToNext;
-    hero.level += 1;
-    hero.xpToNext = hero.level * 100;
-    hero.maxHp = Math.min(40, hero.maxHp + 2);
-    hero.hp = Math.min(hero.maxHp, hero.hp + 2);
-
-    // +1 Stat every even level (alternating primary & secondary, capped cleanly)
-    if (hero.level % 2 === 0) {
-      const stat =
-        hero.level % 4 === 0
-          ? SECONDARY_STAT_BY_CLASS[hero.classId]
-          : PRIMARY_STAT_BY_CLASS[hero.classId];
-      hero.stats[stat] = Math.min(10, hero.stats[stat] + 1);
-    }
-
-    // Milestone Effort Mastery at Levels 5, 10, 15, 20
-    if (hero.level % 5 === 0) {
-      hero.effortBonusLevel = (hero.effortBonusLevel ?? 0) + 1;
-    }
-
-    // AI Companions auto-pick a smart class perk at Lv 2, 4, 6, 8, 10
-    if (hero.isAiCompanion) {
-      const pending = getPendingMilestoneLevel(hero);
-      if (pending) {
+  // AI Companions auto-pick a Milestone Perk (or +1 Heart if still at 1 Heart)
+  if (hero.isAiCompanion) {
+    const pending = getPendingMilestoneLevel(hero);
+    if (pending) {
+      if (hero.maxHp <= 10) {
+        applyClassPerkToHero(hero, `milestone_heart_${pending}`);
+      } else {
         const options = getPerksForMilestone(hero.classId, pending);
         if (options[0]) applyClassPerkToHero(hero, options[0].id);
       }
     }
+  }
 
-    const newSpells = syncHeroSpellbook(hero);
-    if (newSpells.length > 0) learnedSpells.push(...newSpells);
+  const learnedSpells = syncHeroSpellbook(hero);
+  return { milestoneTier: next, learnedSpells };
+}
 
-    leveledUpTo = hero.level;
+/**
+ * Compatibility wrapper: converts heroic Milestone Momentum into authentic ICRPG Milestones (Tiers 1..4)
+ * without any passive XP level stat/HP bloat.
+ */
+export function awardHeroXp(
+  hero: Hero,
+  xpGained: number
+): { leveledUpTo: number | null; learnedSpells: string[] } {
+  const current = getHeroMilestoneTier(hero);
+  if (current >= MAX_MILESTONES) return { leveledUpTo: null, learnedSpells: [] };
+
+  // Milestone thresholds: 100 -> Tier 1, 200 -> Tier 2, 300 -> Tier 3, 400 -> Tier 4
+  const threshold = (current + 1) * 100;
+  hero.xpToNext = threshold;
+  hero.xp = (hero.xp ?? 0) + xpGained;
+
+  let leveledUpTo: number | null = null;
+  const learnedSpells: string[] = [];
+
+  while (hero.xp >= hero.xpToNext && getHeroMilestoneTier(hero) < MAX_MILESTONES) {
+    hero.xp -= hero.xpToNext;
+    const res = grantHeroMilestone(hero);
+    if (res.milestoneTier !== null) {
+      leveledUpTo = res.milestoneTier;
+      learnedSpells.push(...res.learnedSpells);
+      hero.xpToNext = (res.milestoneTier + 1) * 100;
+    } else {
+      break;
+    }
   }
 
   return { leveledUpTo, learnedSpells };
@@ -100,13 +141,13 @@ export function awardHeroXp(
 
 export const DANGER_RING_META: Record<
   number,
-  { label: string; color: string; hpMult: number; atkBonus: number; dmgBonus: number; tnBonus: number; rewardMult: number }
+  { label: string; color: string; targetNumber: ChosenTarget; hpMult: number; atkBonus: number; dmgBonus: number; tnBonus: number; rewardMult: number }
 > = {
-  1: { label: 'Heartlands (Safe)', color: '#86efac', hpMult: 1.0, atkBonus: 0, dmgBonus: 0, tnBonus: 0, rewardMult: 1.0 },
-  2: { label: 'Outer Wilds', color: '#fde047', hpMult: 1.15, atkBonus: 1, dmgBonus: 0, tnBonus: 0, rewardMult: 1.2 },
-  3: { label: 'Deep Frontier', color: '#fb923c', hpMult: 1.35, atkBonus: 2, dmgBonus: 1, tnBonus: 1, rewardMult: 1.45 },
-  4: { label: 'Deadly Reaches', color: '#f87171', hpMult: 1.55, atkBonus: 3, dmgBonus: 2, tnBonus: 1, rewardMult: 1.75 },
-  5: { label: 'Lethal Expanse', color: '#e879f9', hpMult: 1.75, atkBonus: 4, dmgBonus: 3, tnBonus: 2, rewardMult: 2.1 },
+  1: { label: 'Heartlands (Target 10)', color: '#86efac', targetNumber: 10, hpMult: 1.0, atkBonus: 2, dmgBonus: 0, tnBonus: 0, rewardMult: 1.0 },
+  2: { label: 'Outer Wilds (Target 12)', color: '#fde047', targetNumber: 12, hpMult: 1.15, atkBonus: 3, dmgBonus: 1, tnBonus: 0, rewardMult: 1.25 },
+  3: { label: 'Deep Frontier (Target 15)', color: '#fb923c', targetNumber: 15, hpMult: 1.35, atkBonus: 4, dmgBonus: 1, tnBonus: 1, rewardMult: 1.5 },
+  4: { label: 'Deadly Reaches (Target 15)', color: '#f87171', targetNumber: 15, hpMult: 1.55, atkBonus: 5, dmgBonus: 2, tnBonus: 1, rewardMult: 1.8 },
+  5: { label: 'Lethal Expanse (Target 18)', color: '#e879f9', targetNumber: 18, hpMult: 1.75, atkBonus: 6, dmgBonus: 3, tnBonus: 2, rewardMult: 2.2 },
 };
 
 export function getDangerRingRewardMult(dangerRing = 1): number {
@@ -114,33 +155,32 @@ export function getDangerRingRewardMult(dangerRing = 1): number {
   return DANGER_RING_META[ring]?.rewardMult ?? 1.0;
 }
 
+/**
+ * Location-Driven ICRPG Master Edition Encounter Scaling (pp. 84, 103):
+ * Difficulty comes strictly from Danger Ring (1..5), base encounter Target, and Party Size (1..4) —
+ * NEVER from character-level rubber-banding!
+ */
 export function scaleEncounterForParty(
   enemies: Enemy[],
   baseTN: number,
-  partyLevel: number,
+  _partyLevel: number,
   partySize: number,
-  gearScore = 0,
+  _gearScore = 0,
   dangerRing = 1
 ): { targetNumber: number; enemies: Enemy[] } {
-  const lvl = Math.max(1, Math.min(20, partyLevel));
   const size = Math.max(1, Math.min(4, partySize));
   const ring = Math.max(1, Math.min(5, Math.round(dangerRing)));
   const ringMeta = DANGER_RING_META[ring] ?? DANGER_RING_META[1];
 
-  const targetNumber = Math.min(
-    19,
-    baseTN + Math.floor((lvl - 1) / 4) + Math.floor(gearScore / 3) + ringMeta.tnBonus
-  );
-  // Tapered HP curve above Lv 5 prevents late-game bullet-sponge bloat while keeping fights punchy (3–5 rounds)
-  const levelHpMult =
-    1 + Math.min(4, lvl - 1) * 0.2 + Math.max(0, lvl - 5) * 0.08 + gearScore * 0.1;
-  // Rebalanced for 4-hero parties (who have 4x actions, heals & combos)
-  const sizeHpMult = size === 1 ? 0.78 : size === 2 ? 1.0 : size === 3 ? 1.35 : 1.75;
+  // Snap cleanly to ICRPG Master Edition's 4 Chosen Targets (10, 12, 15, 18)
+  const targetNumber = snapToChosenTarget(Math.max(baseTN, ringMeta.targetNumber));
+
+  // Scale HP only by Party Size + Location Ring (keeps 1-Heart = 10 HP monsters punchy and fast!)
+  const sizeHpMult = size === 1 ? 0.75 : size === 2 ? 1.0 : size === 3 ? 1.3 : 1.65;
   const partyAtkBonus = size >= 4 ? 1 : 0;
-  // Bounded against the permanent AC 20 cap so enemies stay dangerous without runaway attack bonuses
-  const atkBonusScale =
-    Math.floor((lvl - 1) / 4) + Math.floor(gearScore / 3) + partyAtkBonus + ringMeta.atkBonus;
-  const dmgBonusScale = Math.floor((lvl - 1) / 5) + ringMeta.dmgBonus;
+  // Bounded Master Edition enemy attack parity: threatens AC 15-20 reliably (~40-55% hit rate)
+  const atkBonusScale = ringMeta.atkBonus + partyAtkBonus;
+  const dmgBonusScale = ringMeta.dmgBonus;
 
   let list = enemies.map((e) => ({ ...e }));
   if (size === 1 && list.length > 2) {
@@ -150,15 +190,15 @@ export function scaleEncounterForParty(
   }
 
   const affixes: EliteAffix[] = ['ARMORED', 'ENRAGED', 'THORNS'];
-  const grantElites = lvl >= 5 || gearScore >= 2 || ring >= 4;
+  const grantElites = ring >= 3;
   const multiElite = ring >= 5;
 
   const scaled = list.map((e, idx) => {
-    const newMaxHp = Math.max(4, Math.round(e.maxHp * levelHpMult * sizeHpMult * ringMeta.hpMult));
+    const newMaxHp = Math.max(5, Math.round(e.maxHp * sizeHpMult * ringMeta.hpMult));
     const affix =
       e.affix ??
       (e.isBoss || (grantElites && idx === 0) || (multiElite && idx === 1)
-        ? affixes[(lvl + idx + ring) % affixes.length]
+        ? affixes[(idx + ring) % affixes.length]
         : undefined);
     return {
       ...e,

@@ -111,6 +111,13 @@ export const ENEMY_TRAIT_META: Record<
     color: '#e879f9',
     description: 'Yanks the struck hero 1 zone forward into melee danger.',
   },
+  CORROSIVE: {
+    label: 'Corrosive Sunder',
+    short: 'Corrode',
+    icon: '🧪',
+    color: '#a3e635',
+    description: 'Acid & crushing force permanently shatter equipped armor on Crits or Massive Damage (20+ DMG).',
+  },
 };
 
 export const BESTIARY: BestiaryEntry[] = [

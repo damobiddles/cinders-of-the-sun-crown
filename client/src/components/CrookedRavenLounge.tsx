@@ -924,7 +924,7 @@ export const CrookedRavenLounge: React.FC<Props> = ({
           }}
         >
           <Beer size={15} /> Buy a Round (15g)
-          {heroes.filter((h) => !h.isDead).every((h) => (h.heroCoins ?? 0) >= 3) ? ' • Coins Full 3/3' : ''}
+          {heroes.filter((h) => !h.isDead).every((h) => (h.heroCoins ?? 0) >= 1) ? ' • Coins Full 1/1' : ''}
         </button>
 
         <span

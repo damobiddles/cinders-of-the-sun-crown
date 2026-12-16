@@ -77,13 +77,16 @@ export const RulesGuideModal: React.FC<Props> = ({ onClose }) => {
         <div className="stone-panel" style={{ padding: 14, marginBottom: 12, background: '#11141c' }}>
           <strong style={{ color: 'var(--gold-bright)', fontSize: '0.9rem' }}>
             <Swords size={14} style={{ verticalAlign: 'middle', marginRight: 6 }} />
-            Core Dice, Combos, Terrain &amp; Bestiary Mastery
+            ICRPG Master Edition Core Rules
           </strong>
           <ul style={{ margin: '6px 0 0', paddingLeft: 18, fontSize: '0.82rem', color: '#cbd5e1', lineHeight: 1.5 }}>
-            <li><strong>Room Target (TN) &amp; Effort:</strong> Roll <code>d20 + Stat ≥ Room TN</code>. Effort: <code>d4</code> Basic, <code>d6</code> Weapons, <code>d10</code> Magic, <code>d12</code> Ultimate on Nat 20.</li>
-            <li><strong>Movement &amp; Hero Coins:</strong> 1 zone = Free Move; 2 zones (Sprint) = Move + Action. Spend Hero Coins to reroll a miss or add <code>+1d12</code> damage.</li>
-            <li><strong>Telegraphs, Exposed &amp; Escalation:</strong> Dodge or <strong>Interrupt</strong> charging foes with <code>EXPOSED (−3 TN)</code> skills. Each round escalates all hero attacks (<code>+1</code> to <code>+4</code>).</li>
-            <li><strong>Biome Terrain &amp; Bestiary Mastery:</strong> 9 biomes modify live combat. Defeating a creature type unlocks traits (<code>1+</code>), <strong>Hunter’s Lore (+1 Atk)</strong> at <code>3+</code>, and <strong>Master Slayer (+1/+1)</strong> at <code>6+</code>.</li>
+            <li><strong>Chosen Targets &amp; GM Initiative:</strong> Encounters use the 4 Chosen Targets (<code>10 / 12 / 15 / 18</code>) driven by Danger Ring, not character level. Every battle rolls <code>d20</code> Initiative vs the GM — if the GM wins, <strong>foes strike first!</strong></li>
+            <li><strong>EASY Retry &amp; HARD Push:</strong> Missing an attack makes retrying that exact action next turn automatically <strong>EASY (−3 TN)</strong>. Toggle <strong>HARD Push (+3 TN)</strong> for <code>+1d6</code> bonus Effort on hit.</li>
+            <li><strong>10 Equipped + 10 Carried Slots:</strong> Every equipped weapon, armor, relic, potion pouch, and <strong>prepared Spell/Prayer</strong> occupies 1 of your 10 Equipped Slots (swap freely with your 10 Carried Slots outside combat).</li>
+            <li><strong>Hero Coins (Cap 1) &amp; Milestones:</strong> Hold at most <strong>1 Hero Coin</strong> — spend it to Reroll or add <code>+1d12</code>, or <strong>Give it to an ally</strong> as a free action! Characters start at <strong>1 Heart (10 HP)</strong> and earn <strong>Milestone Rewards (Tiers I–IV)</strong> to pick Class Perks or <strong>+1 Heart</strong> (max 4 Hearts).</li>
+            <li><strong>Three T’s, Task Hearts &amp; Boss Chunks:</strong> Watch the <code>d4</code> Room Timer (triggers <code>DEX/CON/WIS</code> or active <strong>DEFENSE</strong> rolls), chip away <strong>Task Heart Objectives</strong>, and click <strong>1-Heart Boss Chunks</strong> to shatter limbs and disable boss abilities.</li>
+            <li><strong>Dying, Stabilize, Blown to Bits &amp; Gear Destruction:</strong> At 0 HP, roll <code>1d4</code> Dying rounds (Nat 20 = <strong>It’s a Miracle!</strong> 1 HP; allies can <strong>Stabilize</strong> with INT/WIS). Taking <code>−20 HP</code> overkill is instant permadeath (<strong>Blown to Bits</strong>). Equipped shields/armor can be <strong>permanently sacrificed</strong> to survive a killing blow at 1 HP — and Bosses/Corrosive foes can shatter armor on Crits or Massive Damage!</li>
+            <li><strong>20 / 40 / 60 Class Mastery &amp; Bleakmoor Sanity:</strong> Rolling 20, 40, and 60 Natural 20s unlocks bespoke Class Mastery abilities (e.g. Mage’s <em>Spell Scholar</em> makes INT spells cost 0 slots!). Inside The Bleakmoor &amp; cursed tombs, guard your <strong>1-Heart Sanity (10/10)</strong> — restored at Town Rest or Camp.</li>
           </ul>
         </div>
 

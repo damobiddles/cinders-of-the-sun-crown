@@ -66,10 +66,10 @@ export const LevelUpPerkModal: React.FC<Props> = ({ hero, partyHeroes, onChooseP
             />
             <div>
               <div style={{ fontSize: '0.72rem', textTransform: 'uppercase', letterSpacing: '0.1em', color: '#fde68a', fontWeight: 800 }}>
-                Level {pendingLevel ?? hero.level} Milestone Unlocked
+                ICRPG Milestone Tier {pendingLevel ? Math.round(pendingLevel / 2) : Math.max(1, hero.milestonesEarned ?? 0)} Unlocked
               </div>
               <h2 className="font-display" style={{ margin: '2px 0 0', fontSize: '1.25rem', color: '#f8fafc' }}>
-                {hero.name} — Choose a {hero.classId.charAt(0) + hero.classId.slice(1).toLowerCase()} Perk
+                {hero.name} — Choose a Milestone Reward
               </h2>
             </div>
           </div>
@@ -112,10 +112,42 @@ export const LevelUpPerkModal: React.FC<Props> = ({ hero, partyHeroes, onChooseP
                 </button>
               </div>
             ))}
+            {hero.maxHp < 40 && (
+              <div
+                className="parchment-card"
+                style={{
+                  padding: 14,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  justifyContent: 'space-between',
+                  gap: 10,
+                  border: '1px solid rgba(248, 113, 113, 0.55)',
+                  background: 'rgba(65, 16, 26, 0.35)',
+                }}
+              >
+                <div>
+                  <div style={{ fontSize: '1.6rem', marginBottom: 6 }}>❤️</div>
+                  <div className="font-display" style={{ fontSize: '1.02rem', fontWeight: 700, color: '#fecaca', marginBottom: 4 }}>
+                    +1 Heart Container
+                  </div>
+                  <div style={{ fontSize: '0.84rem', color: '#e2e8f0', lineHeight: 1.45 }}>
+                    ICRPG Master Edition: Permanently gain +1 full Heart (+10 Max HP, currently {Math.ceil(hero.maxHp / 10)}/4 Hearts).
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-gold"
+                  style={{ width: '100%', justifyContent: 'center' }}
+                  onClick={() => onChoosePerk(hero.id, `milestone_heart_${pendingLevel}`)}
+                >
+                  <Sparkles size={14} /> Claim +1 Heart
+                </button>
+              </div>
+            )}
           </div>
         ) : (
           <div style={{ padding: 14, borderRadius: 10, background: 'rgba(15, 20, 32, 0.7)', color: '#cbd5e1', fontSize: '0.88rem' }}>
-            All available Milestone Perks for {hero.name} have been claimed! Reach the next even level (Lv 2, 4, 6, 8, or 10) to unlock another choice.
+            All earned Milestone Rewards for {hero.name} have been claimed! Defeat Dungeon Bosses, Bounties, or conquer deeper Danger Rings to earn the next Milestone Tier (I–IV).
           </div>
         )}
 

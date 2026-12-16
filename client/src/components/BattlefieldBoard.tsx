@@ -12,6 +12,7 @@ import {
   getBestiaryMastery,
   getEffectiveAC,
   getHeroStat,
+  getHeroSanityState,
   getValidEnemyTargetsForHero,
   isLastStandActive,
   isRangedProtected,
@@ -21,6 +22,7 @@ import {
   type EnemyZone,
   type Hero,
   type PlayerZone,
+  type RoomObjectiveState,
   type RoomTimerState,
   type TerrainType,
 } from '@four-zones/shared';
@@ -54,6 +56,8 @@ interface Props {
   terrain?: TerrainType;
   inTheDark?: boolean;
   roomTimer?: RoomTimerState;
+  roomObjective?: RoomObjectiveState;
+  gmWonInitiative?: boolean;
   bestiaryKills?: Record<string, number>;
   activeHero: Hero | null;
   activeEnemyId: string | null;
@@ -65,9 +69,10 @@ interface Props {
   hitUnitIds: Set<string>;
   activeVfx: ProjectileVfx | null;
   onMoveToZone: (zone: PlayerZone) => void;
-  onTargetEnemy: (enemyId: string) => void;
+  onTargetEnemy: (enemyId: string, chunkId?: string) => void;
   onTargetAlly: (heroId: string) => void;
   onUseRoomTreat?: () => void;
+  onWorkObjective?: () => void;
 }
 
 const ZONE_CLASS: Record<PlayerZone, string> = {
@@ -85,6 +90,8 @@ export const BattlefieldBoard: React.FC<Props> = React.memo(({
   terrain,
   inTheDark = false,
   roomTimer,
+  roomObjective,
+  gmWonInitiative,
   bestiaryKills,
   activeHero,
   activeEnemyId,
@@ -99,6 +106,7 @@ export const BattlefieldBoard: React.FC<Props> = React.memo(({
   onTargetEnemy,
   onTargetAlly,
   onUseRoomTreat,
+  onWorkObjective,
 }) => {
   const boardRef = useRef<HTMLDivElement | null>(null);
   const [hoveredEnemyId, setHoveredEnemyId] = useState<string | null>(null);
@@ -321,13 +329,32 @@ export const BattlefieldBoard: React.FC<Props> = React.memo(({
               <Shield size={10} /> {ac}
             </span>
             <span style={{ fontSize: 'var(--text-xs)', color: '#fde68a' }} title="Hero Coins">
-              {'●'.repeat(h.heroCoins)}{'○'.repeat(Math.max(0, 3 - h.heroCoins))}
+              {'●'.repeat(Math.min(1, h.heroCoins))}{'○'.repeat(Math.max(0, 1 - h.heroCoins))}
             </span>
           </span>
         </div>
 
         <div style={{ marginBottom: 4, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, flexWrap: 'wrap' }}>
           <HeartMeter hp={h.hp} maxHp={h.maxHp} variant="HERO" size={12} showNumbers={false} />
+          {(terrain === 'WITCHMOOR' || (h.sanity ?? 10) < 10) && (() => {
+            const san = getHeroSanityState(h);
+            return (
+              <span
+                className="badge"
+                style={{
+                  marginLeft: 4,
+                  background: san.stage === 'STEADY' ? '#1f1730' : '#4f1218',
+                  border: `1px solid ${san.stage === 'STEADY' ? '#9268c7' : '#f87171'}`,
+                  color: san.stage === 'STEADY' ? '#e9d5ff' : '#fecaca',
+                  fontSize: '0.58rem',
+                  padding: '0 4px',
+                }}
+                title={`ICRPG Sanity Heart: ${san.sanity}/${san.maxSanity} (${san.label})`}
+              >
+                🧠 {san.sanity}/{san.maxSanity}
+              </span>
+            );
+          })()}
           {h.crackedArmor && (
             <span
               className="badge"
@@ -739,7 +766,7 @@ export const BattlefieldBoard: React.FC<Props> = React.memo(({
                     <span
                       className="badge"
                       style={{ background: '#3a2b12', border: '1px solid #b89348', color: '#fef08a', fontSize: '0.6rem', padding: '1px 5px' }}
-                      title="Stunned by a heavy 10+ Effort blow — loses next turn!"
+                      title="Stunned by a Crit / Ultimate blow — loses next turn!"
                     >
                       💫 STUNNED
                     </span>
@@ -751,6 +778,45 @@ export const BattlefieldBoard: React.FC<Props> = React.memo(({
                     style={{ width: `${Math.max(0, Math.min(100, (e.hp / Math.max(1, e.maxHp)) * 100))}%` }}
                   />
                 </div>
+                {e.chunks && e.chunks.length > 0 && (
+                  <div style={{ marginTop: 5, display: 'flex', flexDirection: 'column', gap: 3 }}>
+                    <div style={{ fontSize: '0.58rem', color: '#e3cea3', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                      Boss Chunks (Click to Aim):
+                    </div>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                      {e.chunks.map((chunk) => (
+                        <button
+                          key={chunk.id}
+                          type="button"
+                          disabled={chunk.destroyed || !isValidTarget}
+                          onClick={(ev) => {
+                            ev.stopPropagation();
+                            if (!chunk.destroyed && isValidTarget) {
+                              onTargetEnemy(e.id, chunk.id);
+                            }
+                          }}
+                          title={
+                            chunk.destroyed
+                              ? `${chunk.name} DESTROYED (${chunk.effectSummary})`
+                              : `Aim at ${chunk.name} (${chunk.hp}/${chunk.maxHp} HP) — Breaking: ${chunk.effectSummary}`
+                          }
+                          style={{
+                            padding: '2px 6px',
+                            fontSize: '0.62rem',
+                            borderRadius: 2,
+                            cursor: !chunk.destroyed && isValidTarget ? 'pointer' : 'default',
+                            background: chunk.destroyed ? 'rgba(30, 24, 38, 0.5)' : 'rgba(65, 16, 26, 0.78)',
+                            border: `1px solid ${chunk.destroyed ? '#3a3047' : '#e36872'}`,
+                            color: chunk.destroyed ? '#64748b' : '#fecaca',
+                            textDecoration: chunk.destroyed ? 'line-through' : 'none',
+                          }}
+                        >
+                          {chunk.icon} {chunk.name} {chunk.destroyed ? '✓' : `${chunk.hp}/${chunk.maxHp}`}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
                 {e.affix && (
                   <div style={{ marginTop: 3 }}>
                     <span className="badge" style={{ background: 'rgba(251,146,60,0.2)', color: '#fdba74', fontSize: '0.6rem', padding: '1px 6px' }}>
@@ -971,8 +1037,19 @@ export const BattlefieldBoard: React.FC<Props> = React.memo(({
               {roomTimer.threatIcon} {roomTimer.threatName}
             </span>
             <span style={{ color: '#cbd5e1' }}>
-              ({roomTimer.threatSaveStat} Save vs TN {roomTarget} — ignores AC)
+              ({roomTimer.threatSaveStat === 'DEFENSE'
+                ? `DEFENSE Roll vs TN ${roomTarget}`
+                : `${roomTimer.threatSaveStat} Save vs TN ${roomTarget} — ignores AC`})
             </span>
+            {gmWonInitiative && roundNumber <= 1 && (
+              <span
+                className="badge"
+                style={{ background: '#4f1218', border: '1px solid #f87171', color: '#fecaca', fontSize: '0.64rem', padding: '1px 6px' }}
+                title="ICRPG Master Edition: The GM won Round 1 Initiative — Foes act first!"
+              >
+                🎲 GM Initiative: Foes First!
+              </span>
+            )}
           </div>
 
           {onUseRoomTreat && (
@@ -999,6 +1076,69 @@ export const BattlefieldBoard: React.FC<Props> = React.memo(({
               {roomTimer.treat.used
                 ? `${roomTimer.treat.name} (Used)`
                 : `${roomTimer.treat.name} [${roomTimer.treat.stat}]`}
+            </button>
+          )}
+        </div>
+      )}
+
+      {roomObjective && (
+        <div
+          style={{
+            position: 'relative',
+            zIndex: 2,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: 8,
+            padding: '6px 10px',
+            marginBottom: 8,
+            borderRadius: 4,
+            backgroundColor: roomObjective.completed
+              ? 'rgba(18, 56, 43, 0.85)'
+              : roomObjective.failed
+                ? 'rgba(79, 18, 24, 0.78)'
+                : 'rgba(26, 19, 42, 0.94)',
+            border: `1px solid ${roomObjective.completed ? '#34d399' : roomObjective.failed ? '#f87171' : '#9268c7'}`,
+            fontSize: '0.73rem',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <span style={{ color: '#e9d5ff', fontWeight: 800 }}>
+              {roomObjective.icon} Task Objective: {roomObjective.name}
+            </span>
+            <HeartMeter
+              hp={roomObjective.effortCurrent}
+              maxHp={roomObjective.effortMax}
+              variant="HERO"
+              size={12}
+              showNumbers={false}
+            />
+            <span style={{ color: '#cbd5e1' }}>
+              {roomObjective.effortCurrent}/{roomObjective.effortMax} Effort
+              {!roomObjective.completed && !roomObjective.failed ? ` • ${roomObjective.roundsLeft}r left` : ''}
+            </span>
+            {roomObjective.completed && (
+              <span className="badge" style={{ background: '#12382b', border: '1px solid #34d399', color: '#a7f3d0', fontSize: '0.64rem' }}>
+                ✓ COMPLETED (-1 TN Rung & Foes Exposed)
+              </span>
+            )}
+            {roomObjective.failed && (
+              <span className="badge" style={{ background: '#731a22', border: '1px solid #f87171', color: '#fecaca', fontSize: '0.64rem' }}>
+                ⚠ EXPIRED (Room TN Escalated!)
+              </span>
+            )}
+          </div>
+          {onWorkObjective && !roomObjective.completed && !roomObjective.failed && (
+            <button
+              type="button"
+              className="btn btn-gold"
+              disabled={!canControlActive || !activeHero || activeHero.actionRemaining <= 0 || activeHero.hp <= 0}
+              onClick={onWorkObjective}
+              style={{ padding: '4px 10px', minHeight: 28, fontSize: '0.72rem' }}
+              title={`${roomObjective.stat} vs TN ${roomTarget}: ${roomObjective.rewardSummary}`}
+            >
+              {roomObjective.icon} Work Objective [{roomObjective.stat}]
             </button>
           )}
         </div>

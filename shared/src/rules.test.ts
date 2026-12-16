@@ -22,7 +22,10 @@ import {
   advanceQuestsOnHexMove,
   applyClassPerkToHero,
   applyLootToHero,
+  applySanityDamage,
+  attachBossChunks,
   attemptFleeCombat,
+  attemptRecovery,
   autoOptimizeLoadout,
   awardHeroXp,
   bankExpeditionStreakAtTown,
@@ -31,6 +34,7 @@ import {
   buildDungeonFloorplan,
   buildEncounterForDungeonRoom,
   buildOverlandState,
+  buildRoomObjectiveForEncounter,
   buildThemedOverlandPack,
   buildWitchWellBossEncounter,
   buyShopItemForHero,
@@ -58,6 +62,18 @@ import {
   getDangerRingFromHub,
   getDangerRingRewardMult,
   getEffectiveAC,
+  getHeroMilestoneTier,
+  getHeroSanityState,
+  getHeroSlotUsage,
+  giveHeroCoin,
+  grantHeroMilestone,
+  isSpellEquipped,
+  MAX_HERO_COINS,
+  restorePartySanity,
+  snapToChosenTarget,
+  stabilizeAllyHero,
+  toggleHeroEquippedSpell,
+  workRoomObjective,
   getDefaultCampRoleForClass,
   getHeroACBreakdown,
   MAGE_LEVEL_SPELLS,
@@ -433,7 +449,7 @@ describe('Four Zones & ICRPG Rules Engine', () => {
       rng: seqRng([0.95, 0.95]),
     });
     assert.equal(critRes.ok, true);
-    assert.equal(ranger.heroCoins, 2); // +1 from Nat 20
+    assert.equal(ranger.heroCoins, MAX_HERO_COINS); // Capped at 1 Hero Coin (ICRPG ME p. 18)
     assert.equal(enemy.hp, 16); // 30 - (12 + 1 bonusDamage + 1 Ranged Vantage)
 
     // Spend Hero Coin for +1d12 Ultimate
@@ -448,7 +464,7 @@ describe('Four Zones & ICRPG Rules Engine', () => {
     });
     assert.equal(coinRes.ok, true);
     assert.equal(enemy.hp, 9);
-    assert.equal(ranger.heroCoins, 1);
+    assert.equal(ranger.heroCoins, 0);
 
     // Dying Nat 20 self-revive
     ranger.hp = 0;
@@ -528,36 +544,35 @@ describe('Four Zones & ICRPG Rules Engine', () => {
     assert.equal(bossEnc.enemies[0].maxHp, 18); // (24 - 6 weakened) * 1.0 (2-hero scaling)
   });
 
-  it('handles Level 1-20 progression, dual Level+PartySize scaling, Overland Hex Map, and Shop Spells/Prayers', () => {
+  it('handles ICRPG Milestone progression, location-driven Chosen Target scaling, Overland Hex Map, and Shop Spells/Prayers', () => {
     const mage = makeMage();
-    assert.equal(mage.level, 1);
+    assert.equal(getHeroMilestoneTier(mage), 0);
     assert.equal(mage.maxHp, 10);
 
-    // Level up mage to Level 5
-    awardHeroXp(mage, 100 + 200 + 300 + 400);
-    assert.equal(mage.level, 5);
-    assert.equal(mage.maxHp, 18); // 10 + 4*2
-    assert.equal(mage.effortBonusLevel, 1); // Level 5 milestone
+    // Earn 2 Milestones without silent HP/Stat bloat
+    awardHeroXp(mage, 100 + 200);
+    assert.equal(getHeroMilestoneTier(mage), 2);
+    assert.equal(mage.maxHp, 10); // No passive level HP bloat! Choose +1 Heart or Class Perk instead
 
     // Buy Chain Lightning spell from Hedge Wizard
     const buyRes = buyShopItemForHero(mage, 'spell_chain_lightning', 100);
     assert.equal(buyRes.ok, true);
     assert.equal(mage.abilities.some((a) => a.id === 'chain_lightning'), true);
 
-    // Dual scaling: Solo Lv1 vs 4-Hero Lv12
+    // Location-driven Chosen Target scaling: Solo Ring 1 vs 4-Hero Ring 5
     const sampleEnemies: Enemy[] = [
       { id: '1', name: 'A', zone: 'ENEMY_FRONTLINE', hearts: 1, maxHp: 10, hp: 10, attackBonus: 2, attackKind: 'MELEE', effortDie: 6, damageBonus: 0, intent: 'Hit' },
       { id: '2', name: 'B', zone: 'ENEMY_FRONTLINE', hearts: 1, maxHp: 10, hp: 10, attackBonus: 2, attackKind: 'MELEE', effortDie: 6, damageBonus: 0, intent: 'Hit' },
       { id: '3', name: 'C', zone: 'ENEMY_BACKLINE', hearts: 1, maxHp: 10, hp: 10, attackBonus: 2, attackKind: 'BALLISTIC', effortDie: 4, damageBonus: 0, intent: 'Shoot' },
     ];
-    const soloLv1 = scaleEncounterForParty(sampleEnemies, 11, 1, 1);
-    assert.equal(soloLv1.enemies.length, 2); // Trimmed for solo
-    assert.equal(soloLv1.targetNumber, 11);
+    const soloRing1 = scaleEncounterForParty(sampleEnemies, 10, 1, 1, 0, 1);
+    assert.equal(soloRing1.enemies.length, 2); // Trimmed for solo
+    assert.equal(soloRing1.targetNumber, 10); // Chosen Target 10
 
-    const party4Lv12 = scaleEncounterForParty(sampleEnemies, 11, 12, 4);
-    assert.equal(party4Lv12.enemies.length, 3);
-    assert.ok(party4Lv12.enemies[0].maxHp > soloLv1.enemies[0].maxHp * 3);
-    assert.ok(party4Lv12.targetNumber > soloLv1.targetNumber);
+    const party4Ring5 = scaleEncounterForParty(sampleEnemies, 10, 1, 4, 0, 5);
+    assert.equal(party4Ring5.enemies.length, 3);
+    assert.ok(party4Ring5.enemies[0].maxHp > soloRing1.enemies[0].maxHp * 2);
+    assert.equal(party4Ring5.targetNumber, 18); // Chosen Target 18 in Lethal Expanse
 
     // Overland Realm: 832 hexes (32x26 Vast Realm), 11 settlements & 6 dungeons
     const overland = buildOverlandState();
@@ -606,7 +621,7 @@ describe('Four Zones & ICRPG Rules Engine', () => {
     if (winDice.ok) {
       assert.equal(winDice.won, true);
       assert.equal(winDice.newGold, 60);
-      assert.equal(warrior.heroCoins, 2);
+      assert.equal(warrior.heroCoins, MAX_HERO_COINS);
     }
 
     // Liblo tie-reroll: Player rolls 3+3=6 (0.4), Liblo rolls 3+3=6 (0.4), Liblo rerolls 6+6=12 (0.95) -> Player loses!
@@ -853,11 +868,11 @@ describe('Four Zones & ICRPG Rules Engine', () => {
     assert.equal(warrior.hp, 8); // healed +2 from Lifesteal 2!
     assert.ok(enemy.hp < 30);
 
-    // Gear-Aware Scaling: Gold party gets higher TN & Elite Affixes
+    // Location-driven Elite Scaling: Ring 3+ grants Chosen Target 15 & Elite Affixes
     const gScore = getAverageGearScore([warrior]);
     assert.ok(gScore >= 2);
-    const scaled = scaleEncounterForParty([enemy], 11, 6, 2, gScore);
-    assert.ok(scaled.targetNumber >= 12);
+    const scaled = scaleEncounterForParty([enemy], 11, 6, 2, gScore, 3);
+    assert.equal(scaled.targetNumber, 15);
     assert.ok(scaled.enemies[0].affix !== undefined);
   });
 
@@ -1170,8 +1185,8 @@ describe('Four Zones & ICRPG Rules Engine', () => {
     if (res.ok) {
       assert.equal(res.hero.ownerPlayerId, 'new_player_99');
       assert.equal(res.hero.isAiCompanion, false);
-      assert.equal(res.hero.level, 20); // clamped
-      assert.equal(res.hero.stats.STR, 12); // clamped
+      assert.equal(res.hero.level, 10); // clamped to Master Edition ceiling
+      assert.equal(res.hero.stats.STR, 10); // clamped to ICRPG +10 Stat Cap
       assert.equal(res.hero.gold, 99999); // clamped
       assert.equal(res.hero.xp, 420); // preserved
       assert.equal(res.hero.activePathId, 'PALADIN');
@@ -1762,7 +1777,7 @@ describe('Four Zones & ICRPG Rules Engine', () => {
     const riskCrit = makeWarrior();
     riskCrit.hp = 0;
     riskCrit.maxHp = 18;
-    riskCrit.heroCoins = 1;
+    riskCrit.heroCoins = 0;
     let seq2 = [0.5, 0.5]; // Hope = 7, Fear = 7
     const critRes = resolveDeathMove({
       hero: riskCrit,
@@ -1777,7 +1792,7 @@ describe('Four Zones & ICRPG Rules Engine', () => {
     if (critRes.ok) {
       assert.equal(critRes.outcome, 'CRITICAL_REVIVE');
       assert.equal(riskCrit.hp, 18);
-      assert.equal(riskCrit.heroCoins, 2);
+      assert.equal(riskCrit.heroCoins, MAX_HERO_COINS);
     }
 
     // 4) RISK_IT_ALL: Fear > Hope crosses through the veil (permadeath + memorial)
@@ -2549,25 +2564,23 @@ describe('Four Zones & ICRPG Rules Engine', () => {
     const ember = mage.abilities.find((a) => a.id === 'ember_storm')!;
     assert.equal(ember.cooldownRemaining, 0, 'Roll-to-Cast spells have no turn cooldown');
 
-    // 2. Failed cast burns out spell, sets evt.spellLost = true, and blocks recast
+    // 2. Failed cast does NOT burn out spell (ICRPG 10-slot rule) and sets EASY Retry (-3 TN)!
     mage.actionRemaining = 1;
     const failCast = resolveHeroAbility({ hero: mage, abilityId: 'ember_storm', targetId: foe.id, heroes: [mage, cleric], enemies: [foe], roomTarget: 18, round: 1, rng: () => 0.05 });
     assert.equal(failCast.ok, true);
     if (failCast.ok) {
-      assert.equal(failCast.events[0].spellLost, true, 'Failed cast should flag spellLost');
+      assert.equal(failCast.events[0].spellLost, false, 'ICRPG 10-slot magic does not burn out on miss');
     }
-    assert.equal(mage.lostSpells?.includes('ember_storm'), true, 'Failed spell added to lostSpells');
+    assert.equal(mage.lastMissedAbilityId, 'ember_storm', 'Missed spell primes EASY (-3 TN) retry');
     mage.actionRemaining = 1;
-    assert.equal(canHeroUseAbility(mage, ember).ok, false, 'Lost spell cannot be cast again before Rest');
+    assert.equal(canHeroUseAbility(mage, ember).ok, true, 'Equipped spell remains castable');
 
-    // 3. Hero Coin Reroll success rescues the burned-out spell!
-    mage.heroCoins = 1;
-    const rescue = spendHeroCoin({ hero: mage, mode: 'REROLL', heroes: [mage, cleric], enemies: [foe], roomTarget: 18, round: 1, rng: () => 0.95 });
-    assert.equal(rescue.ok, true);
-    if (rescue.ok) {
-      assert.equal(rescue.event.spellRescued, true, 'Successful Hero Coin reroll flags spellRescued');
-    }
-    assert.equal(mage.lostSpells?.includes('ember_storm') ?? false, false, 'Rescued spell removed from lostSpells');
+    // 3. Stowing a spell to Carried frees 1 Equipped Slot and blocks casting until re-equipped!
+    const stowRes = toggleHeroEquippedSpell(mage, 'ember_storm');
+    assert.equal(stowRes.ok, true);
+    assert.equal(isSpellEquipped(mage, ember), false);
+    assert.equal(canHeroUseAbility(mage, ember).ok, false, 'Stowed spell cannot be cast until equipped');
+    toggleHeroEquippedSpell(mage, 'ember_storm');
 
     // 4. Fallback strike (Runed Staff Strike) never burns out on failure
     foe.hp = foe.maxHp;
@@ -2577,15 +2590,15 @@ describe('Four Zones & ICRPG Rules Engine', () => {
     assert.equal(staffFail.ok, true);
     assert.equal(mage.lostSpells?.includes('runed_staff_strike') ?? false, false, 'Fallback strike must never burn out');
 
-    // 5. Partial & Full Restore via restoreHeroSpells & makeWildCamp
-    mage.lostSpells = ['arcane_bolt', 'ember_storm', 'arcane_pulse'];
-    const partial = restoreHeroSpells([mage], 2);
-    assert.equal(partial, 2);
-    assert.equal(mage.lostSpells.length, 1);
+    // 5. Legacy restoreHeroSpells clears any legacy lostSpells cleanly
+    mage.lostSpells = ['arcane_bolt', 'ember_storm'];
+    const restored = restoreHeroSpells([mage]);
+    assert.equal(restored, 2);
+    assert.equal(mage.lostSpells.length, 0);
     const overland = buildOverlandState();
     overland.scoutedHexId = overland.currentHexId;
     makeWildCamp({ overland, heroes: [mage, cleric], rng: () => 0.9 });
-    assert.equal(mage.lostSpells.length, 0, 'Make Camp fully restores all lost spells');
+    assert.equal(mage.lostSpells.length, 0);
 
     // 6. Leveling Mage & Cleric to Lv 9 unlocks all 10 Mage spells & 10 Cleric prayers
     assert.equal(MAGE_LEVEL_SPELLS.length, 10);
@@ -2749,6 +2762,7 @@ describe('Four Zones & ICRPG Rules Engine', () => {
     mage.lostSpells = ['ember_storm'];
 
     // Test WATCH + COOK + MEDITATE + SCOUT (rng 0.12 would ambush without WATCH's -15% reduction!)
+    mage.heroCoins = 0;
     const campRes = makeWildCamp({
       overland,
       heroes: [warrior, cleric, mage, ranger],
@@ -2763,7 +2777,7 @@ describe('Four Zones & ICRPG Rules Engine', () => {
     assert.equal(campRes.ambushed, false, 'Stand Watch cuts ambush chance below 12%');
     assert.equal(overland.campWatchMomentum, true, 'Stand Watch sets +1 starting Momentum');
     assert.equal(cleric.ailments.length, 0, 'Cook Hearth-Stew cleanses Wild Ailments');
-    assert.equal(mage.heroCoins, 2, 'Meditate grants +1 Hero Coin');
+    assert.equal(mage.heroCoins, 1, 'Meditate grants +1 Hero Coin up to cap 1');
     assert.equal(mage.lostSpells.length, 0, 'Camp restores lost Roll-to-Cast spells');
     assert.equal(campRes.bonusXp, 15, 'Chart the Stars grants +15 XP');
 
@@ -2856,17 +2870,18 @@ describe('Four Zones & ICRPG Rules Engine', () => {
     assert.equal(tank.maxHp, MAX_HERO_HP_CAP, 'Hero Max HP caps at 40 HP (4 Hearts)');
     assert.equal(tank.hp, MAX_HERO_HP_CAP);
 
-    // Nat 20 Mastery Track (5 / 10 / 15)
-    tank.nat20Count = 10;
+    // Nat 20 Mastery Track (20 / 40 / 60 — bespoke Alfheim Class Mastery Abilities!)
+    tank.nat20Count = 40;
     const mastery = getHeroMasteryInfo(tank);
     assert.equal(mastery.tier, 2);
-    assert.equal(mastery.effortBonus, 1);
-    assert.equal(mastery.crit19, true);
-    assert.equal(getHeroCritThreshold(tank), 19, 'Mastery Tier II unlocks Crit 19+');
+    assert.equal(mastery.unlockedAbilities.length, 2);
+    assert.equal(mastery.unlockedAbilities[0].name, 'Slayer');
+    assert.equal(mastery.unlockedAbilities[1].name, 'Defender');
 
-    // Splinter Shield / Crack Armor clutch save on lethal blow
+    // Sacrifice Shield / Permanent Armor Destruction on lethal blow (p. 44)
     tank.hp = 3;
     tank.armorBonus = 3;
+    const initialLootCount = tank.loot.length;
     const ogre: Enemy = {
       id: 'ogre_1',
       name: 'Crypt Ogre',
@@ -2881,7 +2896,6 @@ describe('Four Zones & ICRPG Rules Engine', () => {
       attackKind: 'MELEE',
       intent: 'Greatclub',
     };
-    const acBefore = getEffectiveAC(tank);
     const hitRes = resolveEnemyAttack({
       enemy: ogre,
       targetHero: tank,
@@ -2890,9 +2904,15 @@ describe('Four Zones & ICRPG Rules Engine', () => {
       rng: () => 0.9,
     });
     assert.equal(hitRes.ok, true);
-    assert.equal(tank.crackedArmor, true, 'Lethal hit cracks intact armor instead of downing hero');
-    assert.equal(tank.hp, 1, 'Hero survives lethal blow at 1 HP');
-    assert.equal(getEffectiveAC(tank), acBefore - 3, 'Cracked armor reduces AC by 3 until repaired');
+    assert.equal(tank.hp, 1, 'Hero survives lethal blow at 1 HP by sacrificing equipped shield/armor');
+    assert.equal(tank.loot.length, initialLootCount - 1, 'Sacrificed shield/armor is permanently destroyed');
+
+    // Second lethal blow with base armor cracks base armor (-3 AC)
+    tank.hp = 3;
+    const acBeforeCrack = getEffectiveAC(tank);
+    resolveEnemyAttack({ enemy: ogre, targetHero: tank, heroes: [tank], round: 2, rng: () => 0.9 });
+    assert.equal(tank.crackedArmor, true);
+    assert.equal(getEffectiveAC(tank), acBeforeCrack - 3);
     assert.equal(repairHeroCrackedArmor([tank]), 1);
     assert.equal(tank.crackedArmor, false);
 
@@ -2948,5 +2968,134 @@ describe('Four Zones & ICRPG Rules Engine', () => {
     });
     assert.equal(treatRes.ok, true);
     assert.equal(timer.treat.used, true, 'Room Treat marks as used on success');
+  });
+
+  it('supports Full ICRPG Master Edition (1.7): 10+10 Slots, Spell Scholar, Milestone +1 Heart, Chosen Targets, EASY/HARD, Boss Chunks, Task Hearts, Give Coin, Stabilize, CON+1 Recovery, Blown to Bits & Sanity', () => {
+    const mage = createHeroFromDraft({ name: 'Fazel', classId: 'MAGE', bonusStat1: 'INT', bonusStat2: 'CON', isAiCompanion: false, startingLootId: 'mage_orb' }, 'p1');
+    const ally = createHeroFromDraft({ name: 'Toren', classId: 'WARRIOR', bonusStat1: 'STR', bonusStat2: 'CON', isAiCompanion: false, startingLootId: 'bulwark_buckler' }, 'p2');
+
+    // 1. 10+10 Slot Economy & Mage Spell Scholar (20 Nat 20s -> 0 Spell Slots!)
+    const baseUsage = getHeroSlotUsage(mage);
+    assert.equal(baseUsage.equippedMax, 10);
+    assert.equal(baseUsage.carriedMax, 10);
+    assert.ok(baseUsage.equippedSpellCount >= 2, 'Prepared INT spells occupy Equipped Slots');
+    mage.nat20Count = 20;
+    const scholarUsage = getHeroSlotUsage(mage);
+    assert.equal(scholarUsage.spellScholarFree, true);
+    assert.equal(scholarUsage.equippedSpellCount, 0, 'Spell Scholar Mastery makes INT spells occupy 0 slots (p. 42)');
+
+    // 2. Milestone Progression + "+1 Heart Container" choice (1 Heart -> 2 Hearts)
+    assert.equal(ally.maxHp, 10);
+    grantHeroMilestone(ally);
+    assert.equal(getHeroMilestoneTier(ally), 1);
+    const heartPick = applyClassPerkToHero(ally, 'milestone_heart_2');
+    assert.equal(heartPick.ok, true);
+    assert.equal(ally.maxHp, 20, 'Milestone +1 Heart raises Max HP from 10 to 20 (2 Hearts)');
+
+    // 3. Chosen Targets snapping (10 / 12 / 15 / 18)
+    assert.equal(snapToChosenTarget(9), 10);
+    assert.equal(snapToChosenTarget(12), 12);
+    assert.equal(snapToChosenTarget(15), 15);
+    assert.equal(snapToChosenTarget(19), 18);
+
+    // 4. Give Hero Coin (cap 1, free action between co-op allies)
+    mage.heroCoins = 1;
+    ally.heroCoins = 0;
+    const gift = giveHeroCoin({ fromHero: mage, toHero: ally, round: 1 });
+    assert.equal(gift.ok, true);
+    assert.equal(mage.heroCoins, 0);
+    assert.equal(ally.heroCoins, 1);
+
+    // 5. Ally Stabilize pauses Dying timer & CON+1 Recovery
+    ally.hp = 0;
+    ally.dyingTimer = 2;
+    mage.actionRemaining = 1;
+    const stab = stabilizeAllyHero({ hero: mage, targetAlly: ally, roomTarget: 12, round: 1, rng: () => 0.85 });
+    assert.equal(stab.ok, true);
+    assert.equal(ally.isStabilized, true);
+    const pausedTick = tickDyingHero(ally, 2, () => 0.2);
+    assert.equal(ally.dyingTimer, 2, 'Stabilized hero Dying timer does not tick down');
+    assert.ok(pausedTick.summary.includes('STABILIZED'));
+
+    mage.hp = 4;
+    mage.actionRemaining = 1;
+    const rec = attemptRecovery(mage, 10, 2, () => 0.85);
+    assert.equal(rec.ok, true);
+    assert.equal(mage.hp, 4 + Math.max(2, getHeroStat(mage, 'CON') + 1), 'Master Edition Recovery heals CON + 1');
+
+    // 6. EASY Retry (-3 TN) & HARD Push (+3 TN -> +1d6 Effort) + Destructible Boss Chunks
+    const boss: Enemy = {
+      id: 'boss_chunk_1',
+      name: 'The Bell Saint',
+      family: 'UNDEAD',
+      zone: 'ENEMY_FRONTLINE',
+      hearts: 4,
+      maxHp: 40,
+      hp: 40,
+      attackBonus: 5,
+      attackKind: 'MELEE',
+      effortDie: 8,
+      damageBonus: 3,
+      isBoss: true,
+      intent: 'Hammer Slam',
+    };
+    attachBossChunks(boss);
+    assert.equal(boss.chunks?.length, 3, 'Boss spawns with 3 1-Heart (10 HP) targetable Chunks');
+    const slamChunk = boss.chunks!.find((c) => c.effect === 'TELEGRAPH_SLAM')!;
+    mage.actionRemaining = 1;
+    const chunkHit = resolveHeroAbility({
+      hero: mage,
+      abilityId: 'arcane_bolt',
+      targetId: boss.id,
+      targetChunkId: slamChunk.id,
+      hardPush: true,
+      heroes: [mage],
+      enemies: [boss],
+      roomTarget: 10,
+      round: 1,
+      rng: () => 0.99,
+    });
+    assert.equal(chunkHit.ok, true);
+    assert.equal(slamChunk.destroyed, true, 'Heavy hit shatters 1-Heart Boss Chunk');
+
+    // 7. Task Heart Objective completion drops Room TN by 1 rung & Exposes foes
+    const obj = buildRoomObjectiveForEncounter(true, 'WITCHMOOR', () => 0.1)!;
+    assert.ok(obj && obj.effortMax === 20);
+    const objRoom = {
+      roomIndex: 0,
+      totalRooms: 1,
+      name: 'Ritual Vault',
+      subtitle: 'Task Heart Test',
+      targetNumber: 15,
+      round: 1,
+      hazard: null,
+      roomObjective: obj,
+    };
+    obj.effortCurrent = 18;
+    mage.actionRemaining = 1;
+    const workRes = workRoomObjective({ hero: mage, room: objRoom, enemies: [boss], round: 1, rng: () => 0.95 });
+    assert.equal(workRes.ok, true);
+    assert.equal(obj.completed, true);
+    assert.equal(objRoom.targetNumber, 12, 'Completing Task Heart drops Chosen Target 15 -> 12');
+    assert.equal(boss.exposedRounds, 2);
+
+    // 8. BLOWN TO BITS (-20 HP overkill = instant permadeath, p. 16)
+    const doomed = createHeroFromDraft({ name: 'Poor Pip', classId: 'MAGE', bonusStat1: 'INT', bonusStat2: 'WIS', isAiCompanion: false, startingLootId: 'mage_orb' }, 'p3');
+    doomed.loot = [];
+    doomed.armorBonus = 0;
+    doomed.hp = 1;
+    const titan: Enemy = { ...boss, id: 'titan', attackBonus: 12, effortDie: 12, damageBonus: 15 };
+    resolveEnemyAttack({ enemy: titan, targetHero: doomed, heroes: [doomed], round: 1, rng: () => 0.99 });
+    assert.equal(doomed.isDead, true, 'Single hit dropping hero to <= -20 HP triggers BLOWN TO BITS permadeath');
+    assert.equal(doomed.dyingTimer, null);
+
+    // 9. Bleakmoor Sanity Heart (pp. 112-113)
+    applySanityDamage(mage, 5);
+    assert.equal(getHeroSanityState(mage).stage, 'SHAKEN');
+    applySanityDamage(mage, 3);
+    assert.equal(getHeroSanityState(mage).stage, 'TERRIFIED');
+    assert.equal(getHeroSanityState(mage).allRollsHard, true);
+    assert.equal(restorePartySanity([mage]), 1);
+    assert.equal(getHeroSanityState(mage).sanity, 10);
   });
 });

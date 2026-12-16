@@ -153,7 +153,7 @@ export const CombatVictoryModal: React.FC<Props> = ({ summary, heroes, onChooseP
                       </span>
                     </div>
                     <div style={{ fontSize: 'var(--text-xs)', color: '#cbd5e1', marginTop: 3 }}>
-                      XP {h.xp}/{h.xpToNext} (+{h.xpGained})
+                      Milestone {h.xp}/{h.xpToNext} (+{h.xpGained})
                     </div>
                     <div className="hp-bar-track" style={{ marginTop: 4 }} aria-hidden="true">
                       <div

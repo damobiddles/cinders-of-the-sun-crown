@@ -1406,7 +1406,7 @@ export function resolveRoomChoice(params: {
   // Success effects!
   let summary = `${hero.name} succeeds at ${choice.label} (${total} vs TN ${tn})!`;
   if (choice.id === 'gate_watchman') {
-    hero.heroCoins = Math.min(3, hero.heroCoins + 1);
+    hero.heroCoins = Math.min(1, hero.heroCoins + 1);
     dungeon.storyJournal.push(
       'In the fallen watchman’s fist you find a tarnished Dawnwatch Coin (+1 Hero Coin) and a note: "The Sun-Key lies in the Crypt."'
     );
@@ -1425,7 +1425,7 @@ export function resolveRoomChoice(params: {
     );
     summary += ` +4 HP to all & Sun-Blessing${restored > 0 ? ` (+${restored} Spell/Prayer restored!)` : ''}!`;
   } else if (choice.id === 'shrine_altar') {
-    hero.heroCoins = Math.min(3, hero.heroCoins + 1);
+    hero.heroCoins = Math.min(1, hero.heroCoins + 1);
     dungeon.storyJournal.push(
       'The chipped altar reveals Valkor’s tragedy: he forged the Ash-Pact to save his garrison from frost, only to doom them all (+1 Hero Coin).'
     );

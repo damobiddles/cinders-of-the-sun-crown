@@ -7,6 +7,7 @@ import {
   getHeroCritThreshold,
   getHeroLifesteal,
   isRollToCastAbility,
+  isSpellEquipped,
   UTILITY_RELIC_CATALOG,
   type Ability,
   type Enemy,
@@ -42,6 +43,10 @@ interface Props {
   onFlee: () => void;
   onSpendHeroCoin: (mode: 'REROLL' | 'ULTIMATE') => void;
   onEndTurn: () => void;
+  hardPush?: boolean;
+  onToggleHardPush?: () => void;
+  onGiveHeroCoin?: (fromHeroId: string, toHeroId: string) => void;
+  onStabilizeAlly?: (targetHeroId: string) => void;
 }
 
 type TrayTab = 'STRIKES' | 'MAGIC' | 'ITEMS' | 'ALL';
@@ -90,13 +95,20 @@ export const ActionBar: React.FC<Props> = React.memo(({
   onFlee,
   onSpendHeroCoin,
   onEndTurn,
+  hardPush = false,
+  onToggleHardPush,
+  onGiveHeroCoin,
+  onStabilizeAlly,
 }) => {
   const savedTabByHeroRef = useRef<Record<string, TrayTab>>({});
   const [activeTab, setActiveTab] = useState<TrayTab>('STRIKES');
   const [tierFilter, setTierFilter] = useState<SpellTierFilter>('ALL');
 
   const allAbilities = useMemo(
-    () => (activeHero ? getHeroAllAbilities(activeHero) : []),
+    () =>
+      activeHero
+        ? getHeroAllAbilities(activeHero).filter((ab) => isSpellEquipped(activeHero, ab))
+        : [],
     [activeHero]
   );
   const hotkeyByAbilityId = useMemo(() => {
@@ -422,6 +434,23 @@ export const ActionBar: React.FC<Props> = React.memo(({
               Crit {critThreshold}+
             </span>
           )}
+
+          {activeHero.lastMissedAbilityId === ab.id && (
+            <span
+              className="badge"
+              style={{
+                background: '#12382b',
+                border: '1px solid #34d399',
+                color: '#a7f3d0',
+                fontSize: '0.62rem',
+                padding: '1px 6px',
+                fontWeight: 700,
+              }}
+              title="ICRPG Master Edition: Retrying a missed action is automatically EASY (-3 TN)!"
+            >
+              EASY -3 TN
+            </span>
+          )}
         </div>
 
         {/* Row 3: Clamped Description / Availability Status */}
@@ -672,6 +701,70 @@ export const ActionBar: React.FC<Props> = React.memo(({
               <Sparkles size={13} /> +1d12 Ultimate
             </button>
           )}
+          {onToggleHardPush && (
+            <button
+              type="button"
+              className="btn"
+              onClick={onToggleHardPush}
+              style={{
+                ...compactBtnStyle,
+                borderColor: hardPush ? '#f87171' : '#4a3d2b',
+                backgroundColor: hardPush ? '#4f1218' : '#181424',
+                color: hardPush ? '#fecaca' : '#cbd5e1',
+              }}
+              title="ICRPG HARD Push: +3 TN on your next attack in exchange for +1d6 bonus Effort on hit!"
+            >
+              🔥 HARD Push {hardPush ? 'ON (+1d6)' : '(+3 TN)'}
+            </button>
+          )}
+          {onGiveHeroCoin &&
+            (activeHero.heroCoins ?? 0) > 0 &&
+            (() => {
+              const recipient = heroes.find(
+                (h) => h.id !== activeHero.id && !h.isDead && (h.heroCoins ?? 0) < 1
+              );
+              if (!recipient) return null;
+              return (
+                <button
+                  type="button"
+                  className="btn"
+                  style={{
+                    ...compactBtnStyle,
+                    borderColor: '#b89348',
+                    backgroundColor: '#261f12',
+                    color: '#fef08a',
+                  }}
+                  onClick={() => onGiveHeroCoin(activeHero.id, recipient.id)}
+                  title={`ICRPG Master Edition: Gift your Hero Coin to ${recipient.name} (Free Action)`}
+                >
+                  🪙 Give Coin → {recipient.name.split(' ')[0]}
+                </button>
+              );
+            })()}
+          {onStabilizeAlly &&
+            (() => {
+              const dyingAlly = heroes.find(
+                (h) => h.id !== activeHero.id && !h.isDead && h.hp <= 0 && h.dyingTimer !== null && !h.isStabilized
+              );
+              if (!dyingAlly) return null;
+              return (
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={activeHero.actionRemaining <= 0}
+                  style={{
+                    ...compactBtnStyle,
+                    borderColor: '#34d399',
+                    backgroundColor: '#12382b',
+                    color: '#d1fae5',
+                  }}
+                  onClick={() => onStabilizeAlly(dyingAlly.id)}
+                  title={`ICRPG Stabilize (INT/WIS vs Room TN): Freeze ${dyingAlly.name}'s Dying countdown!`}
+                >
+                  🩹 Stabilize {dyingAlly.name.split(' ')[0]}
+                </button>
+              );
+            })()}
           {isLowHp && hasPotions && activeHero.potions && onDrinkPotion && (
             <button
               type="button"
@@ -696,7 +789,7 @@ export const ActionBar: React.FC<Props> = React.memo(({
             style={compactBtnStyle}
             disabled={activeHero.actionRemaining <= 0}
             onClick={onRecovery}
-            title="CON check vs Room Target to heal 1d6+CON [R]"
+            title="ICRPG Recovery: CON check vs Room Target to heal CON + 1 (min 2) [R]"
           >
             <HeartPulse size={13} /> Recovery
             <kbd style={kbdStyle}>R</kbd>

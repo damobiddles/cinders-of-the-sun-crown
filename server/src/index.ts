@@ -223,11 +223,65 @@ io.on('connection', (socket) => {
 
   socket.on(
     'combat:useAbility',
-    (payload: { abilityId: string; targetId?: string }, cb?: (r: { ok: boolean; error?: string }) => void) => {
+    (
+      payload: { abilityId: string; targetId?: string; hardPush?: boolean; targetChunkId?: string },
+      cb?: (r: { ok: boolean; error?: string }) => void
+    ) => {
       if (!boundRoom || !boundPlayerId) return;
-      const res = rooms.heroUseAbility(boundRoom, boundPlayerId, payload.abilityId, payload.targetId);
+      const res = rooms.heroUseAbility(
+        boundRoom,
+        boundPlayerId,
+        payload.abilityId,
+        payload.targetId,
+        payload.hardPush,
+        payload.targetChunkId
+      );
       if (!res.ok) return cb?.({ ok: false, error: res.reason });
       cb?.({ ok: true });
+      broadcastAndScheduleAi(res.room.roomCode);
+    }
+  );
+
+  socket.on(
+    'combat:giveHeroCoin',
+    (payload: { fromHeroId: string; toHeroId: string }, cb?: (r: { ok: boolean; error?: string }) => void) => {
+      if (!boundRoom || !boundPlayerId) return;
+      const res = rooms.heroGiveCoin(boundRoom, boundPlayerId, payload.fromHeroId, payload.toHeroId);
+      if (!res.ok) return cb?.({ ok: false, error: res.reason });
+      cb?.({ ok: true });
+      broadcastAndScheduleAi(res.room.roomCode);
+    }
+  );
+
+  socket.on(
+    'combat:stabilizeAlly',
+    (payload: { targetHeroId: string }, cb?: (r: { ok: boolean; error?: string }) => void) => {
+      if (!boundRoom || !boundPlayerId) return;
+      const res = rooms.heroStabilizeAlly(boundRoom, boundPlayerId, payload.targetHeroId);
+      if (!res.ok) return cb?.({ ok: false, error: res.reason });
+      cb?.({ ok: true });
+      broadcastAndScheduleAi(res.room.roomCode);
+    }
+  );
+
+  socket.on('combat:workObjective', (cb?: (r: { ok: boolean; error?: string }) => void) => {
+    if (!boundRoom || !boundPlayerId) return;
+    const res = rooms.heroWorkObjective(boundRoom, boundPlayerId);
+    if (!res.ok) return cb?.({ ok: false, error: res.reason });
+    cb?.({ ok: true });
+    broadcastAndScheduleAi(res.room.roomCode);
+  });
+
+  socket.on(
+    'hero:toggleEquipSpell',
+    (
+      payload: { heroId: string; abilityId: string },
+      cb?: (r: { ok: boolean; equipped?: boolean; abilityName?: string; error?: string }) => void
+    ) => {
+      if (!boundRoom || !boundPlayerId) return;
+      const res = rooms.heroToggleEquipSpell(boundRoom, boundPlayerId, payload.heroId, payload.abilityId);
+      if (!res.ok) return cb?.({ ok: false, error: res.reason });
+      cb?.({ ok: true, equipped: res.equipped, abilityName: res.abilityName });
       broadcastAndScheduleAi(res.room.roomCode);
     }
   );

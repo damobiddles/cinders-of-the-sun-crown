@@ -140,7 +140,7 @@ export const CLASS_TEMPLATES: Record<HeroClassId, ClassTemplate> = {
         cooldownMax: 0,
         cooldownRemaining: 0,
         spellTier: 1,
-        description: 'Tier 1 Spell: Ranged bolt (d10 INT) that pierces to any enemy lane. Fail = lost until Rest.',
+        description: 'Tier 1 Spell: Ranged bolt (d10 INT) that pierces to any enemy lane. Occupies 1 Equipped Slot.',
       },
       {
         id: 'ember_storm',
@@ -153,7 +153,7 @@ export const CLASS_TEMPLATES: Record<HeroClassId, ClassTemplate> = {
         cooldownMax: 0,
         cooldownRemaining: 0,
         spellTier: 2,
-        description: 'Tier 2 Spell (+1 TN): Sweeps up to 2 enemies in the chosen lane (d10 INT). Fail = lost until Rest.',
+        description: 'Tier 2 Spell (+1 TN): Sweeps up to 2 enemies in the chosen lane (d10 INT). Occupies 1 Equipped Slot.',
       },
       {
         id: 'arcane_pulse',
@@ -204,7 +204,7 @@ export const CLASS_TEMPLATES: Record<HeroClassId, ClassTemplate> = {
         cooldownMax: 0,
         cooldownRemaining: 0,
         spellTier: 1,
-        description: 'Tier 1 Prayer: Holy ranged bolt (d10 WIS) usable from any zone. Fail = lost until Rest.',
+        description: 'Tier 1 Prayer: Holy ranged bolt (d10 WIS) usable from any zone. Occupies 1 Equipped Slot.',
       },
       {
         id: 'mending_prayer',
@@ -217,7 +217,7 @@ export const CLASS_TEMPLATES: Record<HeroClassId, ClassTemplate> = {
         cooldownMax: 0,
         cooldownRemaining: 0,
         spellTier: 1,
-        description: 'Tier 1 Prayer (Easy -3 TN): Restores d10+WIS HP & revives Dying allies! Fail = lost until Rest.',
+        description: 'Tier 1 Prayer (Easy -3 TN): Restores d10+WIS HP & revives Dying allies! Occupies 1 Equipped Slot.',
       },
       {
         id: 'sanctified_mace',
@@ -378,6 +378,8 @@ export function createHeroFromDraft(
     level: 1,
     xp: 0,
     xpToNext: 100,
+    milestonesEarned: 0,
+    pendingMilestoneReward: false,
     effortBonusLevel: 0,
     maxHp: 10,
     hp: 10,
@@ -385,9 +387,16 @@ export function createHeroFromDraft(
     tempAcBonus: 0,
     heroCoins: 1,
     dyingTimer: null,
+    isStabilized: false,
+    lastMissedAbilityId: null,
+    sanity: 10,
+    maxSanity: 10,
     moveRemaining: 1,
     actionRemaining: 1,
     abilities: tpl.abilities.map((a) => ({ ...a })),
+    equippedSpellIds: tpl.abilities
+      .filter((a) => a.kind === 'RANGED_SPELL' || a.kind === 'PRAYER' || a.kind === 'HEAL_PRAYER' || a.spellTier !== undefined)
+      .map((a) => a.id),
     loot: [],
     backpack: [],
     activePathId: null,

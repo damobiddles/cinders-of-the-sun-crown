@@ -1,10 +1,11 @@
-import type { CombatEvent, DungeonRoomState, Enemy, Hero, RoomTimerState, TerrainType } from './types.js';
-import { getHeroMasteryInfo, getHeroStat, rollDie, uid, type RngFn } from './rules.js';
+import type { BossChunk, CombatEvent, DungeonRoomState, Enemy, Hero, RoomObjectiveState, RoomTimerState, TerrainType } from './types.js';
+import { applySanityDamage, getEffectiveAC, getHeroMasteryInfo, getHeroStat, rollDie, uid, type RngFn } from './rules.js';
+import { escalateChosenTarget, weakenChosenTarget } from './scaling.js';
 
 interface ThreeTTemplate {
   threatName: string;
   threatIcon: string;
-  threatSaveStat: 'DEX' | 'CON' | 'WIS';
+  threatSaveStat: 'DEX' | 'CON' | 'WIS' | 'DEFENSE';
   threatDamage: number;
   threatDescription: string;
   treat: RoomTimerState['treat'];
@@ -60,11 +61,11 @@ const THREE_T_TEMPLATES: readonly ThreeTTemplate[] = [
     },
   },
   {
-    threatName: 'Searing Cinder Gale',
-    threatIcon: '🌋',
-    threatSaveStat: 'DEX',
-    threatDamage: 5,
-    threatDescription: 'A wave of ash & embers sweeps the field — Roll DEX vs Room TN (ignores Armor)!',
+    threatName: 'Shattering Shrapnel Volley',
+    threatIcon: '🛡️',
+    threatSaveStat: 'DEFENSE',
+    threatDamage: 6,
+    threatDescription: 'Jagged iron shrapnel erupts across the hall — Roll DEFENSE (d20 + Defense) vs Room TN!',
     treat: {
       id: 'treat_drop_portcullis',
       name: 'Drop Counterweight Portcullis',
@@ -72,6 +73,22 @@ const THREE_T_TEMPLATES: readonly ThreeTTemplate[] = [
       stat: 'DEX',
       description: 'DEX vs Room TN: Slams all standing foes for 5 crushing DMG!',
       effectKind: 'DAMAGE_ALL_FOES',
+      used: false,
+    },
+  },
+  {
+    threatName: 'Seismic Vault Shockwave',
+    threatIcon: '💥',
+    threatSaveStat: 'DEFENSE',
+    threatDamage: 5,
+    threatDescription: 'A bone-rattling shockwave sweeps the chamber — Roll DEFENSE (d20 + Defense) vs Room TN!',
+    treat: {
+      id: 'treat_oil_brazier_2',
+      name: 'Topple Brazier Pyre',
+      icon: '🔥',
+      stat: 'STR',
+      description: 'STR vs Room TN: Coats Enemy Frontline in flammable Oil & deals 3 Fire DMG.',
+      effectKind: 'OIL_FRONTLINE',
       used: false,
     },
   },
@@ -136,7 +153,12 @@ export function tickRoomTimerEndOfRound(params: {
     if (h.isDead || h.hp <= 0) continue;
     const d20 = rollDie(20, rng);
     const masterySave = getHeroMasteryInfo(h).saveBonus;
-    const mod = getHeroStat(h, stat) + masterySave;
+    // ICRPG Master Edition (p. 108): Active "Roll DEFENSE!" uses d20 + (effectiveAC - 10) vs Room TN!
+    const baseMod =
+      stat === 'DEFENSE'
+        ? Math.min(10, Math.max(0, getEffectiveAC(h, heroes, room.terrain) - 10))
+        : getHeroStat(h, stat);
+    const mod = baseMod + masterySave;
     const total = d20 + mod;
     const saved = d20 === 20 || (d20 !== 1 && total >= tn);
     if (saved) {
@@ -147,9 +169,28 @@ export function tickRoomTimerEndOfRound(params: {
       if (h.hp === 0 && h.dyingTimer === null) {
         h.dyingTimer = rollDie(4, rng);
       }
+      // ICRPG Horror Mode: Bleakmoor / Spectral surges also erode 1 Sanity!
+      let sanityTag = '';
+      if (room.terrain === 'WITCHMOOR' || stat === 'WIS') {
+        const s = applySanityDamage(h, 1);
+        sanityTag = ` [🧠 Sanity ${s.sanity}/10]`;
+      }
       notes.push(
-        `${h.name} FAILED (${total} vs TN ${tn}) −${timer.threatDamage} HP${h.hp === 0 ? ' [DOWN!]' : ''}`
+        `${h.name} FAILED (${total} vs TN ${tn}) −${timer.threatDamage} HP${sanityTag}${h.hp === 0 ? ' [DOWN!]' : ''}`
       );
+    }
+  }
+
+  // Also tick Room Objective (Task Hearts) countdown if active!
+  let objectiveEscalation = '';
+  const obj = room.roomObjective;
+  if (obj && !obj.completed && !obj.failed) {
+    obj.roundsLeft = Math.max(0, obj.roundsLeft - 1);
+    if (obj.roundsLeft === 0) {
+      obj.failed = true;
+      const prevTn = room.targetNumber;
+      room.targetNumber = escalateChosenTarget(room.targetNumber);
+      objectiveEscalation = ` ⚠️ OBJECTIVE EXPIRED (${obj.name}): Room Target escalates ${prevTn} → ${room.targetNumber}!`;
     }
   }
 
@@ -166,8 +207,174 @@ export function tickRoomTimerEndOfRound(params: {
     vfxKind: 'HAZARD',
     targetNumber: tn,
     finalValue: hitIds.length > 0 ? timer.threatDamage : 0,
-    summary: `⏱ ROOM TIMER HIT 0 — ${timer.threatIcon} ${timer.threatName} (${stat} Save vs TN ${tn}, ignores AC): ${notes.join(' • ')}. Timer resets to ${timer.maxRounds}.`,
+    summary: `⏱ ROOM TIMER HIT 0 — ${timer.threatIcon} ${timer.threatName} (${stat === 'DEFENSE' ? 'DEFENSE Roll' : `${stat} Save`} vs TN ${tn}): ${notes.join(' • ')}.${objectiveEscalation} Timer resets to ${timer.maxRounds}.`,
   };
+}
+
+/**
+ * Spawns an ICRPG Master Edition Task Heart Objective (1-2 Hearts = 10-20 Effort, pp. 12-13, 84)
+ * for Boss fights and Elite chambers.
+ */
+export function buildRoomObjectiveForEncounter(
+  isBoss: boolean,
+  terrain?: TerrainType,
+  rng: RngFn = Math.random
+): RoomObjectiveState | undefined {
+  if (!isBoss && terrain !== 'WITCHMOOR' && rng() > 0.35) return undefined;
+  const hearts = isBoss ? 2 : 1;
+  const templates: Array<{ name: string; icon: string; stat: 'STR' | 'DEX' | 'INT' | 'WIS' }> = [
+    { name: 'Shatter Blood Obelisk', icon: '🩸', stat: 'STR' },
+    { name: 'Seal the Shadow Rift', icon: '🌀', stat: 'INT' },
+    { name: 'Disarm Runic Ward-Lock', icon: '🗝️', stat: 'DEX' },
+    { name: 'Consecrate Defiled Altar', icon: '🕯️', stat: 'WIS' },
+  ];
+  const pick = templates[Math.floor(rng() * templates.length)];
+  return {
+    id: uid('obj', rng),
+    name: pick.name,
+    icon: pick.icon,
+    stat: pick.stat,
+    hearts,
+    effortCurrent: 0,
+    effortMax: hearts * 10,
+    roundsLeft: isBoss ? 4 : 3,
+    rewardSummary: 'Drops Room Target by 1 rung & Exposes all foes!',
+    penaltySummary: 'Escalates Room Target up 1 rung when timer expires!',
+    completed: false,
+    failed: false,
+  };
+}
+
+/**
+ * Lets the active Hero spend their Action to chip away at the Room Objective's Task Hearts (p. 12).
+ */
+export function workRoomObjective(params: {
+  hero: Hero;
+  room: DungeonRoomState;
+  enemies: Enemy[];
+  round: number;
+  rng?: RngFn;
+}): { ok: true; event: CombatEvent } | { ok: false; reason: string } {
+  const { hero, room, enemies, round } = params;
+  const rng = params.rng ?? Math.random;
+  const obj = room.roomObjective;
+  if (!obj) return { ok: false, reason: 'No active Room Objective in this chamber.' };
+  if (obj.completed) return { ok: false, reason: `${obj.name} is already completed!` };
+  if (obj.failed) return { ok: false, reason: `${obj.name} has already expired.` };
+  if (hero.actionRemaining <= 0) return { ok: false, reason: 'No Action remaining this turn.' };
+  if (hero.hp <= 0 || hero.isDead) return { ok: false, reason: 'Downed Characters cannot work Objectives.' };
+
+  hero.actionRemaining -= 1;
+  const tn = room.targetNumber;
+  const d20 = rollDie(20, rng);
+  if (d20 === 20) hero.nat20Count = (hero.nat20Count ?? 0) + 1;
+  const statBonus = getHeroStat(hero, obj.stat);
+  const total = d20 + statBonus;
+  const isCrit = d20 === 20;
+  const success = isCrit || (d20 !== 1 && total >= tn);
+
+  if (!success) {
+    return {
+      ok: true,
+      event: {
+        id: uid('evt', rng),
+        timestamp: Date.now(),
+        round,
+        actorId: hero.id,
+        actorName: hero.name,
+        actorSide: 'HERO',
+        vfxKind: 'SUPPORT',
+        d20Roll: d20,
+        statBonus,
+        targetNumber: tn,
+        isHit: false,
+        summary: `${obj.icon} ${hero.name} works on ${obj.name} (${obj.stat} ${total} vs TN ${tn}) but makes no progress!`,
+      },
+    };
+  }
+
+  // Effort Die: d12 on Crit, d10 for Magic (INT/WIS), d6 for Tools/Weapons (STR/DEX)
+  const effDie = isCrit ? 12 : obj.stat === 'INT' || obj.stat === 'WIS' ? 10 : 6;
+  const effort = rollDie(effDie, rng) + Math.max(0, hero.effortBonusLevel ?? 0);
+  obj.effortCurrent = Math.min(obj.effortMax, obj.effortCurrent + effort);
+  const finished = obj.effortCurrent >= obj.effortMax;
+
+  let bonusNote = '';
+  if (finished) {
+    obj.completed = true;
+    const prevTn = room.targetNumber;
+    room.targetNumber = weakenChosenTarget(room.targetNumber);
+    for (const e of enemies) {
+      if (e.hp > 0) e.exposedRounds = 2;
+    }
+    bonusNote = ` 🎉 OBJECTIVE COMPLETE! Room Target drops ${prevTn} → ${room.targetNumber} & ALL foes are EXPOSED!`;
+  }
+
+  return {
+    ok: true,
+    event: {
+      id: uid('evt', rng),
+      timestamp: Date.now(),
+      round,
+      actorId: hero.id,
+      actorName: hero.name,
+      actorSide: 'HERO',
+      vfxKind: 'SUPPORT',
+      d20Roll: d20,
+      statBonus,
+      targetNumber: tn,
+      isCrit,
+      isHit: true,
+      effortRoll: effort,
+      effortDie: effDie,
+      finalValue: effort,
+      summary: `${obj.icon} ${hero.name} drives +${effort} Effort into ${obj.name} (${obj.effortCurrent}/${obj.effortMax})${bonusNote}`,
+    },
+  };
+}
+
+/**
+ * ICRPG Master Edition Destructible Multi-Chunk Bosses (p. 110):
+ * Attaches 2–3 themed 1-Heart (10 HP) targetable Chunks to any Boss enemy.
+ */
+export function attachBossChunks(enemy: Enemy, rng: RngFn = Math.random): void {
+  if (!enemy.isBoss || (enemy.chunks && enemy.chunks.length > 0)) return;
+  const chunks: BossChunk[] = [
+    {
+      id: uid('chunk', rng),
+      name: enemy.family === 'UNDEAD' ? 'Reaper Scythe Arm' : 'Crushing Hammer Arm',
+      icon: '🔨',
+      hp: 10,
+      maxHp: 10,
+      effect: 'TELEGRAPH_SLAM',
+      effectSummary: 'Disables Telegraphed Zone Slams',
+      destroyed: false,
+    },
+    {
+      id: uid('chunk', rng),
+      name: enemy.family === 'UNDEAD' ? 'Soul Phylactery' : 'Iron Carapace',
+      icon: enemy.family === 'UNDEAD' ? '⚱️' : '🛡️',
+      hp: 10,
+      maxHp: 10,
+      effect: enemy.family === 'UNDEAD' ? 'REGEN_AURA' : 'ARMOR_PLATE',
+      effectSummary:
+        enemy.family === 'UNDEAD'
+          ? 'Stops Boss Regeneration'
+          : 'Strips -2 Boss Armor Mitigation',
+      destroyed: false,
+    },
+    {
+      id: uid('chunk', rng),
+      name: 'Sunder Maw / Claw',
+      icon: '🦷',
+      hp: 10,
+      maxHp: 10,
+      effect: 'SUNDER_CLAW',
+      effectSummary: 'Stops Gear Sunder & lowers Boss Attack by -2',
+      destroyed: false,
+    },
+  ];
+  enemy.chunks = chunks;
 }
 
 /**

@@ -71,10 +71,17 @@ import {
   pickSyncedBanter,
   playGhostDiceGame,
   rechargeHeroUtilityRelics,
-  repairHeroCrackedArmor,
+  attachBossChunks,
+  buildRoomObjectiveForEncounter,
   buildRoomTimerForEncounter,
+  giveHeroCoin,
+  repairHeroCrackedArmor,
+  restorePartySanity,
+  stabilizeAllyHero,
   tickRoomTimerEndOfRound,
+  toggleHeroEquippedSpell,
   triggerRoomTreat,
+  workRoomObjective,
   resolveHeroAbility,
   resolveRoomChoice,
   restoreHeroSpells,
@@ -124,17 +131,41 @@ function generateRoomCode(): string {
 }
 
 function buildTurnOrder(room: GameRoomState): TurnActorRef[] {
-  if (room.phase === 'COMBAT' && !room.room.roomTimer) {
-    room.room.roomTimer = buildRoomTimerForEncounter(
-      room.room.terrain,
-      room.enemies.some((e) => e.isBoss)
-    );
+  if (room.phase === 'COMBAT') {
+    const isBoss = room.enemies.some((e) => e.isBoss);
+    for (const e of room.enemies) {
+      if (e.isBoss) attachBossChunks(e);
+    }
+    if (!room.room.roomTimer) {
+      room.room.roomTimer = buildRoomTimerForEncounter(room.room.terrain, isBoss);
+    }
+    if (room.room.roomObjective === undefined && room.room.round <= 1) {
+      room.room.roomObjective = buildRoomObjectiveForEncounter(isBoss, room.room.terrain);
+    }
+    // ICRPG Master Edition (pp. 6, 85): Roll d20 Initiative vs GM ("Pray the GM doesn't win!")
+    if (room.room.gmWonInitiative === undefined) {
+      const partyInit = 1 + Math.floor(Math.random() * 20);
+      const gmInit = 1 + Math.floor(Math.random() * 20) + (isBoss ? 2 : 0);
+      room.room.gmWonInitiative = gmInit > partyInit;
+      appendLog(room, {
+        id: uid('evt'),
+        timestamp: Date.now(),
+        round: room.room.round,
+        actorName: 'Initiative',
+        actorSide: 'GM',
+        d20Roll: gmInit,
+        targetNumber: partyInit,
+        summary: room.room.gmWonInitiative
+          ? `🎲 GM WINS INITIATIVE (GM ${gmInit} vs Party ${partyInit}) — Foes strike first!`
+          : `🎲 PARTY WINS INITIATIVE (Party ${partyInit} vs GM ${gmInit}) — Heroes act first!`,
+      });
+    }
   }
   const heroActors: TurnActorRef[] = room.heroes.map((h) => ({ side: 'HERO', id: h.id }));
   const enemyActors: TurnActorRef[] = room.enemies
     .filter((e) => e.hp > 0)
     .map((e) => ({ side: 'ENEMY', id: e.id }));
-  return [...heroActors, ...enemyActors];
+  return room.room.gmWonInitiative ? [...enemyActors, ...heroActors] : [...heroActors, ...enemyActors];
 }
 
 function appendLog(room: GameRoomState, ...events: CombatEvent[]): void {
@@ -1430,13 +1461,20 @@ export class RoomManager {
           : room.enemies.some((e) => Boolean(e.affix))
             ? 'ELITE'
             : 'DUNGEON';
+        const currentHexRing = room.overland?.hexes[room.overland.currentHexId]?.dangerRing ?? 1;
+        const dungeonFloor = room.dungeon?.megaFloor ?? 1;
+        // Location-driven ICRPG loot tier: Danger Ring (1..5) + Dungeon Floor Depth (no level gating!)
+        const locationLootTier = Math.max(
+          lvl,
+          Math.min(15, (currentHexRing - 1) * 3 + 1 + (dungeonFloor - 1) * 2)
+        );
         const choicesByHeroId: Record<string, LootCard[]> = {};
         const pickedByHeroId: Record<string, string | null> = {};
         for (const h of room.heroes) {
           choicesByHeroId[h.id] = rollLootDraftChoicesForHero({
             hero: h,
             partyHeroes: room.heroes,
-            partyLevel: lvl,
+            partyLevel: locationLootTier,
             source: lootSource,
             ownedNames,
             pity: room.lootPity,
@@ -1885,7 +1923,9 @@ export class RoomManager {
     roomCode: string,
     playerId: string,
     abilityId: string,
-    targetId?: string
+    targetId?: string,
+    hardPush?: boolean,
+    targetChunkId?: string
   ): { ok: true; room: GameRoomState } | { ok: false; reason: string } {
     const room = this.getRoom(roomCode);
     if (!room || room.phase !== 'COMBAT') return { ok: false, reason: 'Not in combat.' };
@@ -1900,6 +1940,8 @@ export class RoomManager {
       hero,
       abilityId,
       targetId,
+      targetChunkId,
+      hardPush,
       heroes: room.heroes,
       enemies: room.enemies,
       roomTarget: room.room.targetNumber,
@@ -1969,6 +2011,101 @@ export class RoomManager {
     appendLog(room, res.event);
     this.maybeAutoEndHeroTurn(room);
     return { ok: true, room };
+  }
+
+  heroGiveCoin(
+    roomCode: string,
+    playerId: string,
+    fromHeroId: string,
+    toHeroId: string
+  ): { ok: true; room: GameRoomState } | { ok: false; reason: string } {
+    const room = this.getRoom(roomCode);
+    if (!room) return { ok: false, reason: 'Room not found.' };
+    if (!this.canControlHero(room, playerId, fromHeroId)) {
+      return { ok: false, reason: 'You do not control that Character.' };
+    }
+    const fromHero = room.heroes.find((h) => h.id === fromHeroId);
+    const toHero = room.heroes.find((h) => h.id === toHeroId);
+    if (!fromHero || !toHero) return { ok: false, reason: 'Character not found.' };
+    const res = giveHeroCoin({ fromHero, toHero, round: room.room.round });
+    if (!res.ok) return res;
+    appendLog(room, res.event);
+    return { ok: true, room };
+  }
+
+  heroStabilizeAlly(
+    roomCode: string,
+    playerId: string,
+    targetHeroId: string
+  ): { ok: true; room: GameRoomState } | { ok: false; reason: string } {
+    const room = this.getRoom(roomCode);
+    if (!room || room.phase !== 'COMBAT') return { ok: false, reason: 'Not in combat.' };
+    const actor = room.turnOrder[room.activeTurnIndex];
+    if (!actor || actor.side !== 'HERO') return { ok: false, reason: 'Not a hero turn.' };
+    if (!this.canControlHero(room, playerId, actor.id)) {
+      return { ok: false, reason: 'Not your hero.' };
+    }
+    const hero = room.heroes.find((h) => h.id === actor.id)!;
+    const targetAlly = room.heroes.find((h) => h.id === targetHeroId);
+    if (!targetAlly) return { ok: false, reason: 'Ally not found.' };
+    const res = stabilizeAllyHero({
+      hero,
+      targetAlly,
+      roomTarget: room.room.targetNumber,
+      round: room.room.round,
+    });
+    if (!res.ok) return res;
+    appendLog(room, res.event);
+    this.maybeAutoEndHeroTurn(room);
+    return { ok: true, room };
+  }
+
+  heroWorkObjective(
+    roomCode: string,
+    playerId: string
+  ): { ok: true; room: GameRoomState } | { ok: false; reason: string } {
+    const room = this.getRoom(roomCode);
+    if (!room || room.phase !== 'COMBAT') return { ok: false, reason: 'Not in combat.' };
+    const actor = room.turnOrder[room.activeTurnIndex];
+    if (!actor || actor.side !== 'HERO') return { ok: false, reason: 'Not a hero turn.' };
+    if (!this.canControlHero(room, playerId, actor.id)) {
+      return { ok: false, reason: 'Not your hero.' };
+    }
+    const hero = room.heroes.find((h) => h.id === actor.id)!;
+    const res = workRoomObjective({
+      hero,
+      room: room.room,
+      enemies: room.enemies,
+      round: room.room.round,
+    });
+    if (!res.ok) return res;
+    appendLog(room, res.event);
+    this.maybeAutoEndHeroTurn(room);
+    return { ok: true, room };
+  }
+
+  heroToggleEquipSpell(
+    roomCode: string,
+    playerId: string,
+    heroId: string,
+    abilityId: string
+  ): { ok: true; room: GameRoomState; equipped: boolean; abilityName: string } | { ok: false; reason: string } {
+    const room = this.getRoom(roomCode);
+    if (!room) return { ok: false, reason: 'Room not found.' };
+    if (room.phase === 'COMBAT') {
+      return { ok: false, reason: 'Cannot swap Equipped Spells mid-combat — prepare your 10 Equipped Slots in Town, Overland, or Camp!' };
+    }
+    if (!this.canControlHero(room, playerId, heroId)) {
+      return { ok: false, reason: 'You do not control that Character.' };
+    }
+    const hero = room.heroes.find((h) => h.id === heroId);
+    if (!hero) return { ok: false, reason: 'Character not found.' };
+    const res = toggleHeroEquippedSpell(hero, abilityId);
+    if (!res.ok) return res;
+    if (room.mode === 'CAMPAIGN' && room.overland) {
+      saveCampaignToDisk(room);
+    }
+    return { ok: true, room, equipped: res.equipped, abilityName: res.abilityName };
   }
 
   heroFlee(
@@ -3095,6 +3232,7 @@ export class RoomManager {
       const restoredSpells = restoreHeroSpells(room.heroes);
       const rechargedRelics = rechargeHeroUtilityRelics(room.heroes);
       repairHeroCrackedArmor(room.heroes);
+      restorePartySanity(room.heroes);
       const sName =
         room.overland.settlements[room.overland.activeSettlementId ?? '']?.name ?? 'Local Tavern';
       appendLog(room, {
@@ -3125,6 +3263,7 @@ export class RoomManager {
       const restoredSpells = restoreHeroSpells(room.heroes);
       const rechargedRelics = rechargeHeroUtilityRelics(room.heroes);
       repairHeroCrackedArmor(room.heroes);
+      restorePartySanity(room.heroes);
       appendLog(room, {
         id: uid('evt'),
         timestamp: Date.now(),

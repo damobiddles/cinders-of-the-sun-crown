@@ -86,7 +86,7 @@ const UI_GUIDE_ENTRIES: UiGuideEntry[] = [
     id: 'hero-coins',
     icon: '✦',
     title: 'Hero Coins',
-    badge: 'Max 3 per Hero',
+    badge: 'Max 1 per Hero (Giftable!)',
     summary:
       'Earned on Natural 20s, milestone deeds, and tavern rounds. Spend 1 Hero Coin in combat as a Free Action to Reroll a missed d20 check or add +1d12 Ultimate Effort to a hit!',
   },

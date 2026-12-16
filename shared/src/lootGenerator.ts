@@ -212,6 +212,8 @@ const PREFIXES: PrefixDef[] = [
   { name: 'Titanic', lore: 'Heavy with dwarven iron.', tags: ['MELEE', 'STR', 'TANK'], apply: (c, t) => { addStat(c, 'STR', Math.max(1, Math.ceil(t / 2))); } },
   { name: 'Ashen', lore: 'Recovered from Watchtower Ashenfell.', tags: ['MELEE', 'BALLISTIC', 'MAGIC', 'HEAL'], apply: (c, t) => { c.effortBonus = (c.effortBonus ?? 0) + Math.max(1, t); } },
   { name: 'Sunforged', lore: 'Tempered in first-age light.', tags: ['TANK', 'CON', 'HP'], apply: (c, t) => { c.maxHpBonus = (c.maxHpBonus ?? 0) + t * 4; } },
+  { name: 'Warded', lore: 'Inscribed against the creeping dread of the Bleakmoor.', tags: ['TANK', 'HEAL', 'MAGIC', 'WIS'], apply: (c) => { c.sanityWard = true; c.acBonus = (c.acBonus ?? 0) + 1; } },
+  { name: 'Sunder-Steel', lore: 'Notched to crack shields and carapace.', tags: ['MELEE', 'BALLISTIC', 'STR'], apply: (c) => { c.sunderSteel = true; c.effortBonus = (c.effortBonus ?? 0) + 1; } },
 ];
 
 const BASES: BaseDef[] = [
@@ -227,6 +229,7 @@ const BASES: BaseDef[] = [
   { name: 'Amulet', slot: 'TRINKET', tags: ['HP', 'CON', 'WIS', 'HEAL', 'TANK'], apply: (c, t) => { c.maxHpBonus = (c.maxHpBonus ?? 0) + t * 3; } },
   { name: 'Quiver', slot: 'TRINKET', tags: ['BALLISTIC', 'DEX', 'CRIT'], apply: (c) => { c.ballisticAttackBonus = (c.ballisticAttackBonus ?? 0) + 1; c.effortBonus = (c.effortBonus ?? 0) + 1; } },
   { name: 'Cloak', slot: 'ARMOR', tags: ['DEX', 'INT', 'WIS', 'HP', 'CRIT'], apply: (c) => { c.acBonus = (c.acBonus ?? 0) + 1; addStat(c, 'DEX', 1); } },
+  { name: 'Traveler’s Garb', slot: 'ARMOR', tags: ['DEX', 'INT', 'WIS', 'HP', 'TANK'], apply: (c) => { c.acBonus = (c.acBonus ?? 0) + 1; c.extraSlots = 2; } },
 ];
 
 const SUFFIXES: SuffixDef[] = [
@@ -240,6 +243,7 @@ const SUFFIXES: SuffixDef[] = [
   { name: 'of Sparks', tags: ['MAGIC', 'INT'], apply: (c) => { c.magicAttackBonus = (c.magicAttackBonus ?? 0) + 1; } },
   { name: 'of the Dawn', tags: ['HEAL', 'WIS'], apply: (c) => { c.healBonus = (c.healBonus ?? 0) + 2; } },
   { name: 'of Slaying', tags: ['MELEE', 'BALLISTIC', 'MAGIC', 'CRIT'], apply: (c, t) => { c.effortBonus = (c.effortBonus ?? 0) + Math.max(1, t - 1); } },
+  { name: 'of Endurance', tags: ['TANK', 'CON', 'HP'], apply: (c) => { c.reinforced = true; c.acBonus = (c.acBonus ?? 0) + 1; } },
 ];
 
 function addStat(c: LootCard, stat: keyof Stats, amt: number): void {
@@ -260,6 +264,10 @@ export function summarizeLootCard(c: LootCard): string {
   if (c.magicAttackBonus) parts.push(`+${c.magicAttackBonus} Magic Atk`);
   if (c.effortBonus) parts.push(`+${c.effortBonus} Effort`);
   if (c.healBonus) parts.push(`+${c.healBonus} Heal`);
+  if (c.extraSlots) parts.push(`+${c.extraSlots} Pack Slots`);
+  if (c.sanityWard) parts.push('Sanity Ward');
+  if (c.reinforced) parts.push('Reinforced');
+  if (c.sunderSteel) parts.push('Sunder-Steel');
   if (c.statBonus) {
     for (const [k, v] of Object.entries(c.statBonus)) {
       if (v) parts.push(`+${v} ${k}`);

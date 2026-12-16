@@ -380,7 +380,7 @@ export function playGhostDiceGame(params: {
   if (won) {
     newGold += wager;
     if (playerTotal === 12) {
-      if (hero.heroCoins < 3) {
+      if (hero.heroCoins < 1) {
         hero.heroCoins += 1;
         bonusCoin = true;
       }

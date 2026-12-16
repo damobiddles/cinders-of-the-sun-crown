@@ -3,6 +3,7 @@ import {
   canHeroUseAbility,
   getEffectiveAC,
   getHeroAllAbilities,
+  getHeroMilestoneTier,
   getPendingMilestoneLevel,
   getRegionForHex,
   getRollOutcomeLabel,
@@ -131,6 +132,7 @@ export default function App() {
   );
   const [error, setError] = useState<string | null>(null);
   const [selectedAbility, setSelectedAbility] = useState<Ability | null>(null);
+  const [hardPush, setHardPush] = useState(false);
 
   const [muted, setMuted] = useState(false);
   const [musicOn, setMusicOn] = useState(true);
@@ -1406,10 +1408,12 @@ export default function App() {
     }
     if (activeHero && (ability.targetScope === 'ENEMY' || ability.targetScope === 'ENEMY_LANE')) {
       const validTargets = getValidEnemyTargetsForHero(activeHero, ability, room.enemies);
-      if (validTargets.length === 1) {
+      if (validTargets.length === 1 && !(validTargets[0].chunks?.some((c) => !c.destroyed))) {
+        const push = hardPush;
+        setHardPush(false);
         getSocket().emit(
           'combat:useAbility',
-          { abilityId: ability.id, targetId: validTargets[0].id },
+          { abilityId: ability.id, targetId: validTargets[0].id, hardPush: push },
           (r: { ok: boolean; error?: string }) => showError(r?.error)
         );
         return;
@@ -2078,6 +2082,8 @@ export default function App() {
             terrain={room.room.terrain}
             inTheDark={room.room.inTheDark}
             roomTimer={room.room.roomTimer}
+            roomObjective={room.room.roomObjective}
+            gmWonInitiative={room.room.gmWonInitiative}
             bestiaryKills={room.overland?.bestiaryKills}
             activeHero={activeHero}
             activeEnemyId={activeEnemyId}
@@ -2094,14 +2100,16 @@ export default function App() {
                 showError(r?.error)
               );
             }}
-            onTargetEnemy={(enemyId: string) => {
+            onTargetEnemy={(enemyId: string, chunkId?: string) => {
               const ab = selectedAbility ?? primaryAttackAbility;
               if (!ab) return;
               const abId = ab.id;
+              const push = hardPush;
               setSelectedAbility(null);
+              setHardPush(false);
               getSocket().emit(
                 'combat:useAbility',
-                { abilityId: abId, targetId: enemyId },
+                { abilityId: abId, targetId: enemyId, hardPush: push, targetChunkId: chunkId },
                 (r: { ok: boolean; error?: string }) => showError(r?.error)
               );
             }}
@@ -2121,6 +2129,12 @@ export default function App() {
                 showError(r?.error);
               });
             }}
+            onWorkObjective={() => {
+              getSocket().emit('combat:workObjective', (r: { ok: boolean; error?: string }) => {
+                if (r?.ok) soundEngine.playAbilityArm();
+                showError(r?.error);
+              });
+            }}
           />
           </div>
         )}
@@ -2135,6 +2149,28 @@ export default function App() {
             isBossFight={room.enemies.some((e) => e.isBoss && e.hp > 0)}
             selectedAbility={selectedAbility}
             primaryAttackAbility={primaryAttackAbility}
+            hardPush={hardPush}
+            onToggleHardPush={() => setHardPush((p) => !p)}
+            onGiveHeroCoin={(fromHeroId, toHeroId) =>
+              getSocket().emit(
+                'combat:giveHeroCoin',
+                { fromHeroId, toHeroId },
+                (r: { ok: boolean; error?: string }) => {
+                  if (r?.ok) soundEngine.playHeroCoin();
+                  showError(r?.error);
+                }
+              )
+            }
+            onStabilizeAlly={(targetHeroId) =>
+              getSocket().emit(
+                'combat:stabilizeAlly',
+                { targetHeroId },
+                (r: { ok: boolean; error?: string }) => {
+                  if (r?.ok) soundEngine.playChoir();
+                  showError(r?.error);
+                }
+              )
+            }
             onSelectAbility={handleSelectAbility}
             onUseUtilityRelic={(targetId) =>
               getSocket().emit(
@@ -2215,7 +2251,7 @@ export default function App() {
                     </span>
                   </div>
                   <div style={{ fontSize: '0.68rem', color: '#cbd5e1', marginBottom: 3 }}>
-                    XP: {h.xp ?? 0}/{h.xpToNext ?? 100} • Pack: {h.backpack?.length ?? 0}
+                    Milestone: Tier {getHeroMilestoneTier(h)}/4 • Pack: {h.backpack?.length ?? 0}
                   </div>
                   <div style={{ fontSize: '0.74rem', color: '#e2e8f0', display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                     <span>STR +{h.stats.STR}</span>
@@ -2556,6 +2592,16 @@ export default function App() {
                 getSocket().emit(
                   'hero:equipRelic',
                   { heroId, relicId },
+                  (r: { ok: boolean; error?: string }) => {
+                    if (r?.ok) soundEngine.playEquip();
+                    showError(r?.error);
+                  }
+                )
+              }
+              onToggleEquipSpell={(heroId, abilityId) =>
+                getSocket().emit(
+                  'hero:toggleEquipSpell',
+                  { heroId, abilityId },
                   (r: { ok: boolean; error?: string }) => {
                     if (r?.ok) soundEngine.playEquip();
                     showError(r?.error);

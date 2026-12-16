@@ -9,10 +9,15 @@ import {
   getHeroACBreakdown,
   getHeroAllAbilities,
   getHeroMasteryInfo,
+  getHeroMilestoneTier,
+  getHeroSanityState,
+  getHeroSlotUsage,
   getHeroStat,
   getPendingMilestoneLevel,
   getSalvageYield,
   getUpcomingClassSpells,
+  isRollToCastAbility,
+  isSpellEquipped,
   UTILITY_RELIC_CATALOG,
   type Hero,
   type StatKey,
@@ -43,6 +48,7 @@ interface Props {
   onDrinkPotion?: (heroId: string, potionId: string) => void;
   onUpdateProfile: (heroId: string, updates: { name?: string; portraitId?: string }) => void;
   onEquipRelic?: (heroId: string, relicId: UtilityRelicId) => void;
+  onToggleEquipSpell?: (heroId: string, abilityId: string) => void;
   onChoosePerk?: (heroId: string) => void;
   onSelectHero?: (heroId: string) => void;
   onClose: () => void;
@@ -65,6 +71,7 @@ export const CharacterSheetModal: React.FC<Props> = ({
   onDrinkPotion,
   onUpdateProfile,
   onEquipRelic,
+  onToggleEquipSpell,
   onChoosePerk,
   onSelectHero,
   onClose,
@@ -215,12 +222,39 @@ export const CharacterSheetModal: React.FC<Props> = ({
                       </div>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', fontSize: '0.78rem' }}>
                         <span>Zone: <strong>{hero.zone}</strong></span>
-                        <span>• XP: <strong>{hero.xp ?? 0}/{hero.xpToNext ?? 100}</strong></span>
+                        <span>• Milestone: <strong style={{ color: '#fef08a' }}>Tier {getHeroMilestoneTier(hero)}/4</strong></span>
                         <span>• Gold: <strong style={{ color: '#fde047' }}>{hero.gold ?? 0}g</strong></span>
+                        {(() => {
+                          const slots = getHeroSlotUsage(hero);
+                          const san = getHeroSanityState(hero);
+                          return (
+                            <>
+                              <span
+                                className="badge"
+                                style={{ background: '#181424', border: '1px solid #b89348', color: '#e3cea3', fontSize: '0.68rem' }}
+                                title="ICRPG Master Edition (pp. 29, 47): 10 Equipped Slots (Gear, Relic, Potions, Prepared Spells) + 10 Carried Slots."
+                              >
+                                🎒 Equipped {slots.equippedUsed}/{slots.equippedMax} • Carried {slots.carriedUsed}/{slots.carriedMax}
+                              </span>
+                              <span
+                                className="badge"
+                                style={{
+                                  background: san.stage === 'STEADY' ? '#1f1730' : '#4f1218',
+                                  border: `1px solid ${san.stage === 'STEADY' ? '#9268c7' : '#f87171'}`,
+                                  color: san.stage === 'STEADY' ? '#e9d5ff' : '#fecaca',
+                                  fontSize: '0.68rem',
+                                }}
+                                title={`ICRPG Sanity Heart: ${san.label}`}
+                              >
+                                🧠 Sanity {san.sanity}/{san.maxSanity}
+                              </span>
+                            </>
+                          );
+                        })()}
                         <span
                           className="badge"
                           style={{ background: '#1f1730', border: '1px solid #9268c7', color: '#e9d5ff', fontSize: '0.68rem' }}
-                          title={`ICRPG Nat 20 Mastery Track (Stat Cap +${MAX_STAT_CAP}, Passive Effort Cap +8): Roll Natural 20s to unlock 3 permanent Mastery Tiers!`}
+                          title={`ICRPG Nat 20 Mastery Track (20/40/60 Nat 20s): ${mastery.unlockedAbilities.map((a) => `${a.name}: ${a.summary}`).join(' | ') || 'Roll 20 Natural 20s to unlock your first Class Mastery Ability!'}`}
                         >
                           ★ {mastery.label} • Nat 20s: {mastery.nat20Count}
                           {mastery.nextTierAt ? `/${mastery.nextTierAt}` : ' (MAX)'}
@@ -860,35 +894,69 @@ export const CharacterSheetModal: React.FC<Props> = ({
               <Swords size={14} style={{ verticalAlign: 'middle', marginRight: 5 }} />
               Spellbook, Prayers &amp; Combat Abilities ({getHeroAllAbilities(hero).length})
             </strong>
-            {(hero.lostSpells?.length ?? 0) > 0 && (
-              <span
-                className="badge"
-                style={{ background: '#731a22', border: '1px solid #f87171', color: '#fecaca', fontSize: '0.7rem' }}
-              >
-                🔒 {hero.lostSpells!.length} Lost Until Rest
-              </span>
-            )}
+            {(() => {
+              const slots = getHeroSlotUsage(hero);
+              return (
+                <span
+                  className="badge"
+                  style={{ background: '#1f1730', border: '1px solid #9268c7', color: '#e9d5ff', fontSize: '0.7rem' }}
+                >
+                  {slots.spellScholarFree
+                    ? '★ Spell Scholar: INT Spells = 0 Slots!'
+                    : `Equipped Slots: ${slots.equippedUsed}/${slots.equippedMax} • Carried: ${slots.carriedUsed}/${slots.carriedMax}`}
+                </span>
+              );
+            })()}
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 8, marginTop: 8 }}>
             {getHeroAllAbilities(hero).map((ab) => {
               const tier = getAbilitySpellTier(ab);
-              const lost = (hero.lostSpells ?? []).includes(ab.id);
+              const isMagic = isRollToCastAbility(ab);
+              const equipped = isSpellEquipped(hero, ab);
               return (
                 <div
                   key={ab.id}
                   style={{
                     padding: '8px 10px',
                     borderRadius: 4,
-                    background: lost ? 'rgba(115, 26, 34, 0.22)' : 'rgba(15, 20, 32, 0.72)',
-                    border: lost ? '1px solid #731a22' : '1px solid rgba(148, 163, 184, 0.25)',
+                    background: isMagic && !equipped ? 'rgba(15, 20, 32, 0.42)' : 'rgba(15, 20, 32, 0.78)',
+                    border: isMagic && !equipped ? '1px dashed rgba(148, 163, 184, 0.3)' : '1px solid rgba(146, 104, 199, 0.45)',
                     fontSize: '0.78rem',
+                    opacity: isMagic && !equipped ? 0.78 : 1,
                   }}
                 >
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-                    <strong style={{ color: lost ? '#fca5a5' : '#f8fafc' }}>{ab.name}</strong>
-                    <span style={{ fontSize: '0.68rem', color: lost ? '#fecaca' : '#d8b4fe' }}>
-                      {lost ? '🔒 Lost' : tier ? `T${tier}${tier > 1 ? ` (+${tier - 1} TN)` : ''}` : `${ab.stat} d${ab.effortDie}`}
-                    </span>
+                    <strong style={{ color: '#f8fafc' }}>{ab.name}</strong>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                      <span style={{ fontSize: '0.68rem', color: '#d8b4fe' }}>
+                        {tier ? `T${tier}${tier > 1 ? ` (+${tier - 1} TN)` : ''}` : `${ab.stat} d${ab.effortDie}`}
+                      </span>
+                      {isMagic && canManage && onToggleEquipSpell && (
+                        <button
+                          type="button"
+                          className="btn"
+                          disabled={inCombat}
+                          onClick={() => onToggleEquipSpell(hero.id, ab.id)}
+                          style={{
+                            padding: '1px 7px',
+                            minHeight: 22,
+                            fontSize: '0.66rem',
+                            borderColor: equipped ? '#34d399' : '#b89348',
+                            backgroundColor: equipped ? '#12382b' : '#261f12',
+                            color: equipped ? '#a7f3d0' : '#fef08a',
+                          }}
+                          title={
+                            inCombat
+                              ? 'Swap Equipped/Carried spells outside combat (Town, Overland, or Camp)'
+                              : equipped
+                                ? 'Stow in Carried pack (frees 1 Equipped Slot)'
+                                : 'Prepare in your 10 Equipped Slots'
+                          }
+                        >
+                          {equipped ? 'Equipped' : 'Equip'}
+                        </button>
+                      )}
+                    </div>
                   </div>
                   <div style={{ fontSize: '0.72rem', color: '#cbd5e1', marginTop: 3 }}>{ab.description}</div>
                 </div>

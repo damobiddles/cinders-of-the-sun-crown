@@ -383,16 +383,117 @@ export function getUpcomingClassSpells(classId: HeroClassId, level: number): Abi
   return catalog.filter((s) => (s.unlockLevel ?? 1) > level);
 }
 
+export const MAX_EQUIPPED_SLOTS = 10;
+export const MAX_CARRIED_SLOTS = 10;
+
+export interface HeroSlotUsage {
+  equippedUsed: number;
+  equippedMax: number;
+  carriedUsed: number;
+  carriedMax: number;
+  equippedGearCount: number;
+  equippedSpellCount: number;
+  equippedUtilityCount: number;
+  carriedGearCount: number;
+  carriedSpellCount: number;
+  spellScholarFree: boolean;
+}
+
+/** True if Mage has unlocked Spell Scholar Mastery (20+ Nat 20s): INT spells take 0 Equipped Slots (p. 42). */
+export function hasSpellScholarMastery(hero: Hero): boolean {
+  return hero.classId === 'MAGE' && (hero.nat20Count ?? 0) >= 20;
+}
+
 /**
- * Ensures a hero's `abilities` array includes all level-up spells/prayers unlocked for their class & level,
- * plus the Mage fallback strike (and strips legacy cooldowns on Roll-to-Cast spells).
- * Returns the names of any newly learned spells/prayers!
+ * Computes ICRPG Master Edition 10 Equipped + 10 Carried slot usage (pp. 29, 47).
+ * - Equipped slots: worn loot + equipped path items + utility relic (1) + potion pouch (1 if any) + prepared spells (0 for Mage w/ Spell Scholar).
+ * - Carried slots: backpack items + stowed (un-prepared) spells/prayers.
+ */
+export function getHeroSlotUsage(hero: Hero): HeroSlotUsage {
+  const spellScholarFree = hasSpellScholarMastery(hero);
+  const magicAbilities = hero.abilities.filter((a) => isRollToCastAbility(a));
+  const equippedIds = new Set(
+    hero.equippedSpellIds ?? magicAbilities.map((a) => a.id)
+  );
+  const equippedSpells = magicAbilities.filter((a) => equippedIds.has(a.id));
+  const carriedSpells = magicAbilities.filter((a) => !equippedIds.has(a.id));
+
+  const equippedGearCount = hero.loot.length + (hero.pathItems?.length ?? 0);
+  const equippedUtilityCount =
+    (hero.utilityRelic ? 1 : 0) + ((hero.potions?.length ?? 0) > 0 ? 1 : 0);
+  const equippedSpellCount = spellScholarFree ? 0 : equippedSpells.length;
+  const equippedUsed = equippedGearCount + equippedUtilityCount + equippedSpellCount;
+
+  const carriedGearCount = hero.backpack.length;
+  const carriedSpellCount = carriedSpells.length;
+  const carriedUsed = carriedGearCount + carriedSpellCount;
+  const extraCarriedSlots = hero.loot.reduce((s, item) => s + (item.extraSlots ?? 0), 0);
+
+  return {
+    equippedUsed,
+    equippedMax: MAX_EQUIPPED_SLOTS,
+    carriedUsed,
+    carriedMax: MAX_CARRIED_SLOTS + extraCarriedSlots,
+    equippedGearCount,
+    equippedSpellCount,
+    equippedUtilityCount,
+    carriedGearCount,
+    carriedSpellCount,
+    spellScholarFree,
+  };
+}
+
+/** Returns true if a spell/prayer is currently prepared in the hero's 10 Equipped Slots (non-magic & item-granted abilities are always usable). */
+export function isSpellEquipped(hero: Hero, ability: Ability): boolean {
+  if (!isRollToCastAbility(ability)) return true;
+  // Abilities granted by equipped Loot or Path Altar items are already occupying that item's Equipped Slot!
+  const isNativeAbility = hero.abilities.some((a) => a.id === ability.id);
+  if (!isNativeAbility) return true;
+  if (!hero.equippedSpellIds) return true;
+  return hero.equippedSpellIds.includes(ability.id);
+}
+
+/** Toggles a known spell/prayer between Equipped (10 slots) and Carried (10 slots). */
+export function toggleHeroEquippedSpell(
+  hero: Hero,
+  abilityId: string
+): { ok: true; equipped: boolean; abilityName: string } | { ok: false; reason: string } {
+  const ability = hero.abilities.find((a) => a.id === abilityId);
+  if (!ability || !isRollToCastAbility(ability)) {
+    return { ok: false, reason: 'That ability is not a swappable Spell or Prayer.' };
+  }
+  if (!hero.equippedSpellIds) {
+    hero.equippedSpellIds = hero.abilities.filter((a) => isRollToCastAbility(a)).map((a) => a.id);
+  }
+  const idx = hero.equippedSpellIds.indexOf(abilityId);
+  const usage = getHeroSlotUsage(hero);
+  if (idx >= 0) {
+    if (usage.carriedUsed >= MAX_CARRIED_SLOTS) {
+      return { ok: false, reason: `Carried pack is full (${usage.carriedUsed}/${MAX_CARRIED_SLOTS}). Drop or sell an item first.` };
+    }
+    hero.equippedSpellIds.splice(idx, 1);
+    return { ok: true, equipped: false, abilityName: ability.name };
+  } else {
+    const slotCost = usage.spellScholarFree ? 0 : 1;
+    if (usage.equippedUsed + slotCost > MAX_EQUIPPED_SLOTS) {
+      return {
+        ok: false,
+        reason: `Equipped slots full (${usage.equippedUsed}/${MAX_EQUIPPED_SLOTS}). Stow a piece of gear or another spell first!`,
+      };
+    }
+    hero.equippedSpellIds.push(abilityId);
+    return { ok: true, equipped: true, abilityName: ability.name };
+  }
+}
+
+/**
+ * Ensures a hero's `abilities` array includes all spells/prayers unlocked for their Milestone Tier,
+ * initializes `equippedSpellIds` within the 10-slot cap, and clears legacy `lostSpells`.
  */
 export function syncHeroSpellbook(hero: Hero): string[] {
   const learned: string[] = [];
-  if (!hero.lostSpells) hero.lostSpells = [];
+  hero.lostSpells = [];
 
-  // Normalize any existing Roll-to-Cast spells on legacy saves to 0 turn cooldown
   for (const ab of hero.abilities) {
     if (isRollToCastAbility(ab)) {
       ab.cooldownMax = 0;
@@ -405,45 +506,49 @@ export function syncHeroSpellbook(hero: Hero): string[] {
     }
   }
 
-  // Ensure Mages always have Runed Staff Strike fallback so they are never soft-locked
   if (hero.classId === 'MAGE' && !hero.abilities.some((a) => a.id === MAGE_FALLBACK_STRIKE.id)) {
     hero.abilities.push({ ...MAGE_FALLBACK_STRIKE });
   }
 
-  const unlocked = getUnlockedClassSpells(hero.classId, hero.level ?? 1);
+  if (!hero.equippedSpellIds) {
+    hero.equippedSpellIds = hero.abilities.filter((a) => isRollToCastAbility(a)).map((a) => a.id);
+  }
+
+  // Map Milestone Tier (0..4) cleanly to spell unlock tiers (0->Lv1, 1->Lv2, 2->Lv4, 3->Lv7, 4->Lv9)
+  const milestones = hero.milestonesEarned ?? Math.max(0, Math.min(4, Math.floor(((hero.level ?? 1) - 1) / 2)));
+  const effectiveUnlockLevel =
+    milestones === 0 ? 1 : milestones === 1 ? 2 : milestones === 2 ? 4 : milestones === 3 ? 7 : 9;
+  const effectiveLevel = Math.max(hero.level ?? 1, effectiveUnlockLevel);
+
+  const unlocked = getUnlockedClassSpells(hero.classId, effectiveLevel);
   for (const spell of unlocked) {
     if (!hero.abilities.some((a) => a.id === spell.id)) {
       hero.abilities.push({ ...spell });
       learned.push(spell.name);
+      // Auto-equip if there is room in the 10 Equipped Slots; otherwise stows in Carried!
+      const usage = getHeroSlotUsage(hero);
+      if (usage.spellScholarFree || usage.equippedUsed < MAX_EQUIPPED_SLOTS) {
+        hero.equippedSpellIds.push(spell.id);
+      }
     }
   }
   return learned;
 }
 
 /**
- * Restores lost spells & prayers for a party.
- * - `maxPerHero === undefined` -> FULL RESTORE (Town Inn, Temple, Wild Camp)
- * - `maxPerHero` set (e.g. 1 or 2) -> PARTIAL RESTORE (Dungeon Vigil Shrines, Mega-Dungeon Checkpoint Descent)
+ * Legacy no-op cleanup: ICRPG Master Edition uses 10 Equipped + 10 Carried slots instead of Roll-to-Cast lockout.
  */
 export function restoreHeroSpells(
   heroes: Hero[],
-  maxPerHero?: number,
-  rng: () => number = Math.random
+  _maxPerHero?: number,
+  _rng: () => number = Math.random
 ): number {
   let totalRestored = 0;
   for (const h of heroes) {
     if (h.isDead) continue;
-    const lost = h.lostSpells;
-    if (!lost || lost.length === 0) continue;
-    if (maxPerHero === undefined || lost.length <= maxPerHero) {
-      totalRestored += lost.length;
+    if (h.lostSpells && h.lostSpells.length > 0) {
+      totalRestored += h.lostSpells.length;
       h.lostSpells = [];
-    } else {
-      for (let i = 0; i < maxPerHero && lost.length > 0; i += 1) {
-        const idx = Math.floor(rng() * lost.length) % lost.length;
-        lost.splice(idx, 1);
-        totalRestored += 1;
-      }
     }
   }
   return totalRestored;

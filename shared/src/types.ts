@@ -177,6 +177,14 @@ export interface LootCard {
   reforgeCount?: number;
   /** True once Sun-Crown Masterwork Infusion has been applied */
   masterworkInfused?: boolean;
+  /** ICRPG Master Edition: Traveler's Garb (+2 Carried Inventory Slots, p. 44) */
+  extraSlots?: number;
+  /** ICRPG Horror Mode: Reduces incoming Sanity damage by 1 in Bleakmoor & cursed tombs */
+  sanityWard?: boolean;
+  /** ICRPG Gear Vulnerability: Cracks instead of permanently shattering on first Sacrifice */
+  reinforced?: boolean;
+  /** Strips enemy armor & primes Sunder on hit */
+  sunderSteel?: boolean;
 }
 
 export interface LastAttemptInfo {
@@ -264,7 +272,20 @@ export interface Hero {
   armorBreakRounds?: number;
   /** ICRPG Gear Vulnerability / Splinter Shield: Armor cracked (-3 AC) until repaired at Town or Camp */
   crackedArmor?: boolean;
-  /** ICRPG Master Edition Nat 20 Mastery Track (every 5 Nat 20s unlocks 1 Mastery Tier, max 3 Tiers) */
+  /** ICRPG Master Edition Milestone Tier (0..4 — replaces XP level bloat) */
+  milestonesEarned?: number;
+  /** True when hero earned a Milestone Moment and can choose a Class Perk OR +1 Heart */
+  pendingMilestoneReward?: boolean;
+  /** ICRPG 10-Equipped Slots: IDs of currently prepared Spells/Prayers (each takes 1 Equipped Slot unless Spell Scholar Mastery) */
+  equippedSpellIds?: string[];
+  /** Last missed ability ID — retrying this exact ability next turn is automatically EASY (-3 TN) */
+  lastMissedAbilityId?: string | null;
+  /** True when an ally has Stabilized this downed hero (pauses Dying countdown) */
+  isStabilized?: boolean;
+  /** ICRPG Horror Mode: 1 Heart (10 pts) of Sanity in Bleakmoor / Eastern Mega-Dungeon / Undead Bosses */
+  sanity?: number;
+  maxSanity?: number;
+  /** ICRPG Master Edition Nat 20 Mastery Track (20 / 40 / 60 Nat 20s unlock bespoke Class Mastery Abilities) */
   nat20Count?: number;
   /** Hexed by an enemy caster (-2 on d20 rolls for remaining rounds) */
   hexedPenaltyRounds?: number;
@@ -301,7 +322,25 @@ export type EnemyTrait =
   | 'SPLASH_BOMB'
   | 'ZONE_SWEEP'
   | 'KNOCKBACK'
-  | 'PULL_IN';
+  | 'PULL_IN'
+  | 'CORROSIVE';
+
+export type BossChunkEffect =
+  | 'TELEGRAPH_SLAM'
+  | 'REGEN_AURA'
+  | 'ARMOR_PLATE'
+  | 'SUNDER_CLAW';
+
+export interface BossChunk {
+  id: string;
+  name: string;
+  icon: string;
+  hp: number;
+  maxHp: number; // 1 Heart = 10 HP
+  effect: BossChunkEffect;
+  effectSummary: string;
+  destroyed: boolean;
+}
 
 export interface Enemy {
   id: string;
@@ -343,6 +382,8 @@ export interface Enemy {
     name: string;
     bonusDamage: number;
   };
+  /** ICRPG Master Edition Destructible Boss Chunks (1-Heart targetable limbs/parts that disable abilities when broken) */
+  chunks?: BossChunk[];
 }
 
 export interface RoomHazard {
@@ -370,10 +411,25 @@ export interface RoomTimerState {
   maxRounds: number;
   threatName: string;
   threatIcon: string;
-  threatSaveStat: StatKey;
+  threatSaveStat: StatKey | 'DEFENSE';
   threatDamage: number;
   threatDescription: string;
   treat: RoomTreatState;
+}
+
+export interface RoomObjectiveState {
+  id: string;
+  name: string;
+  icon: string;
+  stat: StatKey;
+  hearts: number;
+  effortCurrent: number;
+  effortMax: number; // hearts * 10
+  roundsLeft: number;
+  rewardSummary: string;
+  penaltySummary: string;
+  completed: boolean;
+  failed: boolean;
 }
 
 export interface DungeonRoomState {
@@ -384,8 +440,12 @@ export interface DungeonRoomState {
   targetNumber: number;
   round: number;
   hazard: RoomHazard | null;
-  /** ICRPG Master Edition "Three T's": Visible d4 Room Timer, AC-bypassing Room Save Threat & Interactive Treat */
+  /** ICRPG Master Edition "Three T's": Visible d4 Room Timer, Room Save Threat & Interactive Treat */
   roomTimer?: RoomTimerState;
+  /** ICRPG Master Edition Task Hearts: Non-combat Effort objective (1-2 Hearts) in Boss & Elite chambers */
+  roomObjective?: RoomObjectiveState;
+  /** True when the GM won the Round 1 d20 Initiative roll (Foes act first!) */
+  gmWonInitiative?: boolean;
   /** Active battlefield biome terrain driving live combat modifiers */
   terrain?: TerrainType;
   /** True when the party entered combat with 0 Supplies/Torches (-1 Atk) */

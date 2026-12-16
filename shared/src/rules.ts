@@ -18,7 +18,7 @@ import type {
   ZoneMeta,
 } from './types.js';
 import { getHeroPerks, type ActiveRealmBlessings } from './progression.js';
-import { getAbilitySpellTier, isRollToCastAbility } from './spellbook.js';
+import { getAbilitySpellTier, getHeroSlotUsage, isRollToCastAbility, isSpellEquipped } from './spellbook.js';
 import { UTILITY_RELIC_CATALOG } from './utilityRelics.js';
 import { evaluateDuoPerkModifiers } from './duoPerks.js';
 
@@ -359,7 +359,38 @@ export const MAX_ATTEMPT_BONUS_CAP = 10;
 export const MAX_PASSIVE_EFFORT_CAP = 8;
 export const MAX_TACTICAL_COMBO_DMG_CAP = 6;
 export const MAX_HERO_HP_CAP = 40; // 4 ICRPG Hearts (1 Heart = 10 HP)
-export const NAT20_PER_MASTERY_TIER = 5;
+export const MAX_HERO_COINS = 1; // ICRPG Master Edition p. 18: 1 Hero Coin max (spend or gift!)
+export const MASTERY_THRESHOLDS = [20, 40, 60] as const; // ICRPG Master Edition p. 27 (tunable)
+export const NAT20_PER_MASTERY_TIER = 20;
+
+export interface ClassMasteryAbilityDef {
+  tier: 1 | 2 | 3;
+  name: string;
+  summary: string;
+}
+
+export const CLASS_MASTERY_ABILITIES: Record<Hero['classId'], readonly ClassMasteryAbilityDef[]> = {
+  WARRIOR: [
+    { tier: 1, name: 'Slayer', summary: 'Killing a foe chains a free 1d6 cleave to another frontline enemy.' },
+    { tier: 2, name: 'Defender', summary: 'Whenever an enemy misses against your Defense, regain +1d4 HP.' },
+    { tier: 3, name: 'Pit Fighter', summary: 'Add your STR stat directly to Weapon Effort rolls.' },
+  ],
+  RANGER: [
+    { tier: 1, name: 'Quick Draw', summary: 'Modified ranged attack rolls of 18+ fire an instant +1d6 bonus shot.' },
+    { tier: 2, name: 'Dead Eye', summary: 'Ranged strikes from Ranged ignore Armor Plate & deal +1d8 Precision Effort.' },
+    { tier: 3, name: 'Trap Expert', summary: 'Utility Relics gain +1 charge & free activation.' },
+  ],
+  MAGE: [
+    { tier: 1, name: 'Spell Scholar', summary: 'Equipped INT Spells occupy 0 Inventory Slots (ICRPG p. 42).' },
+    { tier: 2, name: 'Wild Power', summary: 'Spell Effort dice treat rolls of 1–3 as 6.' },
+    { tier: 3, name: 'Dark Pact', summary: 'Landing 8+ Spell Effort siphons +3 HP.' },
+  ],
+  CLERIC: [
+    { tier: 1, name: "Healer's Aura", summary: 'Evil & Undead melee attackers suffer 1d6 Radiant Retribution.' },
+    { tier: 2, name: 'Elemental Vessel', summary: 'WIS Prayers & Heals echo +3 HP to the lowest-HP living ally.' },
+    { tier: 3, name: 'Far-Sighted Monk', summary: 'Touch Prayers & Stabilize work across any zone & +2 Room Saves.' },
+  ],
+};
 
 export interface HeroMasteryInfo {
   nat20Count: number;
@@ -369,32 +400,93 @@ export interface HeroMasteryInfo {
   effortBonus: number;
   crit19: boolean;
   saveBonus: number;
+  unlockedAbilities: ClassMasteryAbilityDef[];
   label: string;
 }
 
 export function getHeroMasteryInfo(hero: Hero): HeroMasteryInfo {
   const nat20Count = Math.max(0, hero.nat20Count ?? 0);
-  const tier = Math.min(3, Math.floor(nat20Count / NAT20_PER_MASTERY_TIER)) as 0 | 1 | 2 | 3;
-  const nextTierAt = tier < 3 ? (tier + 1) * NAT20_PER_MASTERY_TIER : null;
-  const progressInTier = tier < 3 ? nat20Count % NAT20_PER_MASTERY_TIER : NAT20_PER_MASTERY_TIER;
+  const tier = (
+    nat20Count >= MASTERY_THRESHOLDS[2]
+      ? 3
+      : nat20Count >= MASTERY_THRESHOLDS[1]
+        ? 2
+        : nat20Count >= MASTERY_THRESHOLDS[0]
+          ? 1
+          : 0
+  ) as 0 | 1 | 2 | 3;
+  const nextTierAt: number | null =
+    tier === 0 ? MASTERY_THRESHOLDS[0] : tier === 1 ? MASTERY_THRESHOLDS[1] : tier === 2 ? MASTERY_THRESHOLDS[2] : null;
+  const prevThreshold =
+    tier === 1 ? MASTERY_THRESHOLDS[0] : tier === 2 ? MASTERY_THRESHOLDS[1] : tier === 3 ? MASTERY_THRESHOLDS[2] : 0;
+  const progressInTier = tier < 3 ? nat20Count - prevThreshold : NAT20_PER_MASTERY_TIER;
+  const allClassAbilities = CLASS_MASTERY_ABILITIES[hero.classId] ?? [];
+  const unlockedAbilities = allClassAbilities.filter((a) => a.tier <= tier);
+  const latestName = unlockedAbilities[unlockedAbilities.length - 1]?.name;
   const label =
-    tier === 3
-      ? 'Master III (Legend)'
-      : tier === 2
-        ? 'Master II (Keen 19+)'
-        : tier === 1
-          ? 'Master I (+1 Effort)'
-          : 'Initiate';
+    tier === 0
+      ? 'Initiate'
+      : `Master ${tier === 1 ? 'I' : tier === 2 ? 'II' : 'III'} (${latestName})`;
   return {
     nat20Count,
     tier,
     nextTierAt,
     progressInTier,
-    effortBonus: tier >= 1 ? 1 : 0,
-    crit19: tier >= 2,
-    saveBonus: tier >= 3 ? 2 : 0,
+    effortBonus: 0,
+    crit19: false,
+    saveBonus: hero.classId === 'CLERIC' && tier >= 3 ? 2 : 0,
+    unlockedAbilities,
     label,
   };
+}
+
+/** ICRPG Horror Mode: Sanity Heart (10 pts = 1 Heart, pp. 112–113) */
+export interface HeroSanityState {
+  sanity: number;
+  maxSanity: number;
+  stage: 'STEADY' | 'SHAKEN' | 'TERRIFIED' | 'BROKEN';
+  label: string;
+  allRollsHard: boolean;
+  mentalRollsHard: boolean;
+}
+
+export function getHeroSanityState(hero: Hero): HeroSanityState {
+  const maxSanity = hero.maxSanity ?? 10;
+  const sanity = Math.max(0, Math.min(maxSanity, hero.sanity ?? maxSanity));
+  if (sanity <= 0) {
+    return { sanity, maxSanity, stage: 'BROKEN', label: 'Broken (All Rolls HARD +3 TN)', allRollsHard: true, mentalRollsHard: true };
+  }
+  if (sanity <= 3) {
+    return { sanity, maxSanity, stage: 'TERRIFIED', label: 'Terrified (All Rolls HARD +3 TN)', allRollsHard: true, mentalRollsHard: true };
+  }
+  if (sanity <= 6) {
+    return { sanity, maxSanity, stage: 'SHAKEN', label: 'Shaken (CHA/WIS HARD +3 TN)', allRollsHard: false, mentalRollsHard: true };
+  }
+  return { sanity, maxSanity, stage: 'STEADY', label: 'Steady', allRollsHard: false, mentalRollsHard: false };
+}
+
+export function applySanityDamage(hero: Hero, amount: number): { sanity: number; stage: HeroSanityState['stage'] } {
+  const maxSanity = hero.maxSanity ?? 10;
+  const current = hero.sanity ?? maxSanity;
+  const hasWard = hero.loot.some((i) => i.sanityWard);
+  const reduced = Math.max(0, amount - (hasWard ? 1 : 0));
+  hero.maxSanity = maxSanity;
+  hero.sanity = Math.max(0, current - reduced);
+  const state = getHeroSanityState(hero);
+  return { sanity: state.sanity, stage: state.stage };
+}
+
+export function restorePartySanity(heroes: Hero[]): number {
+  let restored = 0;
+  for (const h of heroes) {
+    const maxSanity = h.maxSanity ?? 10;
+    if ((h.sanity ?? maxSanity) < maxSanity) {
+      h.sanity = maxSanity;
+      h.maxSanity = maxSanity;
+      restored += 1;
+    }
+  }
+  return restored;
 }
 
 export function repairHeroCrackedArmor(heroes: Hero[]): number {
@@ -577,8 +669,8 @@ export function canHeroUseAbility(
   if (ability.cooldownRemaining > 0) {
     return { ok: false, reason: `${ability.name} is on cooldown (${ability.cooldownRemaining}t).` };
   }
-  if (hero.lostSpells?.includes(ability.id)) {
-    return { ok: false, reason: `${ability.name} is lost for the day — Rest at Town or Camp to recover!` };
+  if (!isSpellEquipped(hero, ability)) {
+    return { ok: false, reason: `${ability.name} is stowed in your Carried pack — equip it in your 10 Equipped Slots outside combat to cast.` };
   }
   const allowed = ZONE_META[hero.zone].allowedKinds;
   if (allowed !== 'ALL' && !allowed.includes(ability.kind)) {
@@ -821,6 +913,8 @@ export function resolveHeroAbility(params: {
   hero: Hero;
   abilityId: string;
   targetId?: string;
+  targetChunkId?: string;
+  hardPush?: boolean;
   heroes: Hero[];
   enemies: Enemy[];
   roomTarget: number;
@@ -832,7 +926,7 @@ export function resolveHeroAbility(params: {
   realmBlessings?: ActiveRealmBlessings;
   rng?: RngFn;
 }): { ok: true; events: CombatEvent[] } | { ok: false; reason: string } {
-  const { hero, abilityId, targetId, heroes, enemies, roomTarget, round, terrain, inTheDark, bestiaryKills, realmBlessings } = params;
+  const { hero, abilityId, targetId, targetChunkId, hardPush, heroes, enemies, roomTarget, round, terrain, inTheDark, bestiaryKills, realmBlessings } = params;
   const rng = params.rng ?? defaultRng;
   const lastStandDmg = isLastStandActive(hero, heroes) ? 2 : 0;
   const extraEffort = (params.bonusEffort ?? 0) + lastStandDmg;
@@ -869,17 +963,26 @@ export function resolveHeroAbility(params: {
     lanternBonus;
   const isRtc = isRollToCastAbility(ability);
   const tierOffset = isRtc ? (getAbilitySpellTier(ability) ?? 1) - 1 : 0;
-  const tn = roomTarget + ability.difficultyOffset + tierOffset;
-  const burnSpellOnFail = (): boolean => {
-    if (!isRtc) return false;
-    if (!hero.lostSpells) hero.lostSpells = [];
-    if (!hero.lostSpells.includes(ability.id)) hero.lostSpells.push(ability.id);
-    return true;
-  };
-  const lostLabel =
-    ability.kind === 'PRAYER' || ability.kind === 'HEAL_PRAYER'
-      ? ' — PRAYER LOST UNTIL REST!'
-      : ' — SPELL LOST UNTIL REST!';
+  const isEasyRetry = hero.lastMissedAbilityId === ability.id;
+  const sanityState = getHeroSanityState(hero);
+  const sanityHardOffset =
+    sanityState.allRollsHard ||
+    (sanityState.mentalRollsHard && (ability.stat === 'WIS' || ability.stat === 'CHA'))
+      ? 3
+      : 0;
+  const hardPushOffset = hardPush && isOffensive ? 3 : 0;
+  const tn = Math.max(
+    5,
+    roomTarget +
+      ability.difficultyOffset +
+      tierOffset +
+      (isEasyRetry ? -3 : 0) +
+      hardPushOffset +
+      sanityHardOffset
+  );
+  // ICRPG Master Edition (pp. 29, 47): Spells occupy Equipped Inventory Slots instead of burning out on miss
+  const burnSpellOnFail = (): boolean => false;
+  const lostLabel = '';
 
   // SELF SUPPORT / SELF HEAL (e.g., Brace / Guard / Iron Grit / Mirror Ward / Sanctuary Ward)
   if (ability.targetScope === 'SELF') {
@@ -1030,7 +1133,7 @@ export function resolveHeroAbility(params: {
         ally.ailments = [];
       }
     }
-    if (isCrit && hero.heroCoins < 3) hero.heroCoins += 1;
+    if (isCrit && hero.heroCoins < MAX_HERO_COINS) hero.heroCoins += 1;
     events.push({
       id: uid('evt', rng),
       timestamp: Date.now(),
@@ -1200,7 +1303,7 @@ export function resolveHeroAbility(params: {
       ally.dyingTimer = null;
       ally.isUnconscious = false;
     }
-    if (isCrit && hero.heroCoins < 3) {
+    if (isCrit && hero.heroCoins < MAX_HERO_COINS) {
       hero.heroCoins += 1;
     }
     hero.lastAttempt = {
@@ -1261,6 +1364,7 @@ export function resolveHeroAbility(params: {
 
     if (!isHit) {
       const lost = burnSpellOnFail();
+      hero.lastMissedAbilityId = ability.id;
       hero.lastAttempt = {
         abilityId: ability.id,
         targetId: chosen.id,
@@ -1348,7 +1452,7 @@ export function resolveHeroAbility(params: {
     if (steal > 0) {
       hero.hp = Math.min(hero.maxHp, hero.hp + steal);
     }
-    if (isCrit && hero.heroCoins < 3) {
+    if (isCrit && hero.heroCoins < MAX_HERO_COINS) {
       hero.heroCoins += 1;
     }
     hero.lastAttempt = {
@@ -1435,6 +1539,7 @@ export function resolveHeroAbility(params: {
 
   if (!isHit) {
     const lost = burnSpellOnFail();
+    hero.lastMissedAbilityId = ability.id;
     hero.lastAttempt = {
       abilityId: ability.id,
       targetId: target.id,
@@ -1447,6 +1552,11 @@ export function resolveHeroAbility(params: {
       rerolled: false,
       ultimateAdded: false,
     };
+    const missMods: string[] = [];
+    if (isEasyRetry) missMods.push('EASY Retry -3');
+    if (hardPush) missMods.push('HARD Push +3');
+    if (sanityHardOffset > 0) missMods.push(`${sanityState.stage} +3`);
+    const modNote = missMods.length > 0 ? ` [${missMods.join(', ')}]` : '';
     events.push({
       id: uid('evt', rng),
       timestamp: Date.now(),
@@ -1458,7 +1568,7 @@ export function resolveHeroAbility(params: {
       vfxKind: ability.kind,
       abilityName: ability.name,
       spellLost: lost,
-      summary: `${hero.name} ${getActionVerbs(ability.kind, ability.name).miss} ${target.name} with ${ability.name} and misses (${total} vs TN ${effectiveTn})${lost ? lostLabel : '.'}`,
+      summary: `${hero.name} ${getActionVerbs(ability.kind, ability.name).miss} ${target.name} with ${ability.name} and misses (${total} vs TN ${effectiveTn}${modNote}) — next retry is EASY (-3 TN)!`,
       d20Roll: d20,
       statBonus: effectiveStatBonus,
       targetNumber: effectiveTn,
@@ -1468,8 +1578,28 @@ export function resolveHeroAbility(params: {
     return { ok: true, events };
   }
 
+  // Hit! Clear failed-retry tracker
+  hero.lastMissedAbilityId = null;
+
+  const mastery = getHeroMasteryInfo(hero);
   const effDie: EffortDie = isCrit ? 12 : ability.effortDie;
-  const effortRoll = rollDie(effDie, rng);
+  let effortRoll = rollDie(effDie, rng);
+  // Mage Mastery II (Wild Power, 40 Nat 20s): Spell Effort dice treat 1-3 as 6!
+  if (hero.classId === 'MAGE' && mastery.tier >= 2 && isRtc && effortRoll <= 3) {
+    effortRoll = 6;
+  }
+  const hardPushBonus = hardPush ? rollDie(6, rng) : 0;
+  const pitFighterBonus =
+    hero.classId === 'WARRIOR' && mastery.tier >= 3 && ability.kind === 'MELEE'
+      ? getHeroStat(hero, 'STR')
+      : 0;
+  const deadEyeActive =
+    hero.classId === 'RANGER' && mastery.tier >= 2 && ability.kind === 'BALLISTIC' && hero.zone === 'RANGED';
+  const deadEyeBonus = deadEyeActive ? rollDie(8, rng) : 0;
+  const quickDrawBonus =
+    hero.classId === 'RANGER' && mastery.tier >= 1 && ability.kind === 'BALLISTIC' && total >= 18
+      ? rollDie(6, rng)
+      : 0;
   const zoneDmgMod = ZONE_META[hero.zone].dmgMod;
   const isWoundedPayoff = target.hp <= Math.floor(target.maxHp * 0.5);
   const exposedPayoff =
@@ -1502,23 +1632,56 @@ export function resolveHeroAbility(params: {
     exposedPayoff + perkExecDmg + comboBonusDmg + duoMods.dmgBonus + (clericVsUndead ? 3 : 0)
   );
 
+  // Boss ARMOR_PLATE Chunk grants -2 incoming damage unless destroyed or ignored by Dead Eye
+  const hasIntactArmorChunk = Boolean(
+    target.chunks?.some((c) => !c.destroyed && c.effect === 'ARMOR_PLATE')
+  );
+  const armorMitigation = deadEyeActive ? 0 : (target.affix === 'ARMORED' ? 1 : 0) + (hasIntactArmorChunk ? 2 : 0);
+
   const dmg = Math.max(
     1,
     effortRoll +
       passiveEffortTotal +
       tacticalComboTotal +
-      extraEffort -
-      (target.affix === 'ARMORED' ? 1 : 0)
+      extraEffort +
+      hardPushBonus +
+      pitFighterBonus +
+      deadEyeBonus +
+      quickDrawBonus -
+      armorMitigation
   );
 
   if (duoMods.tempAcOnHit > 0) {
     hero.tempAcBonus += duoMods.tempAcOnHit;
   }
 
-  target.hp = Math.max(0, target.hp - dmg);
-  if (wasExposed) target.exposedRounds = 0;
-
   const statusTags: string[] = [...duoMods.tags];
+  if (isEasyRetry) statusTags.push('EASY Retry -3 TN');
+  if (hardPushBonus > 0) statusTags.push(`HARD Push +${hardPushBonus} Effort`);
+  if (quickDrawBonus > 0) statusTags.push(`🏹 Quick Draw +${quickDrawBonus}`);
+  if (deadEyeBonus > 0) statusTags.push(`🎯 Dead Eye +${deadEyeBonus}`);
+  if (pitFighterBonus > 0) statusTags.push(`⚔ Pit Fighter +${pitFighterBonus}`);
+
+  // ICRPG Master Edition Destructible Boss Chunks (p. 110)
+  const aimedChunk = targetChunkId
+    ? target.chunks?.find((c) => c.id === targetChunkId && !c.destroyed)
+    : undefined;
+  if (aimedChunk) {
+    aimedChunk.hp = Math.max(0, aimedChunk.hp - dmg);
+    const coreSpill = Math.max(1, Math.floor(dmg / 2));
+    target.hp = Math.max(0, target.hp - coreSpill);
+    if (aimedChunk.hp === 0) {
+      aimedChunk.destroyed = true;
+      if (aimedChunk.effect === 'TELEGRAPH_SLAM') target.telegraphedStrike = undefined;
+      if (aimedChunk.effect === 'SUNDER_CLAW') target.attackBonus = Math.max(1, target.attackBonus - 2);
+      statusTags.push(`💥 CHUNK SHATTERED: ${aimedChunk.icon} ${aimedChunk.name}! (${aimedChunk.effectSummary})`);
+    } else {
+      statusTags.push(`🎯 Hit ${aimedChunk.icon} ${aimedChunk.name} (${aimedChunk.hp}/${aimedChunk.maxHp} HP)`);
+    }
+  } else {
+    target.hp = Math.max(0, target.hp - dmg);
+  }
+  if (wasExposed) target.exposedRounds = 0;
   if (clericVsUndead) statusTags.push('✦ Radiant +3 vs Undead');
   if (huntedPayoff) {
     target.huntedRounds = 0;
@@ -1578,17 +1741,42 @@ export function resolveHeroAbility(params: {
     target.exposedRounds = 0;
   }
 
-  // ICRPG Heavy Effort (10+) Stun on Melee strikes against non-Boss foes (with 2-round stun immunity)
+  // ICRPG Crit / Ultimate Stun (restricted to Crits or Ultimate strikes so normal hits never perma-stun foes!)
   if (
     ability.kind === 'MELEE' &&
     !target.isBoss &&
     target.hp > 0 &&
-    dmg >= 10 &&
+    (isCrit || (params.bonusEffort ?? 0) >= 6) &&
     (target.stunImmuneRounds ?? 0) <= 0
   ) {
     target.stunnedRounds = 1;
     target.stunImmuneRounds = 2;
-    statusTags.push('💫 STUNNED (10+ Effort!)');
+    statusTags.push('💫 STUNNED (Crit/Ultimate!)');
+  }
+
+  // Warrior Mastery I (Slayer, 20 Nat 20s): Destroying a foe chains a free 1d6 cleave to another frontline enemy!
+  if (hero.classId === 'WARRIOR' && mastery.tier >= 1 && target.hp === 0) {
+    const chainTarget = enemies.find((e) => e.id !== target.id && e.hp > 0 && e.zone === target.zone);
+    if (chainTarget) {
+      const cleaveDmg = rollDie(6, rng);
+      chainTarget.hp = Math.max(0, chainTarget.hp - cleaveDmg);
+      statusTags.push(`⚔ SLAYER CHAIN → ${chainTarget.name} (-${cleaveDmg} HP)`);
+    }
+  }
+  // Mage Mastery III (Dark Pact, 60 Nat 20s): Landing 8+ Spell Effort siphons +3 HP!
+  if (hero.classId === 'MAGE' && mastery.tier >= 3 && isRtc && dmg >= 8) {
+    hero.hp = Math.min(hero.maxHp, hero.hp + 3);
+    statusTags.push('🔮 Dark Pact +3 HP');
+  }
+  // Cleric Mastery II (Elemental Vessel, 40 Nat 20s): WIS Prayers echo +3 HP to lowest-HP ally!
+  if (hero.classId === 'CLERIC' && mastery.tier >= 2 && (ability.kind === 'PRAYER' || ability.kind === 'HEAL_PRAYER')) {
+    const lowestAlly = [...heroes]
+      .filter((h) => !h.isDead && h.hp > 0 && h.hp < h.maxHp)
+      .sort((a, b) => a.hp - b.hp)[0];
+    if (lowestAlly) {
+      lowestAlly.hp = Math.min(lowestAlly.maxHp, lowestAlly.hp + 3);
+      statusTags.push(`✦ Elemental Vessel +3 HP → ${lowestAlly.name}`);
+    }
   }
 
   const isFireStrike =
@@ -1618,7 +1806,7 @@ export function resolveHeroAbility(params: {
   if (target.affix === 'THORNS' && ability.kind === 'MELEE' && target.hp > 0) {
     hero.hp = Math.max(1, hero.hp - 1);
   }
-  if (isCrit && hero.heroCoins < 3) {
+  if (isCrit && hero.heroCoins < MAX_HERO_COINS) {
     hero.heroCoins += 1;
   }
 
@@ -1876,7 +2064,7 @@ export function attemptRecovery(
     };
   }
 
-  const heal = Math.max(1, rollDie(6, rng) + con);
+  const heal = Math.max(2, con + 1);
   hero.hp = Math.min(hero.maxHp, hero.hp + heal);
   hero.bleedRounds = 0;
   hero.poisonRounds = 0;
@@ -1891,12 +2079,131 @@ export function attemptRecovery(
       actorSide: 'HERO',
       targetId: hero.id,
       vfxKind: 'RECOVERY',
-      summary: `${hero.name} recovers ${heal} HP (${total} vs TN ${roomTarget}).`,
+      summary: `${hero.name} catches their breath and recovers ${heal} HP (CON+1; ${total} vs TN ${roomTarget}).`,
       d20Roll: d20,
       statBonus: con,
       targetNumber: roomTarget,
       isHit: true,
       finalValue: heal,
+    },
+  };
+}
+
+/**
+ * ICRPG Master Edition (p. 18): Give your Hero Coin to any ally at any time (free action).
+ */
+export function giveHeroCoin(params: {
+  fromHero: Hero;
+  toHero: Hero;
+  round: number;
+  rng?: RngFn;
+}): { ok: true; event: CombatEvent } | { ok: false; reason: string } {
+  const { fromHero, toHero, round } = params;
+  const rng = params.rng ?? defaultRng;
+  if (fromHero.id === toHero.id) return { ok: false, reason: 'Cannot give a Hero Coin to yourself.' };
+  if (fromHero.isDead) return { ok: false, reason: `${fromHero.name} has fallen and cannot gift a Hero Coin.` };
+  if (toHero.isDead) return { ok: false, reason: `${toHero.name} has fallen.` };
+  if ((fromHero.heroCoins ?? 0) <= 0) return { ok: false, reason: `${fromHero.name} has no Hero Coin to give.` };
+  if ((toHero.heroCoins ?? 0) >= MAX_HERO_COINS) {
+    return { ok: false, reason: `${toHero.name} already holds the maximum (${MAX_HERO_COINS}) Hero Coin!` };
+  }
+  fromHero.heroCoins -= 1;
+  toHero.heroCoins = Math.min(MAX_HERO_COINS, (toHero.heroCoins ?? 0) + 1);
+  return {
+    ok: true,
+    event: {
+      id: uid('evt', rng),
+      timestamp: Date.now(),
+      round,
+      actorId: fromHero.id,
+      actorName: fromHero.name,
+      actorSide: 'HERO',
+      targetId: toHero.id,
+      vfxKind: 'SUPPORT',
+      summary: `🪙 ${fromHero.name} tosses their Hero Coin to ${toHero.name}!`,
+    },
+  };
+}
+
+/**
+ * ICRPG Master Edition (p. 17): Ally Stabilize — roll INT or WIS vs Room Target to freeze a downed ally's Dying timer!
+ */
+export function stabilizeAllyHero(params: {
+  hero: Hero;
+  targetAlly: Hero;
+  roomTarget: number;
+  round: number;
+  rng?: RngFn;
+}): { ok: true; event: CombatEvent } | { ok: false; reason: string } {
+  const { hero, targetAlly, roomTarget, round } = params;
+  const rng = params.rng ?? defaultRng;
+  if (hero.hp <= 0 || hero.isDead) return { ok: false, reason: 'Downed heroes cannot stabilize allies.' };
+  if (hero.actionRemaining <= 0) return { ok: false, reason: 'No Action remaining.' };
+  if (targetAlly.isDead) return { ok: false, reason: `${targetAlly.name} is already dead.` };
+  if (targetAlly.hp > 0 || targetAlly.dyingTimer === null) {
+    return { ok: false, reason: `${targetAlly.name} is not currently Dying.` };
+  }
+  if (targetAlly.isStabilized) {
+    return { ok: false, reason: `${targetAlly.name} is already stabilized!` };
+  }
+
+  hero.actionRemaining -= 1;
+  const intStat = getHeroStat(hero, 'INT');
+  const wisStat = getHeroStat(hero, 'WIS');
+  const bestStat: StatKey = wisStat >= intStat ? 'WIS' : 'INT';
+  const statBonus = Math.max(intStat, wisStat);
+  const d20 = rollDie(20, rng);
+  if (d20 === 20) hero.nat20Count = (hero.nat20Count ?? 0) + 1;
+  const total = d20 + statBonus;
+  const isCrit = d20 === 20;
+  const isHit = isCrit || (d20 !== 1 && total >= roomTarget);
+
+  if (!isHit) {
+    return {
+      ok: true,
+      event: {
+        id: uid('evt', rng),
+        timestamp: Date.now(),
+        round,
+        actorId: hero.id,
+        actorName: hero.name,
+        actorSide: 'HERO',
+        targetId: targetAlly.id,
+        vfxKind: 'RECOVERY',
+        summary: `🩹 ${hero.name} tries to stabilize ${targetAlly.name} (${bestStat}) and fails (${total} vs TN ${roomTarget}).`,
+        d20Roll: d20,
+        statBonus,
+        targetNumber: roomTarget,
+        isHit: false,
+      },
+    };
+  }
+
+  targetAlly.isStabilized = true;
+  if (isCrit) {
+    targetAlly.hp = 1;
+    targetAlly.dyingTimer = null;
+    targetAlly.isStabilized = false;
+  }
+  return {
+    ok: true,
+    event: {
+      id: uid('evt', rng),
+      timestamp: Date.now(),
+      round,
+      actorId: hero.id,
+      actorName: hero.name,
+      actorSide: 'HERO',
+      targetId: targetAlly.id,
+      vfxKind: 'RECOVERY',
+      summary: isCrit
+        ? `✨ CRITICAL STABILIZE! ${hero.name} revives ${targetAlly.name} to 1 HP (${total} vs TN ${roomTarget})!`
+        : `🩹 ${hero.name} stabilizes ${targetAlly.name} (${bestStat} ${total} vs TN ${roomTarget}) — Dying timer FROZEN!`,
+      d20Roll: d20,
+      statBonus,
+      targetNumber: roomTarget,
+      isCrit,
+      isHit: true,
     },
   };
 }
@@ -2040,7 +2347,7 @@ export function rollFateDieForHero(
     const boon = pool[Math.floor(rng() * pool.length) % pool.length];
     hero.boons.push({ ...boon });
     if (boon.maxHpBonus) hero.maxHp += boon.maxHpBonus;
-    if (boon.heroCoinBonus) hero.heroCoins = Math.min(3, hero.heroCoins + boon.heroCoinBonus);
+    if (boon.heroCoinBonus) hero.heroCoins = Math.min(MAX_HERO_COINS, hero.heroCoins + boon.heroCoinBonus);
     hero.hp = hero.maxHp;
     hero.isUnconscious = false;
     hero.isDead = false;
@@ -2172,7 +2479,7 @@ export function resolveDeathMove(params: {
       hero.dyingTimer = null;
       hero.bleedRounds = 0;
       hero.poisonRounds = 0;
-      if (hero.heroCoins < 3) hero.heroCoins += 1;
+      if (hero.heroCoins < MAX_HERO_COINS) hero.heroCoins += 1;
       return {
         ok: true,
         outcome: 'CRITICAL_REVIVE',
@@ -2350,11 +2657,7 @@ export function tickDyingHero(
   if (hero.dyingTimer === null) {
     hero.dyingTimer = rollDie(4, rng);
   }
-  const d20 = rollDie(20, rng);
-  if (d20 === 20) {
-    hero.hp = 1;
-    hero.dyingTimer = null;
-    if (hero.heroCoins < 3) hero.heroCoins += 1;
+  if (hero.isStabilized) {
     return {
       id: uid('evt', rng),
       timestamp: Date.now(),
@@ -2364,7 +2667,25 @@ export function tickDyingHero(
       actorSide: 'HERO',
       targetId: hero.id,
       vfxKind: 'DYING',
-      summary: `${hero.name} rolls a NATURAL 20 on death's door and springs back with 1 HP (+1 Hero Coin)!`,
+      summary: `🩹 ${hero.name} is STABILIZED at 0 HP — Dying timer paused (${hero.dyingTimer}r left).`,
+    };
+  }
+  const d20 = rollDie(20, rng);
+  if (d20 === 20) {
+    hero.hp = 1;
+    hero.dyingTimer = null;
+    hero.isStabilized = false;
+    if (hero.heroCoins < MAX_HERO_COINS) hero.heroCoins += 1;
+    return {
+      id: uid('evt', rng),
+      timestamp: Date.now(),
+      round,
+      actorId: hero.id,
+      actorName: hero.name,
+      actorSide: 'HERO',
+      targetId: hero.id,
+      vfxKind: 'DYING',
+      summary: `✨ IT'S A MIRACLE! ${hero.name} rolls a NATURAL 20 on death's door and springs back with 1 HP!`,
       d20Roll: 20,
       isCrit: true,
       isHit: true,
@@ -2398,6 +2719,8 @@ export function clearHeroCombatStatuses(heroes: Hero[]): void {
     h.hexedPenaltyRounds = 0;
     h.tauntingRounds = 0;
     h.lanternFocusBonus = 0;
+    h.lastMissedAbilityId = null;
+    h.isStabilized = false;
   }
 }
 
@@ -2523,6 +2846,13 @@ export function resolveEnemyAttack(params: {
   const intentLabel = enemy.intent ? ` (${enemy.intent.replace(/\s*\([^)]*\)$/, '')})` : '';
 
   if (!isHit) {
+    const missNotes: string[] = [];
+    // Warrior Mastery II (Defender, 40 Nat 20s): Whenever an enemy misses against your Defense, regain +1d4 HP!
+    if (targetHero.classId === 'WARRIOR' && getHeroMasteryInfo(targetHero).tier >= 2 && targetHero.hp > 0 && targetHero.hp < targetHero.maxHp) {
+      const defHeal = rollDie(4, rng);
+      targetHero.hp = Math.min(targetHero.maxHp, targetHero.hp + defHeal);
+      missNotes.push(`🛡 Defender Mastery +${defHeal} HP!`);
+    }
     return {
       ok: true,
       event: {
@@ -2534,7 +2864,7 @@ export function resolveEnemyAttack(params: {
         actorSide: 'ENEMY',
         targetId: targetHero.id,
         vfxKind: enemy.attackKind,
-        summary: `${enemy.name} ${enemyVerbs.miss} ${targetHero.name}${intentLabel} and misses (${total} vs AC ${ac}).`,
+        summary: `${enemy.name} ${enemyVerbs.miss} ${targetHero.name}${intentLabel} and misses (${total} vs AC ${ac})${missNotes.length > 0 ? ` [${missNotes.join(' • ')}]` : ''}.`,
         d20Roll: d20,
         statBonus: effectiveAtkBonus,
         targetNumber: ac,
@@ -2550,15 +2880,51 @@ export function resolveEnemyAttack(params: {
   const packDmgBonus = packFrenzyActive ? 2 : 0;
   const terrainEnemyDmg = terrain === 'SWAMP' && traits.includes('POISON') ? 1 : 0;
   const dmg = Math.max(1, effortRoll + enemy.damageBonus + enragedBonus + packDmgBonus + terrainEnemyDmg);
-  const hasIntactArmor =
-    !targetHero.crackedArmor &&
-    (targetHero.armorBonus > 0 || targetHero.loot.some((i) => (i.acBonus ?? 0) > 0));
-  let armorSplintered = false;
-  if (targetHero.hp > 0 && targetHero.hp - dmg <= 0 && hasIntactArmor) {
-    // ICRPG / OSR "Splinter Shield / Crack Armor": sacrifice armor integrity (-3 AC) to survive a lethal blow at 1 HP!
+  const traitNotes: string[] = [];
+
+  // Cleric Mastery I (Healer's Aura, 20 Nat 20s): Undead/evil melee attackers take 1d6 Radiant Retribution!
+  if (
+    targetHero.classId === 'CLERIC' &&
+    getHeroMasteryInfo(targetHero).tier >= 1 &&
+    enemy.attackKind === 'MELEE' &&
+    (enemy.family === 'UNDEAD' || enemy.family === 'FELL_KIN' || enemy.family === 'WITCHCRAFT')
+  ) {
+    const auraDmg = rollDie(6, rng);
+    enemy.hp = Math.max(0, enemy.hp - auraDmg);
+    traitNotes.push(`✦ Healer's Aura smites ${enemy.name} for ${auraDmg} Radiant!`);
+  }
+
+  // ICRPG Master Edition Sacrifice Shield / Armor (p. 44) & BLOWN TO BITS (-20 HP, p. 16)!
+  const equippedArmorLootIdx = targetHero.loot.findIndex(
+    (i) => i.slot === 'ARMOR' || (i.acBonus ?? 0) > 0
+  );
+  const hasBaseIntactArmor = !targetHero.crackedArmor && targetHero.armorBonus > 0;
+  const wouldDropToZero = targetHero.hp > 0 && targetHero.hp - dmg <= 0;
+
+  if (wouldDropToZero && equippedArmorLootIdx >= 0) {
+    const candidate = targetHero.loot[equippedArmorLootIdx];
+    if (candidate.reinforced && !targetHero.crackedArmor) {
+      // Reinforced armor cracks first instead of shattering permanently!
+      targetHero.crackedArmor = true;
+      targetHero.hp = 1;
+      traitNotes.push(`🛡 REINFORCED ${candidate.name} CRACKED (-3 AC) — SURVIVED AT 1 HP!`);
+    } else {
+      // Permanently shatter the equipped Shield/Armor item to absorb the lethal blow and survive at 1 HP!
+      const [sacrificed] = targetHero.loot.splice(equippedArmorLootIdx, 1);
+      targetHero.hp = 1;
+      traitNotes.push(`💥 SACRIFICED ${sacrificed.name} (DESTROYED!) — SURVIVED AT 1 HP!`);
+    }
+  } else if (wouldDropToZero && hasBaseIntactArmor && targetHero.hp - dmg > -20) {
     targetHero.crackedArmor = true;
     targetHero.hp = 1;
-    armorSplintered = true;
+    traitNotes.push('🛡 ARMOR CRACKED (-3 AC) — SURVIVED AT 1 HP!');
+  } else if (targetHero.hp - dmg <= -20) {
+    // ICRPG Master Edition p. 16: BLOWN TO BITS! Instant permadeath — mist and memories!
+    targetHero.hp = 0;
+    targetHero.dyingTimer = null;
+    targetHero.isUnconscious = false;
+    targetHero.isDead = true;
+    traitNotes.push('💀 BLOWN TO BITS (-20 HP OVERKILL) — MIST AND MEMORIES!');
   } else {
     targetHero.hp = Math.max(0, targetHero.hp - dmg);
     if (targetHero.hp === 0 && targetHero.dyingTimer === null) {
@@ -2566,9 +2932,24 @@ export function resolveEnemyAttack(params: {
     }
   }
 
-  const traitNotes: string[] = [];
-  if (armorSplintered) {
-    traitNotes.push('🛡 ARMOR CRACKED (-3 AC) — SURVIVED AT 1 HP!');
+  // ICRPG Master Edition Permanent Gear Destruction (p. 109): Nat 20 Crit or Massive Damage (20+) by Corrosive/Armored/Undead/Boss shatters equipped armor!
+  const canSunderGear =
+    traits.includes('CORROSIVE') ||
+    enemy.affix === 'ARMORED' ||
+    enemy.family === 'UNDEAD' ||
+    Boolean(enemy.isBoss) ||
+    Boolean(enemy.chunks?.some((c) => !c.destroyed && c.effect === 'SUNDER_CLAW'));
+  if (targetHero.hp > 0 && canSunderGear) {
+    if ((isCrit || dmg >= 20) && targetHero.loot.some((i) => i.slot === 'ARMOR' || (i.acBonus ?? 0) > 0)) {
+      const shatterIdx = targetHero.loot.findIndex((i) => i.slot === 'ARMOR' || (i.acBonus ?? 0) > 0);
+      if (shatterIdx >= 0) {
+        const [broken] = targetHero.loot.splice(shatterIdx, 1);
+        traitNotes.push(`💥 GEAR SHATTERED! ${enemy.name} permanently destroys ${broken.name}!`);
+      }
+    } else if (total >= ac + 4) {
+      targetHero.armorBreakRounds = Math.max(targetHero.armorBreakRounds ?? 0, 2);
+      traitNotes.push('🛡 SUNDERED (-2 AC, 2r)');
+    }
   }
   if (packFrenzyActive) traitNotes.push('Pack Frenzy');
   if (traits.includes('BLEED') && targetHero.hp > 0) {
@@ -2971,7 +3352,7 @@ export function drinkHeroPotion(
     recipient.ailments = [];
   }
   if (potion.grantsHeroCoin) {
-    recipient.heroCoins = Math.min(3, recipient.heroCoins + 1);
+    recipient.heroCoins = Math.min(MAX_HERO_COINS, recipient.heroCoins + 1);
   }
   if (inCombat) {
     hero.potionUsedThisTurn = true;
@@ -3030,10 +3411,21 @@ export function equipFromBackpack(
   if (backpackIndex < 0 || backpackIndex >= hero.backpack.length) {
     return { ok: false, reason: 'Item not found in backpack.' };
   }
+  const candidate = hero.backpack[backpackIndex];
+  const willSwap = !canEquipInSlot(hero, candidate.slot);
+  if (!willSwap) {
+    const slots = getHeroSlotUsage(hero);
+    if (slots.equippedUsed >= slots.equippedMax) {
+      return {
+        ok: false,
+        reason: `Equipped slots full (${slots.equippedUsed}/${slots.equippedMax}). Stow a spell or unequip an item first!`,
+      };
+    }
+  }
   const [item] = hero.backpack.splice(backpackIndex, 1);
   let swappedOut: LootCard | undefined;
 
-  if (!canEquipInSlot(hero, item.slot)) {
+  if (willSwap) {
     const idx = hero.loot.findIndex((i) => i.slot === item.slot);
     if (idx !== -1) {
       [swappedOut] = hero.loot.splice(idx, 1);
@@ -3054,6 +3446,13 @@ export function unequipToBackpack(
   if (!hero.backpack) hero.backpack = [];
   if (equippedIndex < 0 || equippedIndex >= hero.loot.length) {
     return { ok: false, reason: 'Equipped item not found.' };
+  }
+  const slots = getHeroSlotUsage(hero);
+  if (slots.carriedUsed >= slots.carriedMax) {
+    return {
+      ok: false,
+      reason: `Carried pack is full (${slots.carriedUsed}/${slots.carriedMax}). Sell or salvage an item first!`,
+    };
   }
   const [item] = hero.loot.splice(equippedIndex, 1);
   removeItemMaxHp(hero, item);
