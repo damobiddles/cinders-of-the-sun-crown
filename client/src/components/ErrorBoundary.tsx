@@ -15,8 +15,20 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
     };
   }
 
-  override componentDidCatch(_error: Error): void {
-    // Handled gracefully by the fallback UI; no noisy uncaught crashes
+  override componentDidCatch(error: Error): void {
+    const msg = error?.message ?? '';
+    if (
+      msg.includes('Failed to fetch dynamically imported module') ||
+      msg.includes('Importing a module script failed') ||
+      msg.includes('ChunkLoadError')
+    ) {
+      const key = 'csc_chunk_reload_at';
+      const last = Number(sessionStorage.getItem(key) ?? 0);
+      if (Date.now() - last > 10_000) {
+        sessionStorage.setItem(key, String(Date.now()));
+        window.location.reload();
+      }
+    }
   }
 
   override render(): React.ReactNode {
