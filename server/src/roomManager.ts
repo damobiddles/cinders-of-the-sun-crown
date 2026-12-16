@@ -1205,9 +1205,24 @@ export class RoomManager {
             : isMorKael
               ? MOR_KAEL_FLOOR_META[megaFloor as 1 | 2 | 3 | 4 | 5].rewardMult
               : 1;
-          const xpGain = 1;
+          const isFirstTimeBossClear = (() => {
+            if (!room.overland) return true;
+            if (isVaelRime) {
+              return megaFloor < maxMega
+                ? (room.overland.vaelRimeFloorUnlocked ?? 1) <= megaFloor
+                : !room.overland.dungeons.vael_rime?.cleared;
+            }
+            if (isMorKael) {
+              return megaFloor < maxMega
+                ? (room.overland.morKaelFloorUnlocked ?? 1) <= megaFloor
+                : !room.overland.dungeons.mor_kael?.cleared;
+            }
+            const dId = room.dungeon.dungeonId;
+            return dId ? !room.overland.dungeons[dId]?.cleared : true;
+          })();
+          const xpGain = isFirstTimeBossClear ? 1 : 0;
           const goldGain = Math.round((90 + lvl * 15) * streakMult * floorMult);
-          // Pure ICRPG Milestone Moment: Slaying a Dungeon / Mega-Dungeon Boss grants +1 Heroic Feat!
+          // Pure ICRPG Milestone Moment: First-time Dungeon / Mega-Dungeon Floor Boss clears grant +1 Heroic Feat (no boss farming!)
           const heroSummaries = this.grantVictoryRewards(room, xpGain, goldGain);
 
           // Special Multi-Floor Mega-Dungeon Boss flow (Mor-Kael 5-Floor & Vael-Rime 7-Floor)
