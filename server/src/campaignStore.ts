@@ -8,6 +8,7 @@ import {
   VAEL_RIME_DUNGEON,
   buildInitialPathLairs,
   syncHeroSpellbook,
+  syncHeroUtilityRelic,
   type GameRoomState,
 } from '@four-zones/shared';
 
@@ -97,6 +98,7 @@ export function loadCampaignFromDisk(roomCode: string): GameRoomState | null {
     if (Array.isArray(parsed.heroes)) {
       for (const h of parsed.heroes) {
         syncHeroSpellbook(h);
+        syncHeroUtilityRelic(h);
       }
     }
     return parsed;

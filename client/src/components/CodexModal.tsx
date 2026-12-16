@@ -131,6 +131,14 @@ const UI_GUIDE_ENTRIES: UiGuideEntry[] = [
       'Permanent AC caps at 20 (up to 22 with temporary wards like Mirror Ward or Barkskin) so combat stays sharp and tactical at every level. Any AC over 20 automatically converts into +2 Max HP per point! At Lv 5+ and outer Rings, foes add Guard-Break (-2 AC), Backline Dark-Menders, Hexes (-2 Atk), and Shadow Torch-Snuffing.',
   },
   {
+    id: 'utility-relics',
+    icon: '🪝',
+    title: 'Tactical Utility Relics',
+    badge: 'Free Action • 2/Trip',
+    summary:
+      'Active tools that change what you DO rather than adding flat stats! Each hero carries 1 equipped Utility Relic (2 charges/trip, recharged at Town or Camp, usable as a 1/turn Free Action with no d20 roll): Grave Bell (Taunt +2 AC), Chain Hook (Yank Backline → Frontline), Oil Flask (Drench lane for +6 Fire detonation), Witch Lantern (Banish Darkness +2 Atk), Frost Salt (Freeze & +5 Shatter), and Ember Censer (Fire & Oil ignition).',
+  },
+  {
     id: 'bestiary-mastery',
     icon: '📖',
     title: 'Bestiary Mastery',

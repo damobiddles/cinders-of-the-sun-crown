@@ -2119,6 +2119,16 @@ export default function App() {
             selectedAbility={selectedAbility}
             primaryAttackAbility={primaryAttackAbility}
             onSelectAbility={handleSelectAbility}
+            onUseUtilityRelic={(targetId) =>
+              getSocket().emit(
+                'combat:useRelic',
+                { targetId },
+                (r: { ok: boolean; error?: string }) => {
+                  if (r?.ok) soundEngine.playHeroCoin();
+                  showError(r?.error);
+                }
+              )
+            }
             onDrinkPotion={(heroId, potionId, targetHeroId) =>
               getSocket().emit(
                 'hero:drinkPotion',
@@ -2517,6 +2527,16 @@ export default function App() {
               allHeroes={room.heroes}
               canManage={canManage}
               inCombat={room.phase === 'COMBAT'}
+              onEquipRelic={(heroId, relicId) =>
+                getSocket().emit(
+                  'hero:equipRelic',
+                  { heroId, relicId },
+                  (r: { ok: boolean; error?: string }) => {
+                    if (r?.ok) soundEngine.playEquip();
+                    showError(r?.error);
+                  }
+                )
+              }
               onChoosePerk={(heroId) => {
                 setSheetHeroId(null);
                 setPerkModalHeroId(heroId);

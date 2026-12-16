@@ -1,5 +1,6 @@
 import type { Hero, ShopItem } from './types.js';
 import { addPotionToHero, applyLootToHero } from './rules.js';
+import { ALL_UTILITY_RELIC_IDS, UTILITY_RELIC_CATALOG } from './utilityRelics.js';
 
 export const PUB_RUMORS: string[] = [
   '“Watchtower Ashenfell lies northeast of Wick—Valkor’s dead still guard the Shattered Gate.”',
@@ -50,6 +51,19 @@ export const SHOP_ITEMS: ShopItem[] = [
     minLevel: 1,
     description: 'Party Escape Relic (max 3): Use on the Overland map to teleport instantly to the nearest settlement! Cannot be used in Combat or Dungeons.',
   },
+  // TACTICAL UTILITY RELICS (2 charges/trip, Free Tactical Action 1/turn)
+  ...ALL_UTILITY_RELIC_IDS.map((relicId): ShopItem => {
+    const r = UTILITY_RELIC_CATALOG[relicId];
+    return {
+      id: `shop_relic_${relicId}`,
+      name: `${r.icon} ${r.name} (Utility Relic)`,
+      category: 'TRINKET',
+      cost: r.cost,
+      minLevel: 1,
+      description: r.description,
+      utilityRelicId: relicId,
+    };
+  }),
   // MERCHANT WEAPONS & ARMOR
   {
     id: 'shop_steel_blade',
@@ -306,6 +320,21 @@ export function buyShopItemForHero(
   }
   if (item.classRestriction && hero.classId !== item.classRestriction) {
     return { ok: false, reason: `Only ${item.classRestriction} can learn ${item.name}.` };
+  }
+
+  if (item.utilityRelicId) {
+    const def = UTILITY_RELIC_CATALOG[item.utilityRelicId];
+    if (!hero.ownedRelics) hero.ownedRelics = [];
+    if (hero.ownedRelics.includes(item.utilityRelicId)) {
+      return { ok: false, reason: `${hero.name} already owns ${def.name}.` };
+    }
+    hero.ownedRelics.push(item.utilityRelicId);
+    hero.utilityRelic = { id: item.utilityRelicId, charges: def.maxCharges, maxCharges: def.maxCharges };
+    return {
+      ok: true,
+      newGold: partyGold - item.cost,
+      summary: `${hero.name} bought & equipped ${def.icon} ${def.name} (${def.maxCharges}/${def.maxCharges} charges)!`,
+    };
   }
 
   if (item.ability) {

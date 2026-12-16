@@ -7,6 +7,7 @@ import {
   getHeroCritThreshold,
   getHeroLifesteal,
   isRollToCastAbility,
+  UTILITY_RELIC_CATALOG,
   type Ability,
   type Enemy,
   type Hero,
@@ -32,6 +33,7 @@ interface Props {
   selectedAbility: Ability | null;
   primaryAttackAbility?: Ability | null;
   onSelectAbility: (ability: Ability | null) => void;
+  onUseUtilityRelic?: (targetId?: string) => void;
   onDrinkPotion?: (heroId: string, potionId?: string, targetHeroId?: string) => void;
   onRecovery: () => void;
   onFlee: () => void;
@@ -64,6 +66,7 @@ export const ActionBar: React.FC<Props> = React.memo(({
   selectedAbility,
   primaryAttackAbility,
   onSelectAbility,
+  onUseUtilityRelic,
   onDrinkPotion,
   onRecovery,
   onFlee,
@@ -242,6 +245,34 @@ export const ActionBar: React.FC<Props> = React.memo(({
               <Sparkles size={13} /> +1d12 Ultimate
             </button>
           )}
+          {activeHero.utilityRelic && onUseUtilityRelic && (() => {
+            const relicDef = UTILITY_RELIC_CATALOG[activeHero.utilityRelic.id];
+            const noCharges = activeHero.utilityRelic.charges <= 0;
+            const disabled = Boolean(activeHero.relicUsedThisTurn) || noCharges;
+            const smartTarget =
+              relicDef.targetMode === 'SELF'
+                ? undefined
+                : activeHero.utilityRelic.id === 'chain_hook'
+                  ? enemies.find((e) => e.hp > 0 && e.zone === 'ENEMY_BACKLINE')?.id ??
+                    enemies.find((e) => e.hp > 0)?.id
+                  : enemies.find((e) => e.hp > 0)?.id;
+            return (
+              <button
+                className="btn"
+                disabled={disabled}
+                onClick={() => onUseUtilityRelic(smartTarget)}
+                style={{
+                  ...compactBtnStyle,
+                  borderColor: noCharges ? '#475569' : '#b89348',
+                  backgroundColor: noCharges ? '#110f19' : '#2a1d3d',
+                  color: noCharges ? '#94a3b8' : '#e3cea3',
+                }}
+                title={`${relicDef.name} (${activeHero.utilityRelic.charges}/${activeHero.utilityRelic.maxCharges} charges): ${relicDef.description}`}
+              >
+                {relicDef.icon} {relicDef.name} ({activeHero.utilityRelic.charges}/{activeHero.utilityRelic.maxCharges})
+              </button>
+            );
+          })()}
           {activeHero.potions && activeHero.potions.length > 0 && onDrinkPotion && (
             <>
               <button

@@ -10,8 +10,10 @@ import {
   getPendingMilestoneLevel,
   getSalvageYield,
   getUpcomingClassSpells,
+  UTILITY_RELIC_CATALOG,
   type Hero,
   type StatKey,
+  type UtilityRelicId,
 } from '@four-zones/shared';
 import { HERO_PORTRAIT_GALLERY, getHeroPortrait } from '../assets/artMap.ts';
 import { downloadHeroJson } from '../utils/heroRoster.ts';
@@ -36,6 +38,7 @@ interface Props {
   onOptimize: (heroId: string) => void;
   onDrinkPotion?: (heroId: string, potionId: string) => void;
   onUpdateProfile: (heroId: string, updates: { name?: string; portraitId?: string }) => void;
+  onEquipRelic?: (heroId: string, relicId: UtilityRelicId) => void;
   onChoosePerk?: (heroId: string) => void;
   onSelectHero?: (heroId: string) => void;
   onClose: () => void;
@@ -57,6 +60,7 @@ export const CharacterSheetModal: React.FC<Props> = ({
   onOptimize,
   onDrinkPotion,
   onUpdateProfile,
+  onEquipRelic,
   onChoosePerk,
   onSelectHero,
   onClose,
@@ -771,6 +775,52 @@ export const CharacterSheetModal: React.FC<Props> = ({
             )}
           </div>
         </div>
+
+        {/* Tactical Utility Relic Belt */}
+        {hero.utilityRelic && (
+          <div
+            style={{
+              marginBottom: 12,
+              padding: 12,
+              borderRadius: 4,
+              background: 'rgba(17, 15, 25, 0.72)',
+              border: '1px solid rgba(184, 147, 72, 0.35)',
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
+              <strong style={{ fontSize: '0.88rem', color: '#e3cea3' }}>
+                {UTILITY_RELIC_CATALOG[hero.utilityRelic.id].icon} Equipped Utility Relic:{' '}
+                {UTILITY_RELIC_CATALOG[hero.utilityRelic.id].name} ({hero.utilityRelic.charges}/{hero.utilityRelic.maxCharges} charges)
+              </strong>
+              <span style={{ fontSize: '0.72rem', color: '#cbd5e1' }}>
+                Free Tactical Action (1/turn) • Recharges at Town or Camp
+              </span>
+            </div>
+            <div style={{ fontSize: '0.76rem', color: '#cbd5e1', marginTop: 4 }}>
+              {UTILITY_RELIC_CATALOG[hero.utilityRelic.id].description}
+            </div>
+            {canManage && !inCombat && onEquipRelic && (hero.ownedRelics?.length ?? 0) > 1 && (
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 8 }}>
+                {hero.ownedRelics!.map((rid) => {
+                  const def = UTILITY_RELIC_CATALOG[rid];
+                  const active = hero.utilityRelic?.id === rid;
+                  return (
+                    <button
+                      key={rid}
+                      type="button"
+                      className={`btn ${active ? 'btn-gold' : ''}`}
+                      style={{ padding: '4px 9px', fontSize: '0.74rem' }}
+                      disabled={active}
+                      onClick={() => onEquipRelic(hero.id, rid)}
+                    >
+                      {def.icon} {def.name}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Known Abilities / Spells / Prayers */}
         <div style={{ padding: 12, borderRadius: 4, background: 'rgba(17, 15, 25, 0.72)', border: '1px solid rgba(146, 104, 199, 0.35)' }}>

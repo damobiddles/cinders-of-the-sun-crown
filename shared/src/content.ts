@@ -10,6 +10,7 @@ import type {
   Stats,
 } from './types.js';
 import { applyLootToHero, uid } from './rules.js';
+import { syncHeroUtilityRelic } from './utilityRelics.js';
 
 export interface ClassTemplate {
   classId: HeroClassId;
@@ -398,6 +399,7 @@ export function createHeroFromDraft(
 
   const starter = STARTING_LOOT.find((l) => l.id === draft.startingLootId) ?? STARTING_LOOT[0];
   applyLootToHero(hero, { ...starter });
+  syncHeroUtilityRelic(hero);
   return hero;
 }
 

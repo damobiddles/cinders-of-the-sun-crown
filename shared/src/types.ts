@@ -194,6 +194,20 @@ export interface LastAttemptInfo {
 
 export type AilmentType = 'ASH_BLIGHT' | 'MIRE_ROT' | 'FROST_CHILL';
 
+export type UtilityRelicId =
+  | 'oil_flask'
+  | 'ember_censer'
+  | 'chain_hook'
+  | 'frost_salt'
+  | 'grave_bell'
+  | 'witch_lantern';
+
+export interface HeroUtilityRelicState {
+  id: UtilityRelicId;
+  charges: number;
+  maxCharges: number;
+}
+
 export interface Hero {
   id: string;
   name: string;
@@ -252,6 +266,15 @@ export interface Hero {
   hexedPenaltyRounds?: number;
   /** Tracked bonus Max HP currently applied from AC overflow above the permanent cap (20) */
   appliedAcOverflowHp?: number;
+  /** Equipped Tactical Utility Relic (2 charges/trip, Free Tactical Action 1/turn) */
+  utilityRelic?: HeroUtilityRelicState | null;
+  /** All unlocked Utility Relics this hero can swap between out of combat */
+  ownedRelics?: UtilityRelicId[];
+  relicUsedThisTurn?: boolean;
+  /** Taunting enemies via Grave Bell */
+  tauntingRounds?: number;
+  /** +2 Atk focus from Witch Lantern on next roll */
+  lanternFocusBonus?: number;
   lastAttempt: LastAttemptInfo | null;
 }
 
@@ -302,6 +325,10 @@ export interface Enemy {
   hexedRounds?: number;
   /** Co-Op Combo Primer (Ranger Shot): Ally of another class gets +2 Atk & refunds +1 Move */
   huntedRounds?: number;
+  /** Coated in flammable Oil (Oil Flask): next Fire spell or Ember Censer detonates lane for +6 Fire Splash */
+  oiledRounds?: number;
+  /** Frozen by Frost Salt: skips next attack OR shatters on next hit for +5 bonus DMG & EXPOSED */
+  frozenRounds?: number;
   /** Telegraphed heavy zone attack winding up for the enemy's next turn (dodge out or Stagger to interrupt!) */
   telegraphedStrike?: {
     targetZone: PlayerZone;
@@ -707,6 +734,7 @@ export interface ShopItem {
   minLevel: number;
   classRestriction?: HeroClassId;
   description: string;
+  utilityRelicId?: UtilityRelicId;
   loot?: LootCard;
   ability?: Ability;
   healAmount?: number;

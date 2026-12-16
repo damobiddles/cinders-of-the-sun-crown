@@ -33,6 +33,23 @@ export function runEnemyAiTurn(params: {
   const regenEvt = tickEnemyStartOfTurn(enemy, round, rng);
   if (regenEvt) events.push(regenEvt);
 
+  // 0. Frozen by Frost Salt: enemy thaws out and loses its turn!
+  if ((enemy.frozenRounds ?? 0) > 0) {
+    enemy.frozenRounds = Math.max(0, (enemy.frozenRounds ?? 1) - 1);
+    enemy.telegraphedStrike = undefined;
+    events.push({
+      id: `evt_thaw_${round}_${enemy.id}`,
+      timestamp: Date.now(),
+      round,
+      actorId: enemy.id,
+      actorName: enemy.name,
+      actorSide: 'ENEMY',
+      vfxKind: 'SUPPORT',
+      summary: `❄️ ${enemy.name} is FROZEN solid by Frost Salt and loses its turn!`,
+    });
+    return events;
+  }
+
   // 1. If this enemy wound up a Telegraphed Zone Strike last turn, unleash it now!
   if (enemy.telegraphedStrike) {
     const unleashed = resolveTelegraphedStrike({ enemy, heroes, round, rng });
@@ -86,7 +103,10 @@ export function runEnemyAiTurn(params: {
   if (validTargets.length === 0) return [];
 
   let chosen: Hero;
-  if (enemy.attackKind === 'MELEE') {
+  const taunter = validTargets.find((h) => (h.tauntingRounds ?? 0) > 0);
+  if (taunter) {
+    chosen = taunter;
+  } else if (enemy.attackKind === 'MELEE') {
     // Melee enemies prioritize Forward -> Defensive -> (Ranged only if Defensive fell)
     const priority: PlayerZone[] = ['FORWARD', 'DEFENSIVE', 'RANGED'];
     const sorted = [...validTargets].sort((a, b) => {

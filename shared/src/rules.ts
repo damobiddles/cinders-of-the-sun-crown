@@ -19,6 +19,7 @@ import type {
 } from './types.js';
 import { getHeroPerks, type ActiveRealmBlessings } from './progression.js';
 import { getAbilitySpellTier, isRollToCastAbility } from './spellbook.js';
+import { UTILITY_RELIC_CATALOG } from './utilityRelics.js';
 
 export const AILMENT_META: Record<
   AilmentType,
@@ -776,6 +777,8 @@ export function resolveHeroAbility(params: {
     ((terrain === 'FOREST' || terrain === 'MOUNTAIN') && ability.kind === 'BALLISTIC' ? 1 : 0);
   const darkPenalty = isOffensive && inTheDark ? -2 : 0;
   const hexPenalty = (hero.hexedPenaltyRounds ?? 0) > 0 ? -2 : 0;
+  const lanternBonus = hero.lanternFocusBonus ?? 0;
+  if (lanternBonus > 0) hero.lanternFocusBonus = 0;
   const terrainEffortBonus =
     ((terrain === 'CAVE_PEAKS' || terrain === 'MOUNTAIN') && ability.kind === 'MELEE' ? 1 : 0) +
     ((terrain === 'RIVER' || terrain === 'LAKE') && ability.kind === 'RANGED_SPELL' ? 2 : 0) +
@@ -787,7 +790,8 @@ export function resolveHeroAbility(params: {
     momentumBonus +
     terrainAtkBonus +
     darkPenalty +
-    hexPenalty;
+    hexPenalty +
+    lanternBonus;
   const isRtc = isRollToCastAbility(ability);
   const tierOffset = isRtc ? (getAbilitySpellTier(ability) ?? 1) - 1 : 0;
   const tn = roomTarget + ability.difficultyOffset + tierOffset;
@@ -1230,14 +1234,40 @@ export function resolveHeroAbility(params: {
         extraEffort
     );
 
+    const isFireAbility = /\b(ember|cinder|fire|flame|solar|supernova|dawnfire|sunburst|burn)\b/i.test(ability.name);
+    let oilIgnitedCount = 0;
     for (const enemy of laneTargets) {
       const clericUndeadBonus = hero.classId === 'CLERIC' && enemy.family === 'UNDEAD' ? 3 : 0;
-      const actualDmg = Math.max(1, dmg + clericUndeadBonus - (enemy.affix === 'ARMORED' ? 1 : 0));
+      const frostShatter = (enemy.frozenRounds ?? 0) > 0 ? 5 : 0;
+      if (frostShatter > 0) {
+        enemy.frozenRounds = 0;
+        enemy.exposedRounds = 1;
+      }
+      const actualDmg = Math.max(1, dmg + clericUndeadBonus + frostShatter - (enemy.affix === 'ARMORED' ? 1 : 0));
       enemy.hp = Math.max(0, enemy.hp - actualDmg);
       if (ability.appliesExposed && enemy.hp > 0) {
         enemy.exposedRounds = 1;
         enemy.telegraphedStrike = undefined;
       }
+      if (isFireAbility && (enemy.oiledRounds ?? 0) > 0) {
+        enemy.oiledRounds = 0;
+        enemy.hp = Math.max(0, enemy.hp - 6);
+        oilIgnitedCount += 1;
+      }
+    }
+    if (oilIgnitedCount > 0) {
+      events.push({
+        id: uid('evt', rng),
+        timestamp: Date.now(),
+        round,
+        actorId: hero.id,
+        actorName: hero.name,
+        actorSide: 'HERO',
+        vfxKind: 'RANGED_SPELL',
+        finalValue: 6,
+        isHit: true,
+        summary: `🔥 OIL DETONATION! ${ability.name} ignites ${oilIgnitedCount} oiled foe${oilIgnitedCount > 1 ? 's' : ''} for +6 Fire Splash DMG!`,
+      });
     }
     const steal = getHeroLifesteal(hero) + (ability.selfHeal ?? 0);
     if (steal > 0) {
@@ -1450,6 +1480,24 @@ export function resolveHeroAbility(params: {
     target.exposedRounds = 0;
   }
 
+  const isFireStrike = /\b(ember|cinder|fire|flame|solar|supernova|dawnfire|sunburst|burn)\b/i.test(ability.name);
+  const frostShatterBonus = (target.frozenRounds ?? 0) > 0 ? 5 : 0;
+  if (frostShatterBonus > 0) {
+    target.frozenRounds = 0;
+    target.exposedRounds = 1;
+    statusTags.push('❄️ ICE SHATTER +5 DMG');
+  }
+  if (frostShatterBonus > 0 && target.hp > 0) {
+    target.hp = Math.max(0, target.hp - frostShatterBonus);
+  }
+  if (isFireStrike && (target.oiledRounds ?? 0) > 0) {
+    const oiledLane = enemies.filter((e) => e.zone === target.zone && (e.oiledRounds ?? 0) > 0);
+    for (const oe of oiledLane) {
+      oe.oiledRounds = 0;
+      oe.hp = Math.max(0, oe.hp - 6);
+    }
+    statusTags.push(`🔥 OIL IGNITED (+6 Fire ×${oiledLane.length})`);
+  }
   const steal = getHeroLifesteal(hero) + (ability.selfHeal ?? 0);
   if (steal > 0) {
     hero.hp = Math.min(hero.maxHp, hero.hp + steal);
@@ -2235,6 +2283,8 @@ export function clearHeroCombatStatuses(heroes: Hero[]): void {
     h.webbedRounds = 0;
     h.armorBreakRounds = 0;
     h.hexedPenaltyRounds = 0;
+    h.tauntingRounds = 0;
+    h.lanternFocusBonus = 0;
   }
 }
 
@@ -2267,6 +2317,9 @@ export function tickHeroCombatStatuses(
   }
   if ((hero.hexedPenaltyRounds ?? 0) > 0) {
     hero.hexedPenaltyRounds = Math.max(0, (hero.hexedPenaltyRounds ?? 1) - 1);
+  }
+  if ((hero.tauntingRounds ?? 0) > 0) {
+    hero.tauntingRounds = Math.max(0, (hero.tauntingRounds ?? 1) - 1);
   }
 
   if (notes.length === 0) return null;
@@ -2569,6 +2622,188 @@ export function addPotionToHero(
   };
   hero.potions.push(item);
   return { ok: true, potion: item };
+}
+
+export function useHeroUtilityRelic(params: {
+  hero: Hero;
+  targetId?: string;
+  enemies: Enemy[];
+  room?: { inTheDark?: boolean } | null;
+  round: number;
+  rng?: RngFn;
+}): { ok: true; event: CombatEvent } | { ok: false; reason: string } {
+  const { hero, targetId, enemies, room, round, rng = defaultRng } = params;
+  if (hero.hp <= 0 || hero.isDead || hero.isUnconscious) {
+    return { ok: false, reason: `${hero.name} is Downed and cannot use a Utility Relic.` };
+  }
+  if (hero.relicUsedThisTurn) {
+    return { ok: false, reason: `${hero.name} already used a Utility Relic this turn (1 Free Action/turn).` };
+  }
+  const state = hero.utilityRelic;
+  if (!state) return { ok: false, reason: `${hero.name} has no Utility Relic equipped.` };
+  if (state.charges <= 0) {
+    return { ok: false, reason: `${UTILITY_RELIC_CATALOG[state.id].name} has 0 charges — Rest at Town or Camp to recharge!` };
+  }
+
+  const def = UTILITY_RELIC_CATALOG[state.id];
+  const livingEnemies = enemies.filter((e) => e.hp > 0);
+
+  if (state.id === 'grave_bell') {
+    state.charges -= 1;
+    hero.relicUsedThisTurn = true;
+    hero.tauntingRounds = 1;
+    hero.tempAcBonus += 2;
+    return {
+      ok: true,
+      event: {
+        id: uid('evt', rng),
+        timestamp: Date.now(),
+        round,
+        actorId: hero.id,
+        actorName: hero.name,
+        actorSide: 'HERO',
+        targetId: hero.id,
+        vfxKind: 'SUPPORT',
+        isHit: true,
+        summary: `🔔 ${hero.name} rings the Grave Bell! Every enemy focuses ${hero.name} for 1 round (+2 temp AC)!`,
+      },
+    };
+  }
+
+  if (state.id === 'witch_lantern') {
+    state.charges -= 1;
+    hero.relicUsedThisTurn = true;
+    if (room) room.inTheDark = false;
+    hero.lanternFocusBonus = 2;
+    return {
+      ok: true,
+      event: {
+        id: uid('evt', rng),
+        timestamp: Date.now(),
+        round,
+        actorId: hero.id,
+        actorName: hero.name,
+        actorSide: 'HERO',
+        targetId: hero.id,
+        vfxKind: 'SUPPORT',
+        isHit: true,
+        summary: `🏮 ${hero.name} raises the Witch Lantern — Darkness banished & +2 Attack on next strike!`,
+      },
+    };
+  }
+
+  const target =
+    livingEnemies.find((e) => e.id === targetId) ??
+    (state.id === 'chain_hook'
+      ? livingEnemies.find((e) => e.zone === 'ENEMY_BACKLINE') ?? livingEnemies[0]
+      : livingEnemies[0]);
+  if (!target) return { ok: false, reason: 'No living enemy target.' };
+
+  if (state.id === 'chain_hook') {
+    state.charges -= 1;
+    hero.relicUsedThisTurn = true;
+    const wasBackline = target.zone === 'ENEMY_BACKLINE';
+    target.zone = 'ENEMY_FRONTLINE';
+    target.hp = Math.max(0, target.hp - 3);
+    if (target.hp > 0) {
+      target.exposedRounds = 1;
+      target.telegraphedStrike = undefined;
+    }
+    return {
+      ok: true,
+      event: {
+        id: uid('evt', rng),
+        timestamp: Date.now(),
+        round,
+        actorId: hero.id,
+        actorName: hero.name,
+        actorSide: 'HERO',
+        targetId: target.id,
+        vfxKind: 'BALLISTIC',
+        finalValue: 3,
+        isHit: true,
+        summary: `🪝 ${hero.name} fires the Chain Hook at ${target.name}${wasBackline ? ' — YANKED to Enemy Frontline' : ''}, dealing 3 DMG & EXPOSED (-3 TN)!`,
+      },
+    };
+  }
+
+  if (state.id === 'oil_flask') {
+    state.charges -= 1;
+    hero.relicUsedThisTurn = true;
+    const laneEnemies = livingEnemies.filter((e) => e.zone === target.zone);
+    for (const foe of laneEnemies) {
+      foe.oiledRounds = 2;
+    }
+    return {
+      ok: true,
+      event: {
+        id: uid('evt', rng),
+        timestamp: Date.now(),
+        round,
+        actorId: hero.id,
+        actorName: hero.name,
+        actorSide: 'HERO',
+        targetId: target.id,
+        targetIds: laneEnemies.map((e) => e.id),
+        vfxKind: 'RANGED_SPELL',
+        isHit: true,
+        summary: `🫙 ${hero.name} hurls an Oil Flask across ${laneEnemies.map((e) => e.name).join(' & ')} — drenched in Oil! Any Fire spell or Ember Censer deals +6 Fire Splash!`,
+      },
+    };
+  }
+
+  if (state.id === 'frost_salt') {
+    state.charges -= 1;
+    hero.relicUsedThisTurn = true;
+    target.frozenRounds = 1;
+    target.telegraphedStrike = undefined;
+    return {
+      ok: true,
+      event: {
+        id: uid('evt', rng),
+        timestamp: Date.now(),
+        round,
+        actorId: hero.id,
+        actorName: hero.name,
+        actorSide: 'HERO',
+        targetId: target.id,
+        vfxKind: 'RANGED_SPELL',
+        isHit: true,
+        summary: `❄️ ${hero.name} scatters Frost Salt on ${target.name} — FROZEN! Next hit shatters the ice for +5 DMG & EXPOSED!`,
+      },
+    };
+  }
+
+  // Ember Censer
+  state.charges -= 1;
+  hero.relicUsedThisTurn = true;
+  const wasOiled = (target.oiledRounds ?? 0) > 0;
+  target.hp = Math.max(0, target.hp - 4);
+  let ignitedCount = 0;
+  if (wasOiled) {
+    const oiledLane = enemies.filter((e) => e.zone === target.zone && (e.oiledRounds ?? 0) > 0);
+    for (const oe of oiledLane) {
+      oe.oiledRounds = 0;
+      oe.hp = Math.max(0, oe.hp - 6);
+      ignitedCount += 1;
+    }
+  }
+  return {
+    ok: true,
+    event: {
+      id: uid('evt', rng),
+      timestamp: Date.now(),
+      round,
+      actorId: hero.id,
+      actorName: hero.name,
+      actorSide: 'HERO',
+      targetId: target.id,
+      vfxKind: 'RANGED_SPELL',
+      finalValue: 4 + (wasOiled ? 6 : 0),
+      isHit: true,
+      summary: `🔥 ${hero.name} swings the ${def.name} at ${target.name} for 4 Fire DMG${ignitedCount > 0 ? ` — OIL DETONATION (+6 Fire Splash ×${ignitedCount})!` : '!'}`,
+    },
+  };
 }
 
 export function drinkHeroPotion(

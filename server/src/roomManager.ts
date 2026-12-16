@@ -70,6 +70,7 @@ import {
   normalizeHeroVitals,
   pickSyncedBanter,
   playGhostDiceGame,
+  rechargeHeroUtilityRelics,
   resolveHeroAbility,
   resolveRoomChoice,
   restoreHeroSpells,
@@ -87,7 +88,10 @@ import {
   uid,
   unequipToBackpack,
   unlockCodex,
+  useHeroUtilityRelic,
   useWaystoneOfReturn,
+  UTILITY_RELIC_CATALOG,
+  type UtilityRelicId,
   type CombatEvent,
   type GameMode,
   type GameRoomState,
@@ -662,6 +666,7 @@ export class RoomManager {
     hero.moveRemaining = 1;
     hero.actionRemaining = 1;
     hero.potionUsedThisTurn = false;
+    hero.relicUsedThisTurn = false;
     hero.tempAcBonus = 0;
     hero.lastAttempt = null;
     for (const ab of getHeroAllAbilities(hero)) {
@@ -3045,6 +3050,7 @@ export class RoomManager {
       }
       normalizeHeroVitals(room.heroes);
       const restoredSpells = restoreHeroSpells(room.heroes);
+      const rechargedRelics = rechargeHeroUtilityRelics(room.heroes);
       const sName =
         room.overland.settlements[room.overland.activeSettlementId ?? '']?.name ?? 'Local Tavern';
       appendLog(room, {
@@ -3054,7 +3060,7 @@ export class RoomManager {
         actorName: sName,
         actorSide: 'GM',
         vfxKind: 'HEAL_PRAYER',
-        summary: `Party sleeps, rests & drinks at ${sName} (-15g split — Full HP${restoredSpells > 0 ? `, ✨ ${restoredSpells} Spells & Prayers Restored` : ''} & all cooldowns cleared!).`,
+        summary: `Party sleeps, rests & drinks at ${sName} (-15g split — Full HP${restoredSpells > 0 ? `, ✨ ${restoredSpells} Spells & Prayers Restored` : ''}${rechargedRelics > 0 ? `, 🪝 Utility Relics Recharged` : ''} & all cooldowns cleared!).`,
       });
       saveCampaignToDisk(room);
       return { ok: true, room };
@@ -3073,6 +3079,7 @@ export class RoomManager {
       normalizeHeroVitals(room.heroes);
       const cleansed = cleanseHeroAilments(room.heroes);
       const restoredSpells = restoreHeroSpells(room.heroes);
+      const rechargedRelics = rechargeHeroUtilityRelics(room.heroes);
       appendLog(room, {
         id: uid('evt'),
         timestamp: Date.now(),
@@ -3080,7 +3087,7 @@ export class RoomManager {
         actorName: 'Temple of the Dawn',
         actorSide: 'GM',
         vfxKind: 'HEAL_PRAYER',
-        summary: `Dawn-Priests restore the entire party to Full HP (-20g split)${cleansed > 0 ? `, cleanse ${cleansed} Wild Ailment(s)` : ''}${restoredSpells > 0 ? `, and ✨ restore ${restoredSpells} Spells & Prayers` : ''}!`,
+        summary: `Dawn-Priests restore the entire party to Full HP (-20g split)${cleansed > 0 ? `, cleanse ${cleansed} Wild Ailment(s)` : ''}${restoredSpells > 0 ? `, and ✨ restore ${restoredSpells} Spells & Prayers` : ''}${rechargedRelics > 0 ? ' & recharge Utility Relics' : ''}!`,
       });
       saveCampaignToDisk(room);
       return { ok: true, room };
@@ -4655,6 +4662,62 @@ export class RoomManager {
         `${hero.name} bought ${offer.name} from ${npc.name} (-${offer.cost}g) [${slotDest === 'EQUIPPED' ? 'Equipped!' : 'Backpack'}].`
       );
     }
+    saveCampaignToDisk(room);
+    return { ok: true, room };
+  }
+
+  useUtilityRelic(
+    roomCode: string,
+    playerId: string,
+    targetId?: string
+  ): { ok: true; room: GameRoomState; summary: string } | { ok: false; reason: string } {
+    const room = this.getRoom(roomCode);
+    if (!room || room.phase !== 'COMBAT') return { ok: false, reason: 'Utility Relics are used during combat.' };
+    const actor = room.turnOrder[room.activeTurnIndex];
+    if (!actor || actor.side !== 'HERO') return { ok: false, reason: 'Not a hero turn.' };
+    const hero = room.heroes.find((h) => h.id === actor.id);
+    if (!hero) return { ok: false, reason: 'Hero not found.' };
+    if (!this.canControlHero(room, playerId, hero.id)) {
+      return { ok: false, reason: 'You can only use relics for your own character.' };
+    }
+    const res = useHeroUtilityRelic({
+      hero,
+      targetId,
+      enemies: room.enemies,
+      room: room.room,
+      round: room.room.round,
+    });
+    if (!res.ok) return res;
+    appendLog(room, res.event);
+    this.checkEncounterOutcome(room);
+    saveCampaignToDisk(room);
+    return { ok: true, room, summary: res.event.summary };
+  }
+
+  equipUtilityRelic(
+    roomCode: string,
+    playerId: string,
+    heroId: string,
+    relicId: UtilityRelicId
+  ): { ok: true; room: GameRoomState } | { ok: false; reason: string } {
+    const room = this.getRoom(roomCode);
+    if (!room) return { ok: false, reason: 'Room not found.' };
+    if (room.phase === 'COMBAT') return { ok: false, reason: 'Swap Utility Relics out of combat.' };
+    const hero = room.heroes.find((h) => h.id === heroId);
+    if (!hero) return { ok: false, reason: 'Hero not found.' };
+    if (!this.canControlHero(room, playerId, hero.id)) {
+      return { ok: false, reason: 'You can only manage your own character.' };
+    }
+    if (!(hero.ownedRelics ?? []).includes(relicId)) {
+      return { ok: false, reason: `${hero.name} does not own that Utility Relic.` };
+    }
+    const def = UTILITY_RELIC_CATALOG[relicId];
+    const prevCharges = hero.utilityRelic?.charges ?? def.maxCharges;
+    hero.utilityRelic = {
+      id: relicId,
+      charges: Math.min(def.maxCharges, prevCharges),
+      maxCharges: def.maxCharges,
+    };
     saveCampaignToDisk(room);
     return { ok: true, room };
   }

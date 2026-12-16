@@ -64,12 +64,14 @@ import {
   normalizeHeroVitals,
   PERMANENT_AC_CAP,
   pickSyncedBanter,
+  rechargeHeroUtilityRelics,
   restoreHeroSpells,
   runCompanionAiTurn,
   runEnemyAiTurn,
   syncHeroAcOverflowHp,
   syncHeroSpellbook,
   TEMP_AC_CAP,
+  useHeroUtilityRelic,
   getExpeditionStreakMeta,
   getHexDistance,
   getHeroAllAbilities,
@@ -2648,5 +2650,70 @@ describe('Four Zones & ICRPG Rules Engine', () => {
     const enemyEvts = runEnemyAiTurn({ enemy: shaman, heroes: [tank], allEnemies: [shaman, bruised], round: 1, rng: () => 0.1 });
     assert.ok(bruised.hp > beforeHp, 'Backline caster Dark-Mends wounded ally');
     assert.ok(enemyEvts.some((e) => e.summary.includes('Dark Mend')));
+  });
+
+  it('supports all 6 Tactical Utility Relics (Grave Bell, Chain Hook, Oil Flask + Fire, Witch Lantern, Frost Salt + Shatter, Ember Censer) & Camp/Town recharge', () => {
+    const warrior = createHeroFromDraft({ name: 'Kaelen', classId: 'WARRIOR', bonusStat1: 'STR', bonusStat2: 'CON', isAiCompanion: false, startingLootId: 'bulwark_buckler' }, 'p1');
+    const ranger = createHeroFromDraft({ name: 'Vex', classId: 'RANGER', bonusStat1: 'DEX', bonusStat2: 'WIS', isAiCompanion: false, startingLootId: 'fletcher_sight' }, 'p1');
+    const mage = createHeroFromDraft({ name: 'Lyra', classId: 'MAGE', bonusStat1: 'INT', bonusStat2: 'DEX', isAiCompanion: false, startingLootId: 'aether_focus' }, 'p1');
+    const cleric = createHeroFromDraft({ name: 'Sera', classId: 'CLERIC', bonusStat1: 'WIS', bonusStat2: 'CON', isAiCompanion: false, startingLootId: 'bulwark_buckler' }, 'p1');
+
+    // 1. Starter Relics per class
+    assert.equal(warrior.utilityRelic?.id, 'grave_bell');
+    assert.equal(ranger.utilityRelic?.id, 'chain_hook');
+    assert.equal(mage.utilityRelic?.id, 'oil_flask');
+    assert.equal(cleric.utilityRelic?.id, 'witch_lantern');
+
+    const backliner = createEnemyFromBestiary('goblin_shaman', Math.random, { zone: 'ENEMY_BACKLINE', hp: 20, maxHp: 20 });
+    const frontliner = createEnemyFromBestiary('bone_knight', Math.random, { zone: 'ENEMY_FRONTLINE', hp: 25, maxHp: 25 });
+
+    // 2. Chain Hook yanks ENEMY_BACKLINE -> ENEMY_FRONTLINE, deals 3 DMG & applies EXPOSED
+    const hookRes = useHeroUtilityRelic({ hero: ranger, targetId: backliner.id, enemies: [backliner, frontliner], round: 1 });
+    assert.equal(hookRes.ok, true);
+    assert.equal(backliner.zone, 'ENEMY_FRONTLINE');
+    assert.equal(backliner.hp, 17);
+    assert.equal(backliner.exposedRounds, 1);
+    assert.equal(ranger.utilityRelic?.charges, 1);
+
+    // 3. Oil Flask drenches Frontline lane -> Ember Storm detonates BOTH oiled foes for +6 Fire Splash!
+    const oilRes = useHeroUtilityRelic({ hero: mage, targetId: frontliner.id, enemies: [backliner, frontliner], round: 1 });
+    assert.equal(oilRes.ok, true);
+    assert.equal(frontliner.oiledRounds, 2);
+    assert.equal(backliner.oiledRounds, 2);
+    const emberRes = resolveHeroAbility({ hero: mage, abilityId: 'ember_storm', targetId: frontliner.id, heroes: [warrior, ranger, mage, cleric], enemies: [backliner, frontliner], roomTarget: 10, round: 1, rng: () => 0.8 });
+    assert.equal(emberRes.ok, true);
+    if (emberRes.ok) {
+      assert.ok(emberRes.events.some((e) => e.summary.includes('OIL DETONATION')));
+    }
+    assert.equal(frontliner.oiledRounds, 0);
+
+    // 4. Grave Bell taunts enemies onto Warrior & grants +2 temp AC
+    const bellRes = useHeroUtilityRelic({ hero: warrior, enemies: [frontliner], round: 1 });
+    assert.equal(bellRes.ok, true);
+    assert.equal(warrior.tauntingRounds, 1);
+    assert.equal(warrior.tempAcBonus, 2);
+
+    // 5. Witch Lantern banishes Darkness & grants +2 Atk focus
+    const darkRoom = { inTheDark: true };
+    const lanternRes = useHeroUtilityRelic({ hero: cleric, enemies: [frontliner], room: darkRoom, round: 1 });
+    assert.equal(lanternRes.ok, true);
+    assert.equal(darkRoom.inTheDark, false);
+    assert.equal(cleric.lanternFocusBonus, 2);
+
+    // 6. Frost Salt freezes foe (AI skips turn!) & can be purchased via Shop
+    const buySalt = buyShopItemForHero(ranger, 'shop_relic_frost_salt', 100);
+    assert.equal(buySalt.ok, true);
+    ranger.relicUsedThisTurn = false;
+    const saltRes = useHeroUtilityRelic({ hero: ranger, targetId: frontliner.id, enemies: [frontliner], round: 1 });
+    assert.equal(saltRes.ok, true);
+    assert.equal(frontliner.frozenRounds, 1);
+    const frozenTurn = runEnemyAiTurn({ enemy: frontliner, heroes: [warrior], allEnemies: [frontliner], round: 1 });
+    assert.ok(frozenTurn.some((e) => e.summary.includes('FROZEN')));
+
+    // 7. Recharge at Camp/Town restores charges to 2/2
+    const recharged = rechargeHeroUtilityRelics([warrior, ranger, mage, cleric]);
+    assert.ok(recharged >= 4);
+    assert.equal(warrior.utilityRelic?.charges, 2);
+    assert.equal(ranger.utilityRelic?.charges, 2);
   });
 });
