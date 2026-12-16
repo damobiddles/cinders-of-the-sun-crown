@@ -1364,6 +1364,55 @@ class SoundEngine {
     osc.stop(t + 0.24);
   }
 
+  playHeavyImpactThump(intensity: 'HEAVY' | 'MASSIVE' = 'HEAVY'): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    const isMassive = intensity === 'MASSIVE';
+
+    // Deep sub-bass impact thump (Hades-style hit weight)
+    const sub = ctx.createOscillator();
+    const subGain = ctx.createGain();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(isMassive ? 98 : 84, t);
+    sub.frequency.exponentialRampToValueAtTime(32, t + (isMassive ? 0.24 : 0.17));
+    subGain.gain.setValueAtTime(isMassive ? 0.32 : 0.22, t);
+    subGain.gain.exponentialRampToValueAtTime(0.001, t + (isMassive ? 0.26 : 0.19));
+    sub.connect(subGain);
+    subGain.connect(ctx.destination);
+    sub.onended = () => {
+      sub.disconnect();
+      subGain.disconnect();
+    };
+    sub.start(t);
+    sub.stop(t + (isMassive ? 0.28 : 0.21));
+
+    // Crisp transient crack right on the hit-stop frame
+    const crackLen = Math.floor(ctx.sampleRate * 0.045);
+    const buf = ctx.createBuffer(1, crackLen, ctx.sampleRate);
+    const ch = buf.getChannelData(0);
+    for (let i = 0; i < crackLen; i++) {
+      ch[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / crackLen, 2.2);
+    }
+    const noise = ctx.createBufferSource();
+    noise.buffer = buf;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(isMassive ? 1400 : 1050, t);
+    const nGain = ctx.createGain();
+    nGain.gain.setValueAtTime(isMassive ? 0.22 : 0.15, t);
+    nGain.gain.exponentialRampToValueAtTime(0.001, t + 0.05);
+    noise.connect(filter);
+    filter.connect(nGain);
+    nGain.connect(ctx.destination);
+    noise.onended = () => {
+      noise.disconnect();
+      filter.disconnect();
+      nGain.disconnect();
+    };
+    noise.start(t);
+  }
+
   playTensionGong(): void {
     const ctx = this.ensureContext();
     if (!ctx) return;

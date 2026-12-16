@@ -54,6 +54,7 @@ export const DuelClashOverlay: React.FC<Props> = ({
   const finalBlowFiredRef = useRef(false);
 
   const [diceSettled, setDiceSettled] = useState(false);
+  const [hitStopPhase, setHitStopPhase] = useState<'IDLE' | 'FREEZE' | 'RECOIL'>('IDLE');
 
   const triggerContinue = useCallback(() => {
     if (continuedRef.current) return;
@@ -80,6 +81,20 @@ export const DuelClashOverlay: React.FC<Props> = ({
   }, [hasDice, event.syncStartAt, timing.stage2, timing.stage3, timing.noDiceContinue]);
 
   const isFinalBlow = Boolean(event.isFinalBlow);
+  const primaryTargetIdForHeavy = event.targetId ?? event.targetIds?.[0];
+  const isHeavyMoment = Boolean(
+    event.isHit &&
+      (event.d20Roll === 20 ||
+        event.isCrit ||
+        isFinalBlow ||
+        /SHATTER|DETONAT|IGNIT|COMBO|CONSECRAT|SUNDER/i.test(event.summary) ||
+        (event.actorSide === 'HERO' &&
+          (enemies.find((e) => e.id === primaryTargetIdForHeavy)?.hp ?? event.targetSnapshot?.hp ?? 1) <= 0) ||
+        (event.actorSide === 'ENEMY' &&
+          ((event.finalValue ?? 0) >= 6 ||
+            Boolean(enemies.find((e) => e.id === event.actorId)?.isBoss) ||
+            (heroes.find((h) => h.id === primaryTargetIdForHeavy)?.hp ?? 1) <= 0)))
+  );
   const targetHeroPortrait =
     event.actorSide === 'ENEMY'
       ? heroes.find((h) => h.id === event.targetId)?.portraitId
@@ -98,8 +113,19 @@ export const DuelClashOverlay: React.FC<Props> = ({
     if (impactFiredRef.current) return;
     impactFiredRef.current = true;
     soundEngine.playClashImpact(event, targetHeroPortrait);
+    if (isHeavyMoment) {
+      soundEngine.playHeavyImpactThump(isFinalBlow || event.d20Roll === 20 ? 'MASSIVE' : 'HEAVY');
+      setHitStopPhase('FREEZE');
+      const freezeMs = speedMode === 'FAST' ? 50 : 85;
+      const tRecoil = setTimeout(() => {
+        setHitStopPhase('RECOIL');
+        const tIdle = setTimeout(() => setHitStopPhase('IDLE'), 360);
+        settledTimersRef.current.push(tIdle);
+      }, freezeMs);
+      settledTimersRef.current.push(tRecoil);
+    }
     onImpact?.(event);
-  }, [event, targetHeroPortrait, onImpact]);
+  }, [event, targetHeroPortrait, onImpact, isHeavyMoment, isFinalBlow, speedMode]);
 
   const handleDiceSettled = useCallback(() => {
     setDiceSettled(true);
@@ -296,8 +322,10 @@ export const DuelClashOverlay: React.FC<Props> = ({
       style={{ cursor: stage < 5 && canContinue ? 'pointer' : undefined }}
     >
       <div
-        className={`stone-panel duel-clash-stage ${resultRevealed && (isFinalBlow || isNat20) ? 'nat20-celebration' : ''} ${resultRevealed && isNat1 ? 'nat1-ohno' : ''}`}
+        className={`stone-panel duel-clash-stage ${resultRevealed && (isFinalBlow || isNat20) ? 'nat20-celebration' : ''} ${resultRevealed && isNat1 ? 'nat1-ohno' : ''} ${hitStopPhase === 'FREEZE' ? 'duel-hitstop-freeze' : hitStopPhase === 'RECOIL' ? 'duel-hitstop-recoil' : ''}`}
         style={{
+          position: 'relative',
+          overflow: 'hidden',
           border: `2px solid ${accentBorder}`,
           background: isHeroAttack
             ? 'linear-gradient(110deg, rgba(16, 36, 32, 0.92) 0%, rgba(14, 17, 28, 0.96) 50%, rgba(42, 15, 22, 0.92) 100%)'
@@ -308,6 +336,15 @@ export const DuelClashOverlay: React.FC<Props> = ({
               : '0 28px 72px rgba(0, 0, 0, 0.88)',
         }}
       >
+        {hitStopPhase === 'FREEZE' && (
+          <div
+            aria-hidden="true"
+            className="duel-hitstop-flash"
+            style={{
+              backgroundColor: isHeroAttack ? '#fdf6e7' : '#ef4444',
+            }}
+          />
+        )}
         <div
           style={{
             display: 'grid',
@@ -318,7 +355,7 @@ export const DuelClashOverlay: React.FC<Props> = ({
         >
           {/* Left: Attacker */}
           <div
-            className={leftVisible ? 'duel-portrait-left' : ''}
+            className={`${leftVisible ? 'duel-portrait-left' : ''} ${hitStopPhase === 'RECOIL' ? 'duel-heavy-lunge' : ''}`}
             style={{
               display: 'flex',
               flexDirection: 'column',
@@ -650,7 +687,15 @@ export const DuelClashOverlay: React.FC<Props> = ({
 
           {/* Right: Target */}
           <div
-            className={`${rightVisible ? 'duel-portrait-right' : ''} ${resultRevealed && isHit ? 'duel-impact-shake' : ''}`}
+            className={`${rightVisible ? 'duel-portrait-right' : ''} ${
+              hitStopPhase === 'FREEZE'
+                ? 'duel-heavy-target-freeze'
+                : hitStopPhase === 'RECOIL'
+                  ? 'duel-heavy-target-recoil'
+                  : resultRevealed && isHit
+                    ? 'duel-impact-shake'
+                    : ''
+            }`}
             style={{
               display: 'flex',
               flexDirection: 'column',

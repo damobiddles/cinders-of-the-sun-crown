@@ -1255,6 +1255,76 @@ a,
   }
 }
 
+/* Hades-Style Hit-Stop & Directional Impact Recoil */
+.duel-hitstop-freeze {
+  transform: scale(1.015);
+  filter: contrast(1.14) saturate(1.16);
+}
+
+.duel-hitstop-recoil {
+  animation: duelStageRecoil 0.34s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.duel-heavy-lunge {
+  animation: duelHeavyLunge 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.duel-heavy-target-freeze img {
+  filter: brightness(1.48) contrast(1.26) !important;
+  transform: translateX(4px) scale(0.98);
+}
+
+.duel-heavy-target-recoil {
+  animation: duelHeavyTargetRecoil 0.36s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.duel-hitstop-flash {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 6;
+  animation: duelHitstopFlash 0.11s ease-out forwards;
+}
+
+@keyframes duelStageRecoil {
+  0% { transform: translate(0, 0) scale(1.012); }
+  20% { transform: translate(8px, -4px) scale(1.006); }
+  45% { transform: translate(-6px, 3px); }
+  72% { transform: translate(3px, -1px); }
+  100% { transform: translate(0, 0) scale(1); }
+}
+
+@keyframes duelHeavyLunge {
+  0% { transform: translateX(0); }
+  25% { transform: translateX(18px) scale(1.04); }
+  100% { transform: translateX(0) scale(1); }
+}
+
+@keyframes duelHeavyTargetRecoil {
+  0% { transform: translateX(0) rotate(0deg); }
+  22% { transform: translateX(22px) rotate(3.2deg) scale(0.95); }
+  52% { transform: translateX(-7px) rotate(-1.2deg); }
+  78% { transform: translateX(4px) rotate(0.5deg); }
+  100% { transform: translateX(0) rotate(0deg) scale(1); }
+}
+
+@keyframes duelHitstopFlash {
+  0% { opacity: 0.32; }
+  100% { opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .duel-hitstop-freeze,
+  .duel-hitstop-recoil,
+  .duel-heavy-lunge,
+  .duel-heavy-target-recoil,
+  .duel-hitstop-flash {
+    animation: none !important;
+    transform: none !important;
+    filter: none !important;
+  }
+}
+
 .btn:focus-visible {
   outline: 2px solid var(--gold-bright);
   outline-offset: 2px;
