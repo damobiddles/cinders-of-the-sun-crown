@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AILMENT_META,
   BLUE_FEATHER_GHOSTS,
@@ -92,6 +92,16 @@ export const TownHubModal: React.FC<Props> = ({
   const [selectedHeroId, setSelectedHeroId] = useState<string>(defaultHeroId || (heroes[0]?.id ?? ''));
   const [activeGhostId, setActiveGhostId] = useState<string>(BLUE_FEATHER_GHOSTS[0].id);
   const [ghostQuote, setGhostQuote] = useState<string>(BLUE_FEATHER_GHOSTS[0].quotes[0]);
+  const [wickChatterMuted, setWickChatterMuted] = useState<boolean>(false);
+
+  // Play warm ambient tavern music & natural patron voicelines inside Wick (The Gilded Tankard)
+  useEffect(() => {
+    if (!isHub || inCrookedRaven) return;
+    soundEngine.startTavernLounge(0.42);
+    return () => {
+      soundEngine.stopTavernLounge();
+    };
+  }, [isHub, inCrookedRaven]);
 
   const selectedHero = heroes.find((h) => h.id === selectedHeroId) ?? heroes[0];
   const activeGhost =
@@ -223,13 +233,30 @@ export const TownHubModal: React.FC<Props> = ({
                   “{settlement.localStory}”
                 </div>
               </div>
-              <button
-                className="btn btn-gold"
-                disabled={partyGold < 15}
-                onClick={() => onAction('PUB_REST')}
-              >
-                <Beer size={14} /> Sleep, Rest & Drink (15g — Full HP & Clear Effects)
-              </button>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                {isHub && (
+                  <button
+                    type="button"
+                    className="btn"
+                    style={{ padding: '7px 11px', fontSize: '0.78rem' }}
+                    onClick={() => {
+                      const next = !wickChatterMuted;
+                      setWickChatterMuted(next);
+                      soundEngine.setTavernChatterMuted(next);
+                    }}
+                    title="Toggle ambient patron voice chatter in The Gilded Tankard"
+                  >
+                    {wickChatterMuted ? '🔇 Tavern Voices Off' : '🗣️ Tavern Voices On'}
+                  </button>
+                )}
+                <button
+                  className="btn btn-gold"
+                  disabled={partyGold < 15}
+                  onClick={() => onAction('PUB_REST')}
+                >
+                  <Beer size={14} /> Sleep, Rest & Drink (15g — Full HP & Clear Effects)
+                </button>
+              </div>
             </div>
 
             {settlement.hasShrine && (
@@ -337,7 +364,7 @@ export const TownHubModal: React.FC<Props> = ({
                   Welcome to The Crooked Raven
                 </div>
                 <div style={{ fontFamily: 'var(--font-serif)', fontSize: '0.96rem', color: '#cbd5e1', maxWidth: 480, marginTop: 4 }}>
-                  Violet lanterns flicker in the lakeside mist. Eight spectral Dawnwatch legends share tales, 2d6 dice, and forgotten quests inside.
+                  Violet lanterns flicker in the lakeside mist. Eleven legendary patrons share tales, 2d6 dice, and forgotten quests inside.
                 </div>
               </div>
             </div>

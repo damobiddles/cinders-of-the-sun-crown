@@ -372,19 +372,53 @@ export const CrookedRavenLounge: React.FC<Props> = ({
           </div>
 
           <div style={{ fontSize: '0.74rem', color: '#94a3b8', marginBottom: 6 }}>Opponent at the Table:</div>
-          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 12 }}>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 10 }}>
             {BLUE_FEATHER_GHOSTS.map((g) => (
               <button
                 key={g.id}
                 type="button"
                 className={`btn ${selectedGhostId === g.id ? 'btn-gold' : ''}`}
-                style={{ padding: '4px 9px', fontSize: '0.73rem' }}
-                onClick={() => setSelectedGhostId(g.id)}
+                style={{
+                  padding: '4px 9px',
+                  fontSize: '0.73rem',
+                  borderColor: g.isMemorial ? 'rgba(250, 204, 21, 0.7)' : undefined,
+                }}
+                onClick={() => {
+                  setSelectedGhostId(g.id);
+                  const clip = g.voiceClips[Math.floor(Math.random() * g.voiceClips.length)];
+                  if (clip) soundEngine.playGhostVoice(clip);
+                }}
               >
-                {g.name}
+                {g.isMemorial ? `✦ ${g.name}` : g.name}
               </button>
             ))}
           </div>
+          {(() => {
+            const cur = BLUE_FEATHER_GHOSTS.find((g) => g.id === selectedGhostId);
+            if (!cur) return null;
+            return (
+              <div
+                style={{
+                  padding: '8px 10px',
+                  borderRadius: 8,
+                  marginBottom: 12,
+                  background: cur.isMemorial ? 'rgba(250, 204, 21, 0.1)' : 'rgba(15, 20, 32, 0.65)',
+                  border: cur.isMemorial
+                    ? '1px solid rgba(250, 204, 21, 0.5)'
+                    : '1px solid rgba(148, 163, 184, 0.25)',
+                  fontSize: '0.78rem',
+                  color: '#e2e8f0',
+                }}
+              >
+                <div style={{ fontWeight: 700, color: cur.isMemorial ? '#fde68a' : '#f8fafc', marginBottom: 2 }}>
+                  {cur.isMemorial ? `✦ ${cur.name} — ${cur.title} (In Loving Memory)` : `${cur.name} — ${cur.title}`}
+                </div>
+                <div style={{ fontFamily: 'var(--font-serif)', fontStyle: 'italic', color: '#cbd5e1' }}>
+                  {cur.bio}
+                </div>
+              </div>
+            );
+          })()}
 
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12, flexWrap: 'wrap' }}>
             <span style={{ fontSize: '0.76rem', color: '#cbd5e1' }}>Wager:</span>

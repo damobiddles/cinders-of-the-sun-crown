@@ -82,14 +82,14 @@ export const REALM_CODEX: CodexEntry[] = [
   {
     id: 'ghost_stefan',
     category: 'GHOST',
-    title: 'Stefan Strongblade & the Old Guard',
-    text: 'Stefan, Kagool, and Mellion held the western road during the Sundering. Though long dead, they still test new heroes at The Crooked Raven.',
+    title: 'Stephan Strongblade & the Old Guard',
+    text: 'Stephan Strongblade, Merad Rogmoth, Nowhere Jones, and Mellion held the western road during the Sundering. Alongside Xian behind the hearth-screen, they still welcome new adventurers at The Crooked Raven.',
   },
   {
     id: 'ghost_banjo_liblo',
     category: 'GHOST',
     title: 'Banjo & Liblo’s Wager',
-    text: 'Banjo Bobbynocker’s botched resurrection spell bound half the Inn’s regulars in spectral form—and Liblo still owes everyone gold.',
+    text: 'Banjo Bobbyknocker’s vicious dark sorcery, Joe Blackmagic’s sparks, Caghoooul’s skeletal ravens, Rat Malarion’s nimble fingers, and Stink Tabooger’s reckless charges all live on at The Crooked Raven—and Liblo still swears he never cheats at dice.',
   },
   {
     id: 'bleakmoor_fells',

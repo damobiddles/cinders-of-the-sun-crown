@@ -50,6 +50,7 @@ export const TAVERN_PLAYLIST = [
 ] as const;
 
 const TAVERN_VOICE_CLIPS: string[] = [
+  '/assets/audio/voices/voice-benjamin.mp3',
   '/assets/audio/voices/voice-diana-1.mp3',
   '/assets/audio/voices/voice-diana-2.mp3',
   '/assets/audio/voices/voice-dwight.mp3',

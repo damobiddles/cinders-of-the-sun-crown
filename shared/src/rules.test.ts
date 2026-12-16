@@ -545,12 +545,18 @@ describe('Four Zones & ICRPG Rules Engine', () => {
   });
 
   it('handles The Crooked Raven ghosts, 2d6 Tavern Dice (including Liblo tie-reroll), and Quest auto-tracking', () => {
-    assert.ok(BLUE_FEATHER_GHOSTS.some((g) => g.name === 'Stefan Strongblade'));
-    assert.ok(BLUE_FEATHER_GHOSTS.some((g) => g.name === 'Banjo Bobbynocker'));
+    assert.equal(BLUE_FEATHER_GHOSTS.length, 11);
+    assert.ok(BLUE_FEATHER_GHOSTS.some((g) => g.name === 'Stephan Strongblade'));
+    assert.ok(BLUE_FEATHER_GHOSTS.some((g) => g.name === 'Banjo Bobbyknocker'));
     assert.ok(BLUE_FEATHER_GHOSTS.some((g) => g.name === 'Mellion'));
     assert.ok(BLUE_FEATHER_GHOSTS.some((g) => g.name === 'Liblo'));
-    assert.ok(BLUE_FEATHER_GHOSTS.some((g) => g.name === 'Stink Tabooga'));
-    assert.ok(BLUE_FEATHER_GHOSTS.some((g) => g.name === 'Kagool'));
+    assert.ok(BLUE_FEATHER_GHOSTS.some((g) => g.name === 'Stink Tabooger'));
+    assert.ok(BLUE_FEATHER_GHOSTS.some((g) => g.name === 'Caghoooul'));
+    assert.ok(BLUE_FEATHER_GHOSTS.some((g) => g.name === 'Joe Blackmagic'));
+    assert.ok(BLUE_FEATHER_GHOSTS.some((g) => g.name === 'Rat Malarion'));
+    assert.ok(BLUE_FEATHER_GHOSTS.some((g) => g.name === 'Xian' && g.isMemorial));
+    assert.ok(BLUE_FEATHER_GHOSTS.some((g) => g.name === 'Merad Rogmoth'));
+    assert.ok(BLUE_FEATHER_GHOSTS.some((g) => g.name === 'Nowhere Jones'));
 
     const warrior = makeWarrior();
     // Player rolls 6+6=12 (0.95), Stefan rolls 1+1=2 (0.0) -> Player wins +10g & +1 Hero Coin
