@@ -57,6 +57,7 @@ interface Props {
   onScout: () => void;
   onCamp: () => void;
   onUseWaystone?: () => void;
+  onPayRespects?: (traceId: string) => void;
   onLeaderForceVote?: (optionId?: string) => void;
 }
 
@@ -108,6 +109,7 @@ export const OverlandMap: React.FC<Props> = ({
   onScout,
   onCamp,
   onUseWaystone,
+  onPayRespects,
   onLeaderForceVote,
 }) => {
   const viewportRef = useRef<HTMLDivElement | null>(null);
@@ -446,6 +448,12 @@ export const OverlandMap: React.FC<Props> = ({
                 const lairByHex = new Map(
                   Object.values(overland.pathLairs ?? {}).map((l) => [l.hexId, l] as const)
                 );
+                const traceByHex = new Map<string, NonNullable<OverlandState['hexTraces']>>();
+                for (const tr of overland.hexTraces ?? []) {
+                  const arr = traceByHex.get(tr.hexId) ?? [];
+                  arr.push(tr);
+                  traceByHex.set(tr.hexId, arr);
+                }
                 return Object.values(overland.hexes).map((h) => {
                   const { cx, cy } = hexCenter(h.col, h.row);
                   const isCurrent = h.id === overland.currentHexId;
@@ -455,6 +463,9 @@ export const OverlandMap: React.FC<Props> = ({
                   const isTreasure = treasureSet.has(h.id);
                   const roamingBoss = bossByHex.get(h.id) ?? null;
                   const pathLair = lairByHex.get(h.id) ?? null;
+                  const hexTraces = traceByHex.get(h.id) ?? [];
+                  const hasTombstone = hexTraces.some((t) => t.kind === 'TOMBSTONE');
+                  const hasBossScar = hexTraces.some((t) => t.kind === 'BOSS_SCAR');
                   const hasMajorSite = Boolean(
                     sNode ||
                       dNode ||
@@ -698,6 +709,35 @@ export const OverlandMap: React.FC<Props> = ({
                         >
                           {dNode.name}
                         </text>
+                      </g>
+                    )}
+
+                    {/* Hand-Inked Persistent Traces: Fallen Character Tombstones & Boss Battle Scars */}
+                    {h.visited && (hasTombstone || hasBossScar) && (
+                      <g style={{ pointerEvents: 'none' }}>
+                        {hasBossScar && (
+                          <g transform={`translate(${cx + (hasMajorSite ? -24 : 0)}, ${cy + (hasMajorSite ? -22 : 12)})`}>
+                            <circle
+                              r="8"
+                              fill="rgba(127, 29, 29, 0.22)"
+                              stroke={INK_CRIMSON}
+                              strokeWidth="1.2"
+                              strokeDasharray="2.5 1.5"
+                            />
+                            <path d="M -4 -4 L 4 4 M 4 -4 L -4 4" stroke={INK_CRIMSON} strokeWidth="1.6" strokeLinecap="round" />
+                          </g>
+                        )}
+                        {hasTombstone && (
+                          <g transform={`translate(${cx + (hasMajorSite ? 24 : 0)}, ${cy + (hasMajorSite ? -22 : -10)})`}>
+                            <path
+                              d="M -7 7 L -7 -2 A 7 7 0 0 1 7 -2 L 7 7 Z"
+                              fill="#e5dcc5"
+                              stroke={INK_BLACK}
+                              strokeWidth="1.6"
+                            />
+                            <path d="M 0 -5 L 0 3 M -3 -2 L 3 -2" stroke={INK_BLACK} strokeWidth="1.3" strokeLinecap="round" />
+                          </g>
+                        )}
                       </g>
                     )}
 
@@ -1276,6 +1316,68 @@ export const OverlandMap: React.FC<Props> = ({
               )}
             </>
           )}
+
+          {(() => {
+            const hereTraces = (overland.hexTraces ?? []).filter((t) => t.hexId === currentHex.id);
+            if (hereTraces.length === 0) return null;
+            return (
+              <div style={{ marginTop: 12, display: 'flex', flexDirection: 'column', gap: 8 }}>
+                {hereTraces.map((tr) => (
+                  <div
+                    key={tr.id}
+                    style={{
+                      padding: '8px 10px',
+                      borderRadius: 9,
+                      background:
+                        tr.kind === 'TOMBSTONE'
+                          ? 'rgba(15, 20, 32, 0.85)'
+                          : 'rgba(127, 29, 29, 0.28)',
+                      border:
+                        tr.kind === 'TOMBSTONE'
+                          ? '1px solid rgba(148, 163, 184, 0.45)'
+                          : '1px solid rgba(248, 113, 113, 0.45)',
+                    }}
+                  >
+                    <div
+                      style={{
+                        fontSize: '0.74rem',
+                        fontWeight: 800,
+                        color: tr.kind === 'TOMBSTONE' ? '#e2e8f0' : '#fca5a5',
+                        marginBottom: 2,
+                      }}
+                    >
+                      {tr.kind === 'TOMBSTONE' ? '🪦 Fallen Cairn — ' : '⚔ Battle Scar — '}
+                      {tr.title}
+                    </div>
+                    <div
+                      style={{
+                        fontFamily: 'var(--font-serif)',
+                        fontStyle: 'italic',
+                        fontSize: '0.82rem',
+                        color: '#cbd5e1',
+                        marginBottom: tr.kind === 'TOMBSTONE' && !tr.paidRespects ? 8 : 0,
+                      }}
+                    >
+                      {tr.epitaph}
+                    </div>
+                    {tr.kind === 'TOMBSTONE' && onPayRespects && (
+                      <button
+                        type="button"
+                        className="btn btn-gold"
+                        disabled={Boolean(tr.paidRespects)}
+                        onClick={() => onPayRespects(tr.id)}
+                        style={{ width: '100%', padding: '5px 10px', fontSize: '0.76rem' }}
+                      >
+                        {tr.paidRespects
+                          ? '🕯 Respects Paid ✓'
+                          : '🕯 Pay Respects (+1 Hero Coin)'}
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            );
+          })()}
 
           <div style={{ marginTop: 14, display: 'flex', gap: 6, flexWrap: 'wrap' }}>
             {heroes.map((h) => (

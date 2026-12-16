@@ -84,9 +84,10 @@ export function runCompanionAiTurn(params: {
   round: number;
   terrain?: TerrainType;
   inTheDark?: boolean;
+  bestiaryKills?: Record<string, number>;
   rng?: RngFn;
 }): CombatEvent[] {
-  const { hero, heroes, enemies, roomTarget, round, terrain, inTheDark } = params;
+  const { hero, heroes, enemies, roomTarget, round, terrain, inTheDark, bestiaryKills } = params;
   const rng = params.rng ?? defaultRng;
   const events: CombatEvent[] = [];
 
@@ -211,6 +212,7 @@ export function runCompanionAiTurn(params: {
           round,
           terrain,
           inTheDark,
+          bestiaryKills,
           rng,
         });
         if (res.ok) {
@@ -250,6 +252,7 @@ export function runCompanionAiTurn(params: {
       round,
       terrain,
       inTheDark,
+      bestiaryKills,
       rng,
     });
     if (res.ok) {

@@ -583,6 +583,67 @@ function getHeroEffortBonus(hero: Hero, kind: AbilityKind): number {
   return lootSum + pathMastery + boonEffort + werewolfMelee + (hero.effortBonusLevel ?? 0) + rangerSynergy + clericSynergy - frostPenalty;
 }
 
+export interface BestiaryMasteryInfo {
+  tier: 0 | 1 | 2 | 3;
+  kills: number;
+  label: string;
+  shortBadge: string;
+  traitsRevealed: boolean;
+  atkBonus: number;
+  dmgBonus: number;
+  color: string;
+}
+
+export function getBestiaryMastery(kills: number): BestiaryMasteryInfo {
+  const k = Math.max(0, Math.floor(kills || 0));
+  if (k >= 6) {
+    return {
+      tier: 3,
+      kills: k,
+      label: 'Master Slayer (+1 Atk, +1 DMG)',
+      shortBadge: 'Master Slayer +1/+1',
+      traitsRevealed: true,
+      atkBonus: 1,
+      dmgBonus: 1,
+      color: '#34d399',
+    };
+  }
+  if (k >= 3) {
+    return {
+      tier: 2,
+      kills: k,
+      label: "Hunter's Lore (+1 Atk)",
+      shortBadge: "Hunter's Lore +1 Atk",
+      traitsRevealed: true,
+      atkBonus: 1,
+      dmgBonus: 0,
+      color: '#fbbf24',
+    };
+  }
+  if (k >= 1) {
+    return {
+      tier: 1,
+      kills: k,
+      label: 'Studied (Traits Revealed)',
+      shortBadge: 'Studied',
+      traitsRevealed: true,
+      atkBonus: 0,
+      dmgBonus: 0,
+      color: '#38bdf8',
+    };
+  }
+  return {
+    tier: 0,
+    kills: 0,
+    label: 'Unstudied (Defeat 1 to reveal traits)',
+    shortBadge: '??? Unstudied',
+    traitsRevealed: false,
+    atkBonus: 0,
+    dmgBonus: 0,
+    color: '#94a3b8',
+  };
+}
+
 export function resolveHeroAbility(params: {
   hero: Hero;
   abilityId: string;
@@ -594,9 +655,10 @@ export function resolveHeroAbility(params: {
   bonusEffort?: number;
   terrain?: TerrainType;
   inTheDark?: boolean;
+  bestiaryKills?: Record<string, number>;
   rng?: RngFn;
 }): { ok: true; events: CombatEvent[] } | { ok: false; reason: string } {
-  const { hero, abilityId, targetId, heroes, enemies, roomTarget, round, terrain, inTheDark } = params;
+  const { hero, abilityId, targetId, heroes, enemies, roomTarget, round, terrain, inTheDark, bestiaryKills } = params;
   const rng = params.rng ?? defaultRng;
   const lastStandDmg = isLastStandActive(hero, heroes) ? 2 : 0;
   const extraEffort = (params.bonusEffort ?? 0) + lastStandDmg;
@@ -785,9 +847,13 @@ export function resolveHeroAbility(params: {
     hero.momentumActive = false;
     if (ability.cooldownMax > 0) ability.cooldownRemaining = ability.cooldownMax;
 
+    const laneMastery = chosen.bestiaryId
+      ? getBestiaryMastery(bestiaryKills?.[chosen.bestiaryId] ?? 0)
+      : null;
+    const laneStatBonus = statBonus + (laneMastery?.atkBonus ?? 0);
     const d20 = rollDie(20, rng);
     const isCrit = d20 >= getHeroCritThreshold(hero);
-    const total = d20 + statBonus;
+    const total = d20 + laneStatBonus;
     const isHit = isCrit || (d20 !== 1 && total >= tn);
 
     if (!isHit) {
@@ -903,10 +969,14 @@ export function resolveHeroAbility(params: {
 
   const wasExposed = (target.exposedRounds ?? 0) > 0;
   const effectiveTn = wasExposed ? Math.max(5, tn - 3) : tn;
+  const targetMastery = target.bestiaryId
+    ? getBestiaryMastery(bestiaryKills?.[target.bestiaryId] ?? 0)
+    : null;
+  const effectiveStatBonus = statBonus + (targetMastery?.atkBonus ?? 0);
 
   const d20 = rollDie(20, rng);
   const isCrit = d20 >= getHeroCritThreshold(hero);
-  const total = d20 + statBonus;
+  const total = d20 + effectiveStatBonus;
   const isHit = isCrit || (d20 !== 1 && total >= effectiveTn);
 
   if (!isHit) {
@@ -933,7 +1003,7 @@ export function resolveHeroAbility(params: {
       vfxKind: ability.kind,
       summary: `${hero.name} ${getActionVerbs(ability.kind, ability.name).miss} ${target.name} with ${ability.name} and misses (${total} vs TN ${effectiveTn}).`,
       d20Roll: d20,
-      statBonus,
+      statBonus: effectiveStatBonus,
       targetNumber: effectiveTn,
       isCrit: false,
       isHit: false,
@@ -954,6 +1024,7 @@ export function resolveHeroAbility(params: {
       (ability.bonusDamage ?? 0) +
       exposedPayoff +
       terrainEffortBonus +
+      (targetMastery?.dmgBonus ?? 0) +
       zoneDmgMod +
       extraEffort -
       (target.affix === 'ARMORED' ? 1 : 0)

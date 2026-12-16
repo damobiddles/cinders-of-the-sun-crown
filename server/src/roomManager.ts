@@ -83,6 +83,7 @@ import {
   type GameRoomState,
   type HeroClassId,
   type HeroDraftInput,
+  type HexTraceMarker,
   type DeathMoveChoice,
   type VictoryHeroSummary,
   type LootCard,
@@ -838,6 +839,27 @@ export class RoomManager {
     };
   }
 
+  private stampHexTrace(
+    room: GameRoomState,
+    trace: Omit<HexTraceMarker, 'id' | 'hexId' | 'createdAt'>
+  ): void {
+    if (!room.overland) return;
+    if (!room.overland.hexTraces) room.overland.hexTraces = [];
+    const hexId = room.overland.currentHexId;
+    if (
+      trace.kind === 'BOSS_SCAR' &&
+      room.overland.hexTraces.some((t) => t.hexId === hexId && t.kind === 'BOSS_SCAR' && t.title === trace.title)
+    ) {
+      return;
+    }
+    room.overland.hexTraces.push({
+      id: uid('trc'),
+      hexId,
+      createdAt: Date.now(),
+      ...trace,
+    });
+  }
+
   private applyCombatEnvironment(room: GameRoomState, explicitTerrain?: TerrainType): void {
     let terrain: TerrainType | undefined = explicitTerrain;
     if (!terrain && room.dungeon) {
@@ -946,6 +968,11 @@ export class RoomManager {
             if (recipient) applyLootToHero(recipient, relic);
             const note = `ROAMING TERROR SLAIN: ${boss.name}! +50g Trophy Bounty & ${relic.name} (${relic.rarity ?? 'BLUE'}${exploded ? ' • EXPLODED!' : ''}) awarded to ${recipient?.name ?? 'the party'}!`;
             bMsgs.push(note);
+            this.stampHexTrace(room, {
+              kind: 'BOSS_SCAR',
+              title: boss.name,
+              epitaph: `Slain here on Turn ${room.overland.turnCount ?? 1} — scorched earth marks the battle.`,
+            });
             if (Math.random() < 0.6) {
               this.triggerPathDiscovery(room, boss.name);
             }
@@ -988,6 +1015,11 @@ export class RoomManager {
             bMsgs.push(
               `ACT III COMPLETE — MOTHER GRISELDA BOUND IN IRON! +150g, +120 XP & ${WARD_MASTER_SIGNET.name} awarded to ${recipient?.name ?? 'the party'}!`
             );
+            this.stampHexTrace(room, {
+              kind: 'BOSS_SCAR',
+              title: 'Mother Griselda',
+              epitaph: `Bound in cold iron at the Pendle Witch-Well on Turn ${room.overland.turnCount ?? 1}.`,
+            });
           }
         }
 
@@ -1070,6 +1102,11 @@ export class RoomManager {
           if (room.mode === 'CAMPAIGN' && room.overland) {
             const loc = room.overland.dungeons[room.dungeon.dungeonId];
             if (loc) loc.cleared = true;
+            this.stampHexTrace(room, {
+              kind: 'BOSS_SCAR',
+              title: `${loc?.name ?? 'Dungeon'} Cleared`,
+              epitaph: `Conquered on Turn ${room.overland.turnCount ?? 1}. Silence holds over the entrance.`,
+            });
             this.triggerPathDiscovery(room, loc?.name ?? 'Dungeon Boss');
             const qMsgs = advanceQuestsOnDungeonClear(room.overland, room.dungeon.dungeonId);
             const bDungeonMsgs = advanceBountiesOnDungeonClear(room.overland, room.dungeon.dungeonId);
@@ -1330,6 +1367,12 @@ export class RoomManager {
     if (res.memorial) {
       if (!room.memorialHall) room.memorialHall = [];
       room.memorialHall.unshift(res.memorial);
+      this.stampHexTrace(room, {
+        kind: 'TOMBSTONE',
+        title: `${hero.name} (Lv ${hero.level ?? 1} ${hero.classId.charAt(0) + hero.classId.slice(1).toLowerCase()})`,
+        epitaph: `Fell to ${room.pendingFateRolls.killerName} on Turn ${room.overland?.turnCount ?? 1}.`,
+        classId: hero.classId,
+      });
       const survivors = room.heroes.filter((h) => h.id !== hero.id && !h.isDead);
       if (survivors.length > 0 && (hero.gold ?? 0) > 0) {
         survivors[0].gold = (survivors[0].gold ?? 0) + (hero.gold ?? 0);
@@ -1448,6 +1491,12 @@ export class RoomManager {
     if (res.memorial) {
       if (!room.memorialHall) room.memorialHall = [];
       room.memorialHall.unshift(res.memorial);
+      this.stampHexTrace(room, {
+        kind: 'TOMBSTONE',
+        title: `${hero.name} (Lv ${hero.level ?? 1} ${hero.classId.charAt(0) + hero.classId.slice(1).toLowerCase()})`,
+        epitaph: `Fell to ${pending.killerName} on Turn ${room.overland?.turnCount ?? 1}.`,
+        classId: hero.classId,
+      });
       // Transfer fallen hero's gold pouch to surviving party members
       const survivors = room.heroes.filter((h) => h.id !== hero.id && !h.isDead);
       if (survivors.length > 0 && (hero.gold ?? 0) > 0) {
@@ -1641,6 +1690,7 @@ export class RoomManager {
       bonusEffort: isSurge ? 2 : 0,
       terrain: room.room.terrain,
       inTheDark: room.room.inTheDark,
+      bestiaryKills: room.overland?.bestiaryKills,
     });
     if (!res.ok) return res;
     if (isSurge) {
@@ -1911,6 +1961,7 @@ export class RoomManager {
         round: room.room.round,
         terrain: room.room.terrain,
         inTheDark: room.room.inTheDark,
+        bestiaryKills: room.overland?.bestiaryKills,
       });
       appendLog(room, ...events);
       const hasClash = events.some(
@@ -2871,6 +2922,49 @@ export class RoomManager {
     appendLog(room, res.event);
     saveCampaignToDisk(room);
     return { ok: true, room, settlementName: res.settlement.name };
+  }
+
+  overlandPayRespects(
+    roomCode: string,
+    playerId: string,
+    traceId: string
+  ): { ok: true; room: GameRoomState; heroId: string; title: string } | { ok: false; reason: string } {
+    const room = this.getRoom(roomCode);
+    if (!room || room.phase !== 'OVERLAND' || !room.overland) {
+      return { ok: false, reason: 'Not on the overland map.' };
+    }
+    if (!room.players.some((p) => p.playerId === playerId)) {
+      return { ok: false, reason: 'Player not in room.' };
+    }
+    const trace = (room.overland.hexTraces ?? []).find(
+      (t) => t.id === traceId && t.hexId === room.overland!.currentHexId && t.kind === 'TOMBSTONE'
+    );
+    if (!trace) return { ok: false, reason: 'No fallen character tombstone found here.' };
+    if (trace.paidRespects) {
+      return { ok: false, reason: 'Your party has already paid respects at this cairn.' };
+    }
+    const living = room.heroes.filter((h) => !h.isDead && h.hp > 0);
+    const beneficiary =
+      living.find((h) => this.canControlHero(room, playerId, h.id) && h.heroCoins < 3) ??
+      living.find((h) => h.heroCoins < 3) ??
+      living[0];
+    if (!beneficiary) return { ok: false, reason: 'No living character available.' };
+
+    trace.paidRespects = true;
+    beneficiary.heroCoins = Math.min(3, (beneficiary.heroCoins ?? 0) + 1);
+    const summary = `🕯 ${beneficiary.name} pays respects at ${trace.title}'s cairn (+1 Hero Coin).`;
+    room.overland.overlandLog.push(summary);
+    appendLog(room, {
+      id: uid('evt'),
+      timestamp: Date.now(),
+      round: 1,
+      actorId: beneficiary.id,
+      actorName: beneficiary.name,
+      actorSide: 'HERO',
+      summary,
+    });
+    saveCampaignToDisk(room);
+    return { ok: true, room, heroId: beneficiary.id, title: trace.title };
   }
 
   innPlayDice(

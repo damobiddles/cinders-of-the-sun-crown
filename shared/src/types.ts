@@ -583,6 +583,17 @@ export interface BountyState {
   status: GhostQuestStatus;
 }
 
+export interface HexTraceMarker {
+  id: string;
+  hexId: string;
+  kind: 'TOMBSTONE' | 'BOSS_SCAR';
+  title: string;
+  epitaph: string;
+  classId?: HeroClassId;
+  paidRespects?: boolean;
+  createdAt: number;
+}
+
 export interface OverlandState {
   cols: number;
   rows: number;
@@ -622,6 +633,8 @@ export interface OverlandState {
   expeditionStreak?: number;
   /** Party Torches & Rations (0..8): fuels Make Camp & dark frontier marches */
   supplies?: number;
+  /** Persistent Fallen Character Tombstones & Boss Battle Scars stamped onto the parchment map */
+  hexTraces?: HexTraceMarker[];
 }
 
 export interface ShopItem {

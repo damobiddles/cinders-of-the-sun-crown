@@ -625,6 +625,20 @@ io.on('connection', (socket) => {
     }
   );
 
+  socket.on(
+    'overland:payRespects',
+    (
+      payload: { traceId: string },
+      cb?: (r: { ok: boolean; error?: string; heroId?: string; title?: string }) => void
+    ) => {
+      if (!boundRoom || !boundPlayerId) return;
+      const res = rooms.overlandPayRespects(boundRoom, boundPlayerId, payload?.traceId);
+      if (!res.ok) return cb?.({ ok: false, error: res.reason });
+      cb?.({ ok: true, heroId: res.heroId, title: res.title });
+      io.to(res.room.roomCode).emit('room:state', publicRoom(res.room));
+    }
+  );
+
   socket.on('overland:enterPathLair', (cb?: (r: { ok: boolean; error?: string }) => void) => {
     if (!boundRoom || !boundPlayerId) return;
     const res = rooms.overlandEnterPathLair(boundRoom, boundPlayerId);

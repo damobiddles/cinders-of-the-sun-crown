@@ -8,6 +8,7 @@ import {
   canMoveHeroToZone,
   getActiveZoneSynergy,
   getBattleEscalation,
+  getBestiaryMastery,
   getEffectiveAC,
   getHeroStat,
   getValidEnemyTargetsForHero,
@@ -49,6 +50,7 @@ interface Props {
   roundNumber?: number;
   terrain?: TerrainType;
   inTheDark?: boolean;
+  bestiaryKills?: Record<string, number>;
   activeHero: Hero | null;
   activeEnemyId: string | null;
   underAttackUnitId?: string | null;
@@ -77,6 +79,7 @@ export const BattlefieldBoard: React.FC<Props> = React.memo(({
   roundNumber = 1,
   terrain,
   inTheDark = false,
+  bestiaryKills,
   activeHero,
   activeEnemyId,
   underAttackUnitId,
@@ -154,10 +157,14 @@ export const BattlefieldBoard: React.FC<Props> = React.memo(({
     if (!activeHero || !effectiveEnemyAbility) return null;
     const escalation = getBattleEscalation(roundNumber);
     const momentum = activeHero.momentumActive ? 1 : 0;
+    const mastery = enemy.bestiaryId
+      ? getBestiaryMastery(bestiaryKills?.[enemy.bestiaryId] ?? 0)
+      : null;
     const statVal =
       getHeroStat(activeHero, effectiveEnemyAbility.stat) +
       escalation +
       momentum +
+      (mastery?.atkBonus ?? 0) +
       (inTheDark ? -1 : 0) +
       (activeHero.classId === 'MAGE' &&
       activeHero.zone === 'RANGED' &&
@@ -182,7 +189,11 @@ export const BattlefieldBoard: React.FC<Props> = React.memo(({
       (isExposed || enemy.hp <= Math.floor(enemy.maxHp * 0.5))
         ? effectiveEnemyAbility.exposedBonusDamage
         : 0;
-    const totalMod = zoneDmgMod + (effectiveEnemyAbility.bonusDamage ?? 0) + payoffMod;
+    const totalMod =
+      zoneDmgMod +
+      (effectiveEnemyAbility.bonusDamage ?? 0) +
+      payoffMod +
+      (mastery?.dmgBonus ?? 0);
     const dmgModStr = totalMod > 0 ? `+${totalMod}` : totalMod < 0 ? `${totalMod}` : '';
     return {
       hitPct,
@@ -605,25 +616,67 @@ export const BattlefieldBoard: React.FC<Props> = React.memo(({
                         ⚠ ZONE AoE
                       </span>
                     )}
-                    {e.traits?.map((t) => {
-                      const meta = ENEMY_TRAIT_META[t];
+                    {(() => {
+                      const mastery = e.bestiaryId
+                        ? getBestiaryMastery(bestiaryKills?.[e.bestiaryId] ?? 0)
+                        : null;
+                      const showTraits = !mastery || mastery.traitsRevealed;
                       return (
-                        <span
-                          key={t}
-                          className="badge"
-                          title={meta.description}
-                          style={{
-                            background: 'rgba(15, 20, 32, 0.72)',
-                            border: `1px solid ${meta.color}66`,
-                            color: meta.color,
-                            fontSize: '0.64rem',
-                            padding: '1px 6px',
-                          }}
-                        >
-                          {meta.icon} {meta.short}
-                        </span>
+                        <>
+                          {mastery && mastery.tier >= 2 && (
+                            <span
+                              className="badge"
+                              title={`Bestiary Mastery (${mastery.kills} slain): ${mastery.label}`}
+                              style={{
+                                background: 'rgba(15, 20, 32, 0.85)',
+                                border: `1px solid ${mastery.color}99`,
+                                color: mastery.color,
+                                fontSize: '0.62rem',
+                                fontWeight: 800,
+                                padding: '1px 6px',
+                              }}
+                            >
+                              📖 {mastery.shortBadge}
+                            </span>
+                          )}
+                          {!showTraits && (e.traits?.length ?? 0) > 0 ? (
+                            <span
+                              className="badge"
+                              title="Unstudied creature: defeat 1 of this type to unlock its monster traits and tactical intel."
+                              style={{
+                                background: 'rgba(15, 20, 32, 0.72)',
+                                border: '1px solid rgba(148, 163, 184, 0.45)',
+                                color: '#94a3b8',
+                                fontSize: '0.64rem',
+                                padding: '1px 6px',
+                              }}
+                            >
+                              ??? Unstudied
+                            </span>
+                          ) : (
+                            e.traits?.map((t) => {
+                              const meta = ENEMY_TRAIT_META[t];
+                              return (
+                                <span
+                                  key={t}
+                                  className="badge"
+                                  title={meta.description}
+                                  style={{
+                                    background: 'rgba(15, 20, 32, 0.72)',
+                                    border: `1px solid ${meta.color}66`,
+                                    color: meta.color,
+                                    fontSize: '0.64rem',
+                                    padding: '1px 6px',
+                                  }}
+                                >
+                                  {meta.icon} {meta.short}
+                                </span>
+                              );
+                            })
+                          )}
+                        </>
                       );
-                    })}
+                    })()}
                   </div>
                 )}
                 <div className="hp-bar-track" aria-hidden="true">

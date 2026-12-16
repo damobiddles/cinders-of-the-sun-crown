@@ -48,6 +48,7 @@ import {
   getActiveZoneSynergy,
   getAverageGearScore,
   getBattleEscalation,
+  getBestiaryMastery,
   getDangerRingFromHub,
   getDangerRingRewardMult,
   getEffectiveAC,
@@ -56,6 +57,7 @@ import {
   getHeroStat,
   getSalvageYield,
   infuseMasterworkRider,
+  pickCharacterBark,
   reforgeItemSuffix,
   rollCascadingRarity,
   rollLootDraftChoicesForHero,
@@ -2100,5 +2102,84 @@ describe('Four Zones & ICRPG Rules Engine', () => {
     assert.equal(cold.ambushed, false);
     assert.equal(overland.supplies, 0);
     assert.equal(warrior.hp, 6);
+  });
+
+  it('supports 3-Tier Bestiary Knowledge Mastery (+1 Atk / +1 DMG) and context-sensitive Character Barks', () => {
+    // 1. 3-Tier Bestiary Mastery thresholds
+    const t0 = getBestiaryMastery(0);
+    assert.equal(t0.tier, 0);
+    assert.equal(t0.traitsRevealed, false);
+    assert.equal(t0.atkBonus, 0);
+
+    const t1 = getBestiaryMastery(1);
+    assert.equal(t1.tier, 1);
+    assert.equal(t1.traitsRevealed, true);
+    assert.equal(t1.atkBonus, 0);
+
+    const t2 = getBestiaryMastery(3);
+    assert.equal(t2.tier, 2);
+    assert.equal(t2.atkBonus, 1);
+    assert.equal(t2.dmgBonus, 0);
+
+    const t3 = getBestiaryMastery(6);
+    assert.equal(t3.tier, 3);
+    assert.equal(t3.atkBonus, 1);
+    assert.equal(t3.dmgBonus, 1);
+
+    // 2. Combat roll applies Master Slayer (+1 Atk & +1 DMG) when bestiaryKills >= 6
+    const warrior = makeWarrior();
+    warrior.zone = 'FORWARD';
+    const eUnstudied = createEnemyFromBestiary('goblin_raider');
+    eUnstudied.zone = 'ENEMY_FRONTLINE';
+    eUnstudied.hp = 20;
+    eUnstudied.maxHp = 20;
+
+    const eMastered = createEnemyFromBestiary('goblin_raider');
+    eMastered.zone = 'ENEMY_FRONTLINE';
+    eMastered.hp = 20;
+    eMastered.maxHp = 20;
+
+    const bKey = eMastered.bestiaryId ?? 'goblin_raider';
+    warrior.actionRemaining = 1;
+    const res0 = resolveHeroAbility({
+      hero: warrior,
+      abilityId: warrior.abilities[0].id,
+      targetId: eUnstudied.id,
+      heroes: [warrior],
+      enemies: [eUnstudied],
+      roomTarget: 10,
+      round: 1,
+      bestiaryKills: { [bKey]: 0 },
+      rng: seqRng([0.7, 0.5]),
+    });
+    assert.equal(res0.ok, true);
+
+    warrior.actionRemaining = 1;
+    const res6 = resolveHeroAbility({
+      hero: warrior,
+      abilityId: warrior.abilities[0].id,
+      targetId: eMastered.id,
+      heroes: [warrior],
+      enemies: [eMastered],
+      roomTarget: 10,
+      round: 1,
+      bestiaryKills: { [bKey]: 6 },
+      rng: seqRng([0.7, 0.5]),
+    });
+    assert.equal(res6.ok, true);
+    assert.equal(
+      eMastered.hp,
+      eUnstudied.hp - 1,
+      'Master Slayer (6+ kills) must deal +1 bonus damage over Unstudied'
+    );
+
+    // 3. Context-sensitive Character Barks across regions & triggers
+    for (const reg of WORLD_REGIONS) {
+      const bark = pickCharacterBark('REGION_ENTER', warrior, reg.id, () => 0);
+      assert.ok(bark.length > 5, `Bark missing for region ${reg.id}`);
+    }
+    assert.ok(pickCharacterBark('LOW_SUPPLIES', makeRanger(), undefined, () => 0).length > 5);
+    assert.ok(pickCharacterBark('TOMBSTONE', makeCleric(), undefined, () => 0).length > 5);
+    assert.ok(pickCharacterBark('PAY_RESPECTS', makeMage(), undefined, () => 0).length > 5);
   });
 });
