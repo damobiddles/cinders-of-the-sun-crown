@@ -18,6 +18,7 @@ import {
 } from '@four-zones/shared';
 import { soundEngine } from '../audio/soundEngine.ts';
 import { HeroBuilderModal } from './HeroBuilderModal.tsx';
+import { WickSeasonalBanner } from './WickSeasonalBanner.tsx';
 import {
   Beer,
   Coins,
@@ -188,6 +189,9 @@ export const TownHubModal: React.FC<Props> = ({
             </button>
           </div>
         </div>
+
+        {/* Living Seasonal Hero Banner for Wick */}
+        {isHub && !inCrookedRaven && <WickSeasonalBanner />}
 
         {/* Building Tabs (hidden inside The Crooked Raven) */}
         {!inCrookedRaven && settlement && (

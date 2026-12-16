@@ -21,6 +21,13 @@ import {
 } from 'lucide-react';
 import { getHeroPortrait } from '../assets/artMap.ts';
 import { soundEngine } from '../audio/soundEngine.ts';
+import {
+  SEASON_OVERRIDE_OPTIONS,
+  loadSeasonOverride,
+  resolveActiveSeason,
+  saveSeasonOverride,
+  type WickSeasonOverride,
+} from '../utils/wickSeasons.ts';
 
 interface Props {
   heroes: Hero[];
@@ -73,8 +80,15 @@ export const CrookedRavenLounge: React.FC<Props> = ({
   onBuyGhostRound,
   onLeave,
 }) => {
-  const [bgSrc, setBgSrc] = useState('/assets/art/crooked-raven.webp');
+  const [seasonOverride, setSeasonOverride] = useState<WickSeasonOverride>(() => loadSeasonOverride());
+  const activeSeason = resolveActiveSeason(seasonOverride);
+  const [bgSrc, setBgSrc] = useState(activeSeason.ravenImageSrc);
   const [videoFailed, setVideoFailed] = useState(false);
+
+  useEffect(() => {
+    setBgSrc(activeSeason.ravenImageSrc);
+    setVideoFailed(false);
+  }, [activeSeason.ravenImageSrc, activeSeason.ravenVideoSrc]);
   const prefersReducedMotion =
     typeof window !== 'undefined' &&
     Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
@@ -258,11 +272,12 @@ export const CrookedRavenLounge: React.FC<Props> = ({
         overflow: 'hidden',
       }}
     >
-      {/* Living Ambient Tavern Video Loop (with static fallback only if reduced-motion or video error) */}
+      {/* Living Ambient Tavern Video Loop (Seasonal auto-upgrade + instant .webp fallback) */}
       {!prefersReducedMotion && !videoFailed ? (
         <video
+          key={activeSeason.ravenVideoSrc}
           className="crooked-raven-video"
-          src="/assets/art/crooked-raven-loop.mp4"
+          src={activeSeason.ravenVideoSrc}
           autoPlay
           loop
           muted
@@ -274,7 +289,7 @@ export const CrookedRavenLounge: React.FC<Props> = ({
         <img
           className="crooked-raven-video"
           src={bgSrc}
-          alt="The Crooked Raven Tavern"
+          alt={`The Crooked Raven Tavern (${activeSeason.label})`}
           onError={() => {
             if (bgSrc !== '/assets/art/crooked-raven.webp') {
               setBgSrc('/assets/art/crooked-raven.webp');
@@ -354,6 +369,26 @@ export const CrookedRavenLounge: React.FC<Props> = ({
           </h1>
           <div style={{ fontSize: '0.76rem', color: '#cbd5e1', fontStyle: 'italic' }}>
             Pull up a stool, listen to old friends chatter by the hearth, and roll the bones.
+          </div>
+          <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginTop: 8 }}>
+            {SEASON_OVERRIDE_OPTIONS.map((opt) => {
+              const active = seasonOverride === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  className={`btn ${active ? 'btn-gold' : ''}`}
+                  style={{ padding: '2px 7px', fontSize: '0.65rem', minHeight: 22 }}
+                  onClick={() => {
+                    setSeasonOverride(opt.id);
+                    saveSeasonOverride(opt.id);
+                  }}
+                  title={`Preview ${opt.label} season`}
+                >
+                  {opt.icon} {opt.label}
+                </button>
+              );
+            })}
           </div>
         </div>
 
