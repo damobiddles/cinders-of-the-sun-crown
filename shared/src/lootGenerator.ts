@@ -207,7 +207,7 @@ const PREFIXES: PrefixDef[] = [
   { name: 'Blazing', lore: 'Warm with Caldera embers.', tags: ['MELEE', 'BALLISTIC', 'MAGIC', 'CRIT'], apply: (c, t) => { c.effortBonus = (c.effortBonus ?? 0) + Math.max(1, t); } },
   { name: 'Vampiric', lore: 'Drinks vitality on impact.', tags: ['MELEE', 'BALLISTIC', 'VAMP'], apply: (c, t) => { c.lifestealOnHit = (c.lifestealOnHit ?? 0) + (t >= 3 ? 2 : 1); } },
   { name: 'Frostbitten', lore: 'Chilled in Frostpeak’s winds.', tags: ['TANK', 'MAGIC', 'MELEE'], apply: (c, t) => { c.acBonus = (c.acBonus ?? 0) + 1; c.effortBonus = (c.effortBonus ?? 0) + Math.max(1, t - 1); } },
-  { name: 'Dawn-Blessed', lore: 'Sanctified at Alderhold’s altar.', tags: ['HEAL', 'WIS'], apply: (c, t) => { c.healBonus = (c.healBonus ?? 0) + Math.max(1, t); } },
+  { name: 'Dawn-Blessed', lore: 'Sanctified at Wick’s altar.', tags: ['HEAL', 'WIS'], apply: (c, t) => { c.healBonus = (c.healBonus ?? 0) + Math.max(1, t); } },
   { name: 'Shadowed', lore: 'Favored by Briarwood scouts.', tags: ['BALLISTIC', 'DEX'], apply: (c, t) => { addStat(c, 'DEX', Math.max(1, Math.ceil(t / 2))); } },
   { name: 'Titanic', lore: 'Heavy with dwarven iron.', tags: ['MELEE', 'STR', 'TANK'], apply: (c, t) => { addStat(c, 'STR', Math.max(1, Math.ceil(t / 2))); } },
   { name: 'Ashen', lore: 'Recovered from Watchtower Ashenfell.', tags: ['MELEE', 'BALLISTIC', 'MAGIC', 'HEAL'], apply: (c, t) => { c.effortBonus = (c.effortBonus ?? 0) + Math.max(1, t); } },

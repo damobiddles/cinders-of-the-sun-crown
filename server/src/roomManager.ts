@@ -579,7 +579,7 @@ export class RoomManager {
           round: 1,
           actorName: 'AI Game Master',
           actorSide: 'GM',
-          summary: 'Realm Campaign begun in Alderhold! Explore the hex map, visit towns, and conquer all 4 Dungeons.',
+          summary: 'Realm Campaign begun in Wick! Explore the hex map, visit towns, and conquer the realm’s Dungeons.',
         },
       ];
       saveCampaignToDisk(room);
@@ -1436,7 +1436,7 @@ export class RoomManager {
       room.heroes.push(
         createHeroFromDraft(
           {
-            name: `${hostPlayer?.name ?? 'Alderhold'}'s Heir`,
+            name: `${hostPlayer?.name ?? 'Wick'}'s Heir`,
             classId: 'WARRIOR',
             portraitId: 'warrior-1',
             bonusStat1: 'STR',
@@ -1562,7 +1562,7 @@ export class RoomManager {
       const hostPlayer = room.players.find((p) => p.isHost) ?? room.players[0];
       const recruit = createHeroFromDraft(
         {
-          name: `${hostPlayer?.name ?? 'Alderhold'}'s Heir`,
+          name: `${hostPlayer?.name ?? 'Wick'}'s Heir`,
           classId: 'WARRIOR',
           portraitId: 'warrior-1',
           bonusStat1: 'STR',
@@ -1591,7 +1591,7 @@ export class RoomManager {
       room.overland.expeditionStreak = 0;
       room.overland.supplies = Math.max(room.overland.supplies ?? 0, 4);
       room.phase = 'OVERLAND';
-      const note = `Dawn-Wardens dragged the fallen party back to Alderhold Temple (-${totalToll}g rescue toll). Survivors wake at 50% HP.`;
+      const note = `Dawn-Wardens dragged the fallen party back to Wick Temple (-${totalToll}g rescue toll). Survivors wake at 50% HP.`;
       room.overland.overlandLog.push(note);
       appendLog(room, {
         id: uid('evt'),

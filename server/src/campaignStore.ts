@@ -48,7 +48,13 @@ export function loadCampaignFromDisk(roomCode: string): GameRoomState | null {
   if (!fs.existsSync(filePath)) return null;
   try {
     const raw = fs.readFileSync(filePath, 'utf8');
-    return JSON.parse(raw) as GameRoomState;
+    const parsed = JSON.parse(raw) as GameRoomState;
+    // Migrate legacy hub town display name ("Alderhold") -> "Wick (Hub Town)"
+    const hub = parsed.overland?.settlements?.alderhold;
+    if (hub && hub.name.includes('Alderhold')) {
+      hub.name = 'Wick (Hub Town)';
+    }
+    return parsed;
   } catch {
     return null;
   }

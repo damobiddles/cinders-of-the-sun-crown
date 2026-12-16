@@ -1774,7 +1774,7 @@ export default function App() {
             </h2>
             {room.phase === 'DEFEAT' && (
               <p style={{ margin: '0 0 14px', fontSize: '0.88rem', color: '#cbd5e1' }}>
-                Unconscious companions can be dragged back to Alderhold Temple (50% HP, -25% rescue gold toll). Any hero who crossed the veil is remembered in The Crooked Raven.
+                Unconscious companions can be dragged back to Wick Temple (50% HP, -25% rescue gold toll). Any fallen character is remembered in the Memorial Hall.
               </p>
             )}
             <div style={{ display: 'flex', justifyContent: 'center', gap: 10, flexWrap: 'wrap' }}>
@@ -1789,7 +1789,7 @@ export default function App() {
                     })
                   }
                 >
-                  Regroup at Alderhold (-25% Gold Toll)
+                  Regroup at Wick (-25% Gold Toll)
                 </button>
               )}
               <button

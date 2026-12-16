@@ -214,7 +214,7 @@ export const TownHubModal: React.FC<Props> = ({
             <div className="parchment-card" style={{ padding: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
               <div style={{ maxWidth: 640 }}>
                 <h3 style={{ margin: '0 0 4px' }}>
-                  {isHub ? 'The Gilded Tankard (Alderhold)' : `${settlement.name} Tavern`}
+                  {isHub ? 'The Gilded Tankard (Wick)' : `${settlement.name} Tavern`}
                 </h3>
                 <div style={{ fontSize: '0.86rem', color: '#e2e8f0', fontFamily: 'var(--font-serif)', marginBottom: 6 }}>
                   {settlement.description}

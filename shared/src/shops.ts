@@ -2,7 +2,7 @@ import type { Hero, ShopItem } from './types.js';
 import { addPotionToHero, applyLootToHero } from './rules.js';
 
 export const PUB_RUMORS: string[] = [
-  '“Watchtower Ashenfell lies northeast of Alderhold—Valkor’s dead still guard the Shattered Gate.”',
+  '“Watchtower Ashenfell lies northeast of Wick—Valkor’s dead still guard the Shattered Gate.”',
   '“Smugglers say the Sunken Vault of Mirehold hides an ancient Tide-Crown beneath the southern swamp.”',
   '“Miners fled Frostpeak Caverns in the north after waking the Crystal Wyrm.”',
   '“Only seasoned heroes (Lv 8+) survive the Caldera of the Ember Lord in the eastern volcano!”',

@@ -418,7 +418,7 @@ export const FateRollModal: React.FC<Props> = React.memo(({
             onClick={onFinish}
           >
             {pending.context === 'DEFEAT'
-              ? 'Regroup Survivors at Alderhold (-25% Gold Toll)'
+              ? 'Regroup Survivors at Wick (-25% Gold Toll)'
               : 'Continue Adventure'}{' '}
             <ArrowRight size={16} />
           </button>

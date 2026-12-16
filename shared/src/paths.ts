@@ -472,7 +472,7 @@ export const PATH_CATALOG: Record<PathId, PathDefinition> = {
         pieceIndex: 2,
         name: 'Sun-Crest Medallion',
         description: '+1 AC & +1 CON',
-        lore: 'Stamped from the same gold as Alderhold’s inner gate.',
+        lore: 'Stamped from the same gold as Wick’s inner gate.',
         acBonus: 1,
         statBonus: { CON: 1 },
       },

@@ -266,7 +266,7 @@ export function digBuriedTreasure(params: {
 }
 
 const CAMPFIRE_BANTER = [
-  'Around the crackling embers, the party shares dried rations and swaps tales of Alderhold.',
+  'Around the crackling embers, the party shares dried rations and swaps tales of Wick.',
   'Sparks drift into the violet night sky as blades are whetted and wounds bound.',
   'Someone hums a tavern tune from The Crooked Raven; even the wilds seem to quiet for an hour.',
   'The night watch passes peacefully under a pale crescent moon. Dawn breaks crisp and clear.',

@@ -11,10 +11,10 @@ export type BarkTrigger =
 
 const REGION_BARKS: Record<string, Record<HeroClassId, string[]>> = {
   ALDERHOLD_HEARTLANDS: {
-    WARRIOR: ['Good stone under our boots again.', 'Alderhold’s watchfires aren’t far.'],
+    WARRIOR: ['Good stone under our boots again.', 'Wick’s watchfires aren’t far.'],
     RANGER: ['Clear trails and quiet hedgerows — enjoy it while it lasts.', 'Tracks are mostly merchant carts here.'],
     MAGE: ['The ley-lines settle in the Heartlands.', 'Even the air smells less of sulfur here.'],
-    CLERIC: ['May the Dawn’s peace hold over these roads.', 'The bells of Alderhold carry on the wind.'],
+    CLERIC: ['May the Dawn’s peace hold over these roads.', 'The bells of Wick carry on the wind.'],
   },
   SYLVANREACH: {
     WARRIOR: ['Too quiet beneath these pale boughs. Keep shields up.', 'Elven masonry… older than any keep I’ve marched.'],

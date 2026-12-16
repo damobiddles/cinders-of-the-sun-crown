@@ -39,13 +39,13 @@ export const OVERLAND_COLS = 32;
 export const OVERLAND_ROWS = 26;
 export const NORTH_OFFSET = 4;
 export const WEST_OFFSET = 4;
-export const HUB_COL = 9 + WEST_OFFSET; // 13 (Alderhold Hub)
-export const HUB_ROW = 10 + NORTH_OFFSET; // 14 (Alderhold Hub)
+export const HUB_COL = 9 + WEST_OFFSET; // 13 (Wick Hub)
+export const HUB_ROW = 10 + NORTH_OFFSET; // 14 (Wick Hub)
 
 export const WORLD_REGIONS: WorldRegionDef[] = [
   {
     id: 'ALDERHOLD_HEARTLANDS',
-    name: 'Alderhold Heartlands',
+    name: 'Wick Heartlands',
     subtitle: 'Walled Lake-Roads & Sanctuary',
     centerCol: 14,
     centerRow: 14,
@@ -308,7 +308,7 @@ export function buildOverlandState(): OverlandState {
   const settlementsList: SettlementNode[] = [
     {
       id: 'alderhold',
-      name: 'Alderhold (Hub Town)',
+      name: 'Wick (Hub Town)',
       isHub: true,
       hexId: hexId(9, 10),
       description:
@@ -586,7 +586,7 @@ export function buildOverlandState(): OverlandState {
     activeRoamingBossId: null,
     seenEventIds: [],
     overlandLog: [
-      'Your party gathers in Alderhold, the walled hub town of the realm. March outward to chart the wilds — or head north past Stonehelm Hold into the haunted Witch-Fells of The Bleakmoor!',
+      'Your party gathers in Wick, the walled hub town of the realm. March outward to chart the wilds — or head north past Stonehelm Hold into the haunted Witch-Fells of The Bleakmoor!',
     ],
     activeSettlementId: null,
     pendingEvent: null,

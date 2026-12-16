@@ -17,19 +17,19 @@ export const REALM_CODEX: CodexEntry[] = [
     id: 'history_humanity_alone',
     category: 'HISTORY',
     title: 'Humanity Stands Alone',
-    text: 'After the Sundering, the elder races—elves, dwarves, halflings, and older folk—were driven out into the far reaches of the realm: the deep boughs, high crags, and sunken mires. Though they rarely set foot near Alderhold, scouts and warbands are still encountered out in the wilds.',
+    text: 'After the Sundering, the elder races—elves, dwarves, halflings, and older folk—were driven out into the far reaches of the realm: the deep boughs, high crags, and sunken mires. Though they rarely set foot near Wick, scouts and warbands are still encountered out in the wilds.',
   },
   {
     id: 'settlement_alderhold',
     category: 'SETTLEMENT',
-    title: 'Alderhold, Last Bastion',
-    text: 'Built around an intact shard of the Sun-Crown, Alderhold’s walls still turn back the ash-wind while mercenaries, priests, and hedge wizards prepare.',
+    title: 'Wick, Last Bastion',
+    text: 'Built around an intact shard of the Sun-Crown, Wick’s walls still turn back the ash-wind while mercenaries, priests, and hedge wizards prepare.',
   },
   {
     id: 'settlement_briarwood',
     category: 'SETTLEMENT',
     title: 'Briarwood Hamlet',
-    text: 'Loggers here fell ancient iron-pines to shore up Alderhold’s gates, though whispers say old druid shrines still glow beneath the roots.',
+    text: 'Loggers here fell ancient iron-pines to shore up Wick’s gates, though whispers say old druid shrines still glow beneath the roots.',
   },
   {
     id: 'settlement_saltwatch',

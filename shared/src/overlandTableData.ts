@@ -45,7 +45,7 @@ export const ATMOSPHERIC_FLAVOR_BY_TERRAIN: Record<TerrainType, string[]> = {
   ROAD: [
     'Worn cobblestones peek through the weeds along the old Imperial highroad.',
     'A milestone carved with the Sun-Crown still stands beside a crumbling toll-arch.',
-    'Fresh wagon ruts head toward Alderhold — proof that human trade still endures.',
+    'Fresh wagon ruts head toward Wick — proof that human trade still endures.',
   ],
   GRASSLAND: [
     'Tall amber grass ripples like a sea beneath a wide, storm-bruised sky.',
@@ -129,7 +129,7 @@ export const JACKPOT_EVENTS: OverlandTableTemplate[] = [
   {
     id: 'jackpot_sunken_treasury',
     kind: 'JACKPOT',
-    title: 'Lost Pay-Wagon of Alderhold',
+    title: 'Lost Pay-Wagon of Wick',
     subtitle: 'Jackpot Windfall (Critical 01–02)',
     prose:
       'Tangled in thorn-briars sits an iron-plated royal pay-wagon lost during the Sundering. Its seals are unbroken, and a wax-wrapped map still lies beside the driver’s lantern.',
@@ -402,7 +402,7 @@ export const STORY_AND_OMEN_EVENTS: OverlandTableTemplate[] = [
     title: 'Fallen Dawnwatch Standard',
     subtitle: 'History of the First Seal',
     prose:
-      'A tattered gold-and-slate pennant clings to a broken lance. Scratched into the steel are twelve human names — the rearguard who held this pass so refugees could reach Alderhold.',
+      'A tattered gold-and-slate pennant clings to a broken lance. Scratched into the steel are twelve human names — the rearguard who held this pass so refugees could reach Wick.',
     choices: [
       { id: 'salute', label: 'Salute & Tend the Cairn', hint: 'Every hero gains +1 Hero Coin' },
       { id: 'salvage', label: 'Salvage Their War-Chest', hint: 'Gain Gold & +25 XP' },
@@ -438,7 +438,7 @@ export const STORY_AND_OMEN_EVENTS: OverlandTableTemplate[] = [
     kind: 'STORY',
     terrains: ['ROAD', 'GRASSLAND', 'LAKE'],
     title: 'The Cracked Sun-Bell',
-    subtitle: 'Relic of Alderhold',
+    subtitle: 'Relic of Wick',
     prose:
       'A bronze abbey bell lies half-sunk in clover. Its inscription reads: "Ring when the Fourth Seal wakes."',
     choices: [
@@ -465,7 +465,7 @@ export const STORY_AND_OMEN_EVENTS: OverlandTableTemplate[] = [
     title: 'Ash-Stained Crossroads Sign',
     subtitle: 'Traveller’s Warning',
     prose:
-      'Charred arrows point toward Alderhold, Stonehelm, and an unmarked trail scratched with a tiny crooked raven.',
+      'Charred arrows point toward Wick, Stonehelm, and an unmarked trail scratched with a tiny crooked raven.',
     choices: [
       { id: 'leave_safe', label: 'Pocket a Traveller’s Offering', hint: 'Safe +20g & +15 XP' },
       { id: 'salute', label: 'Carve Your Party’s Mark', hint: '+1 Hero Coin all & +20 XP' },
@@ -659,7 +659,7 @@ export const SKILL_DILEMMA_EVENTS: OverlandTableTemplate[] = [
     title: 'Web-Shrouded Courier Wagon',
     subtitle: 'Risk vs. Reward',
     prose:
-      'Thick silver silk drapes an overturned Alderhold courier cart. A gleaming weapon hilt pokes from the driver’s box — while chitinous legs twitch overhead.',
+      'Thick silver silk drapes an overturned Wick courier cart. A gleaming weapon hilt pokes from the driver’s box — while chitinous legs twitch overhead.',
     choices: [
       {
         id: 'check_loot_combat',
