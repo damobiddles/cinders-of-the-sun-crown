@@ -377,7 +377,7 @@ export function createHeroFromDraft(
     stats,
     level: 1,
     xp: 0,
-    xpToNext: 100,
+    xpToNext: 1,
     milestonesEarned: 0,
     pendingMilestoneReward: false,
     effortBonusLevel: 0,

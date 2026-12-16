@@ -153,7 +153,9 @@ export const CombatVictoryModal: React.FC<Props> = ({ summary, heroes, onChooseP
                       </span>
                     </div>
                     <div style={{ fontSize: 'var(--text-xs)', color: '#cbd5e1', marginTop: 3 }}>
-                      Milestone {h.xp}/{h.xpToNext} (+{h.xpGained})
+                      {h.xpGained > 0
+                        ? `Heroic Feats ${h.xp}/${h.xpToNext} (+${h.xpGained} Feat!)`
+                        : `Heroic Feats ${h.xp}/${h.xpToNext} (Slay Bosses / Bounties for Milestones)`}
                     </div>
                     <div className="hp-bar-track" style={{ marginTop: 4 }} aria-hidden="true">
                       <div

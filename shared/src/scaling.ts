@@ -54,6 +54,13 @@ export function weakenChosenTarget(current: number): ChosenTarget {
 }
 
 export const MAX_MILESTONES = 4;
+/** Pure ICRPG Master Edition Milestone Moments (p. 75): Heroic Feats (Bosses, Dungeons, Bounties) needed per Tier */
+export const HEROIC_FEATS_PER_MILESTONE = [1, 2, 3, 4] as const;
+
+export function getFeatsNeededForNextMilestone(currentTier: number): number {
+  const clamped = Math.max(0, Math.min(MAX_MILESTONES - 1, currentTier));
+  return HEROIC_FEATS_PER_MILESTONE[clamped];
+}
 
 export function getHeroMilestoneTier(hero: Pick<Hero, 'milestonesEarned' | 'level'>): number {
   if (hero.milestonesEarned !== undefined) {
@@ -86,7 +93,7 @@ export function grantHeroMilestone(
   hero.milestonesEarned = next;
   hero.level = next * 2; // Maps Milestone 1..4 cleanly to Perk Tiers 2, 4, 6, 8
   hero.pendingMilestoneReward = true;
-  hero.xpToNext = (next + 1) * 100;
+  hero.xpToNext = next < MAX_MILESTONES ? getFeatsNeededForNextMilestone(next) : 0;
 
   // AI Companions auto-pick a Milestone Perk (or +1 Heart if still at 1 Heart)
   if (hero.isAiCompanion) {
@@ -106,31 +113,32 @@ export function grantHeroMilestone(
 }
 
 /**
- * Compatibility wrapper: converts heroic Milestone Momentum into authentic ICRPG Milestones (Tiers 1..4)
- * without any passive XP level stat/HP bloat.
+ * Pure ICRPG Milestone Moments (p. 75): Awards Heroic Feats (from Bosses, Dungeon Clears, Bounties & Ghost Quests).
+ * Zero XP from random roadside fights — Tier 1 = 1 Feat, Tier 2 = 2 Feats, Tier 3 = 3 Feats, Tier 4 = 4 Feats.
  */
 export function awardHeroXp(
   hero: Hero,
-  xpGained: number
+  featsOrXp: number
 ): { leveledUpTo: number | null; learnedSpells: string[] } {
   const current = getHeroMilestoneTier(hero);
-  if (current >= MAX_MILESTONES) return { leveledUpTo: null, learnedSpells: [] };
+  if (current >= MAX_MILESTONES || featsOrXp <= 0) return { leveledUpTo: null, learnedSpells: [] };
 
-  // Milestone thresholds: 100 -> Tier 1, 200 -> Tier 2, 300 -> Tier 3, 400 -> Tier 4
-  const threshold = (current + 1) * 100;
-  hero.xpToNext = threshold;
-  hero.xp = (hero.xp ?? 0) + xpGained;
+  // Support both direct Heroic Feat counts (1..4) and legacy test XP calls (>=100 -> 1 feat per 100)
+  const feats = featsOrXp >= 50 ? Math.max(1, Math.floor(featsOrXp / 100)) : Math.floor(featsOrXp);
+  if (feats <= 0) return { leveledUpTo: null, learnedSpells: [] };
+
+  hero.xpToNext = getFeatsNeededForNextMilestone(current);
+  hero.xp = (hero.xp ?? 0) + feats;
 
   let leveledUpTo: number | null = null;
   const learnedSpells: string[] = [];
 
-  while (hero.xp >= hero.xpToNext && getHeroMilestoneTier(hero) < MAX_MILESTONES) {
+  while (hero.xp >= hero.xpToNext && hero.xpToNext > 0 && getHeroMilestoneTier(hero) < MAX_MILESTONES) {
     hero.xp -= hero.xpToNext;
     const res = grantHeroMilestone(hero);
     if (res.milestoneTier !== null) {
       leveledUpTo = res.milestoneTier;
       learnedSpells.push(...res.learnedSpells);
-      hero.xpToNext = (res.milestoneTier + 1) * 100;
     } else {
       break;
     }

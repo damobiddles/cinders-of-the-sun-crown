@@ -835,7 +835,7 @@ export class RoomManager {
       const { leveledUpTo, learnedSpells } = awardHeroXp(h, xpAmount);
       const perks: string[] = [];
       if (leveledUpTo) {
-        levelUps.push(`${h.name} reached Level ${leveledUpTo}!`);
+        levelUps.push(`★ ${h.name} unlocked Milestone Tier ${leveledUpTo} (Choose a Class Perk or +1 Heart)!`);
         if (h.maxHp > oldMaxHp) perks.push(`+${h.maxHp - oldMaxHp} Max HP (Full Heal)`);
         for (const k of ['STR', 'DEX', 'CON', 'INT', 'WIS', 'CHA'] as const) {
           if (h.stats[k] > oldStats[k]) perks.push(`+${h.stats[k] - oldStats[k]} ${k}`);
@@ -1122,7 +1122,9 @@ export class RoomManager {
         }
 
         if (bMsgs.length > 0) room.overland.overlandLog.push(...bMsgs);
-        const heroSummaries = this.grantVictoryRewards(room, xpGain, goldGain);
+        // Pure ICRPG Milestone Moments (p. 75): Only Roaming Bosses grant a Heroic Feat; roadside fights award Gold & Loot!
+        const overlandFeats = room.enemies.some((e) => e.isBoss) ? 1 : 0;
+        const heroSummaries = this.grantVictoryRewards(room, overlandFeats, goldGain);
         const downedOnOverlandWin = room.heroes.filter((h) => h.hp <= 0 || h.isUnconscious);
         for (const h of room.heroes) {
           if (h.isDead || h.hp <= 0 || h.isUnconscious) continue;
@@ -1203,8 +1205,9 @@ export class RoomManager {
             : isMorKael
               ? MOR_KAEL_FLOOR_META[megaFloor as 1 | 2 | 3 | 4 | 5].rewardMult
               : 1;
-          const xpGain = Math.round((180 + lvl * 25) * streakMult * floorMult);
+          const xpGain = 1;
           const goldGain = Math.round((90 + lvl * 15) * streakMult * floorMult);
+          // Pure ICRPG Milestone Moment: Slaying a Dungeon / Mega-Dungeon Boss grants +1 Heroic Feat!
           const heroSummaries = this.grantVictoryRewards(room, xpGain, goldGain);
 
           // Special Multi-Floor Mega-Dungeon Boss flow (Mor-Kael 5-Floor & Vael-Rime 7-Floor)
@@ -1415,8 +1418,9 @@ export class RoomManager {
             room.lootPity.epicDryCount += sMeta.epicPityBonus;
           }
         }
-        const xpGain = Math.round((75 + lvl * 15) * dungeonStreakMult);
+        const xpGain = 0;
         const goldGain = Math.round((30 + lvl * 6) * dungeonStreakMult);
+        // Normal dungeon rooms award Gold & Loot; defeat the Dungeon Boss for a Milestone Heroic Feat!
         const heroSummaries = this.grantVictoryRewards(room, xpGain, goldGain);
         room.lastVictorySummary = {
           id: uid('vic'),
@@ -2727,8 +2731,8 @@ export class RoomManager {
     }
 
     appendLog(room, res.event);
-    if (res.xpGain > 0 || res.goldGain > 0) {
-      this.grantVictoryRewards(room, res.xpGain, res.goldGain);
+    if (res.goldGain > 0) {
+      this.grantVictoryRewards(room, 0, res.goldGain);
     }
     if (res.event.actorName === 'Buried Treasure' && Math.random() < 0.5) {
       this.triggerPathDiscovery(room, 'Buried Treasure');
@@ -2874,9 +2878,7 @@ export class RoomManager {
       chargePartyServiceGold(room.heroes, payer, Math.abs(goldDelta));
     }
     room.partyGold = syncPartyGoldTotal(room.heroes);
-    if (res.xpGain > 0) {
-      this.grantVictoryRewards(room, res.xpGain, 0);
-    }
+    // Overland events award Gold, Loot & Lore (Milestones come from Bosses, Dungeons & Bounties!)
     if (res.discoveredPathItem) {
       const discoverer =
         room.heroes.find((h) => h.ownerPlayerId === playerId) ?? room.heroes[0];
@@ -3014,9 +3016,7 @@ export class RoomManager {
       revealFn: (id, radius) => revealAroundHex(room.overland!, id, radius),
     });
     if (!res.ok) return res;
-    if (res.xpGain > 0) {
-      this.grantVictoryRewards(room, res.xpGain, 0);
-    }
+    // Overland events award Gold, Loot & Lore (Milestones come from Bosses, Dungeons & Bounties!)
     appendLog(room, {
       id: uid('evt'),
       timestamp: Date.now(),
@@ -3059,9 +3059,7 @@ export class RoomManager {
     });
     if (!res.ambushed) {
       room.latestBark = pickSyncedBanter('CAMPFIRE_REST', room.heroes);
-      if (res.bonusXp > 0) {
-        this.grantVictoryRewards(room, res.bonusXp, 0);
-      }
+    // Campfire rests heal, restore Sanity & grant tactical buffs (no trash XP)
     }
     appendLog(room, {
       id: uid('evt'),
@@ -3615,7 +3613,8 @@ export class RoomManager {
     if (!hero) return { ok: false, reason: 'No hero selected.' };
 
     const reward = turnInGhostQuest(q, hero);
-    this.grantVictoryRewards(room, reward.xp, reward.gold);
+    // Turning in a Crooked Raven Ghost Quest grants +1 Milestone Heroic Feat!
+    this.grantVictoryRewards(room, 1, reward.gold);
     appendLog(room, {
       id: uid('evt'),
       timestamp: Date.now(),
@@ -4117,7 +4116,8 @@ export class RoomManager {
     const b = (room.overland.bounties ?? []).find((x) => x.id === bountyId);
     if (!b || b.status !== 'READY') return { ok: false, reason: 'Bounty not ready to turn in.' };
     b.status = 'COMPLETED';
-    this.grantVictoryRewards(room, b.rewardXp, b.rewardGold);
+    // Turning in a completed Town Bounty grants +1 Milestone Heroic Feat!
+    this.grantVictoryRewards(room, 1, b.rewardGold);
     saveCampaignToDisk(room);
     return { ok: true, room };
   }
