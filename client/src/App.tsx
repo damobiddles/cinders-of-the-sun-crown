@@ -1469,6 +1469,12 @@ export default function App() {
                 duelQueue[0]?.id
               );
             }}
+            onSpendHeroCoinReroll={() => {
+              setDuelQueue((prev) => prev.slice(1));
+              getSocket().emit('combat:heroCoin', { mode: 'REROLL' }, (r: { ok: boolean; error?: string }) => {
+                showError(r?.error);
+              });
+            }}
             onContinue={() => {
               setDuelQueue((prev) => {
                 const next = prev.slice(1);
@@ -2793,6 +2799,7 @@ export default function App() {
             <Suspense fallback={null}>
               <LevelUpPerkModal
                 hero={perkHero}
+                partyHeroes={room.heroes}
                 onChoosePerk={(heroId, perkId) => {
                   getSocket().emit(
                     'hero:choosePerk',

@@ -18,3 +18,4 @@ export * from './barks.js';
 export * from './progression.js';
 export * from './spellbook.js';
 export * from './utilityRelics.js';
+export * from './duoPerks.js';

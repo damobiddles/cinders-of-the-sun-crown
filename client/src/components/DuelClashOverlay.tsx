@@ -16,6 +16,7 @@ interface Props {
   continueOwnerLabel?: string;
   onImpact?: (event: CombatEvent) => void;
   onFinalBlowImpact?: () => void;
+  onSpendHeroCoinReroll?: () => void;
   onContinue: () => void;
 }
 
@@ -43,6 +44,7 @@ export const DuelClashOverlay: React.FC<Props> = ({
   continueOwnerLabel,
   onImpact,
   onFinalBlowImpact,
+  onSpendHeroCoinReroll,
   onContinue,
 }) => {
   const timing = SPEED_TIMINGS[speedMode];
@@ -173,9 +175,22 @@ export const DuelClashOverlay: React.FC<Props> = ({
     }
   }, [stage, isFinalBlow, onFinalBlowImpact]);
 
+  const heroForReroll = event.actorSide === 'HERO' ? heroes.find((h) => h.id === event.actorId) : null;
+  const canOfferHeroCoinReroll = Boolean(
+    onSpendHeroCoinReroll &&
+      canContinue &&
+      event.actorSide === 'HERO' &&
+      !event.isHit &&
+      heroForReroll &&
+      heroForReroll.heroCoins > 0 &&
+      heroForReroll.lastAttempt &&
+      !heroForReroll.lastAttempt.isHit &&
+      !heroForReroll.lastAttempt.rerolled
+  );
+
   useEffect(() => {
-    // Never auto-close the Final Blow "Claim Victory & Spoils" overlay so players never miss their victory & loot!
-    if (stage < 5 || !canContinue || isFinalBlow) return;
+    // Never auto-close Final Blow OR when offering a BG3-style Hero Coin Reroll!
+    if (stage < 5 || !canContinue || isFinalBlow || canOfferHeroCoinReroll) return;
     const autoMs = timing.autoContinue;
     setSecondsLeft(Math.ceil(autoMs / 1000));
     const startedAt = Date.now();
@@ -190,7 +205,7 @@ export const DuelClashOverlay: React.FC<Props> = ({
       clearInterval(tickId);
       clearTimeout(doneId);
     };
-  }, [stage, canContinue, isFinalBlow, timing.autoContinue, triggerContinue]);
+  }, [stage, canContinue, isFinalBlow, canOfferHeroCoinReroll, timing.autoContinue, triggerContinue]);
 
   const primaryTargetId = event.targetId ?? event.targetIds?.[0];
   if (!primaryTargetId || (event.actorSide !== 'HERO' && event.actorSide !== 'ENEMY')) {
@@ -552,16 +567,45 @@ export const DuelClashOverlay: React.FC<Props> = ({
                   </div>
                 )}
 
+                {/* BG3-Style Live Modifier Tally Chips */}
                 <div className="clash-flourish-math">
                   {event.d20Roll !== undefined ? (
-                    <>
-                      <span>
-                        d20 ({event.d20Roll})
-                        {event.statBonus !== undefined ? ` ${event.statBonus >= 0 ? '+' : ''}${event.statBonus}` : ''} ={' '}
-                        <strong>{totalRoll ?? '—'}</strong> vs {isHeroAttack ? 'TN' : 'AC'} <strong>{tn ?? '—'}</strong>
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        flexWrap: 'wrap',
+                        gap: 6,
+                      }}
+                    >
+                      <span className="bg3-tally-chip" style={{ animationDelay: '0ms' }}>
+                        d20 <strong>{event.d20Roll}</strong>
                       </span>
-                      {closeness && <span className="clash-flourish-closeness">• {closeness}</span>}
-                    </>
+                      {event.statBonus !== undefined && (
+                        <span
+                          className="bg3-tally-chip bg3-tally-mod"
+                          style={{ animationDelay: '100ms' }}
+                        >
+                          {event.statBonus >= 0 ? `+${event.statBonus}` : event.statBonus} Mod
+                        </span>
+                      )}
+                      <span
+                        className="bg3-tally-chip bg3-tally-total"
+                        style={{ animationDelay: '200ms' }}
+                      >
+                        = <strong>{totalRoll ?? '—'}</strong> vs {isHeroAttack ? 'TN' : 'AC'}{' '}
+                        <strong>{tn ?? '—'}</strong>
+                      </span>
+                      {closeness && (
+                        <span
+                          className="clash-flourish-closeness bg3-tally-chip"
+                          style={{ animationDelay: '280ms', border: 'none', background: 'transparent', padding: '2px 4px' }}
+                        >
+                          • {closeness}
+                        </span>
+                      )}
+                    </div>
                   ) : (
                     <span>
                       Hero Coin Ultimate: <strong>d{event.effortDie ?? 12} ({event.effortRoll ?? event.finalValue})</strong>
@@ -610,43 +654,69 @@ export const DuelClashOverlay: React.FC<Props> = ({
 
             {stage >= 5 && (
               canContinue ? (
-                <button
-                  type="button"
-                  className="btn btn-gold clash-continue-fade"
-                  style={{
-                    position: 'relative',
-                    overflow: 'hidden',
-                    width: '100%',
-                    padding: '10px 18px 12px',
-                    fontSize: 'var(--text-base)',
-                    marginTop: 4,
-                  }}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    triggerContinue();
-                  }}
-                >
-                  <span>
-                    {isFinalBlow
-                      ? 'Claim Victory & Spoils'
-                      : queueRemaining > 0
-                        ? `Continue (${queueRemaining} more)`
-                        : 'Continue'}{' '}
-                    {!isFinalBlow && (
-                      <span style={{ opacity: 0.82, fontWeight: 600 }}>
-                        ({secondsLeft}s)
-                      </span>
-                    )}
-                  </span>{' '}
-                  <ArrowRight size={16} />
-                  {!isFinalBlow && (
-                    <span
-                      aria-hidden="true"
-                      className="clash-countdown-fill"
-                      style={{ animationDuration: `${timing.autoContinue}ms` }}
-                    />
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8, width: '100%', marginTop: 4 }}>
+                  {canOfferHeroCoinReroll && heroForReroll && onSpendHeroCoinReroll && (
+                    <button
+                      type="button"
+                      className="btn btn-gold clash-continue-fade"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (continuedRef.current) return;
+                        continuedRef.current = true;
+                        onSpendHeroCoinReroll();
+                      }}
+                      style={{
+                        width: '100%',
+                        justifyContent: 'center',
+                        padding: '10px 16px',
+                        fontSize: '0.88rem',
+                        fontWeight: 800,
+                        borderColor: '#b89348',
+                        backgroundColor: '#3a2b12',
+                        color: '#fef08a',
+                      }}
+                    >
+                      🪙 {event.spellLost ? 'Spend Hero Coin — Rescue & Reroll Spell!' : 'Spend Hero Coin — Reroll!'}{' '}
+                      ({heroForReroll.heroCoins} left)
+                    </button>
                   )}
-                </button>
+                  <button
+                    type="button"
+                    className={`btn ${canOfferHeroCoinReroll ? '' : 'btn-gold'} clash-continue-fade`}
+                    style={{
+                      position: 'relative',
+                      overflow: 'hidden',
+                      width: '100%',
+                      padding: '10px 18px 12px',
+                      fontSize: 'var(--text-base)',
+                    }}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      triggerContinue();
+                    }}
+                  >
+                    <span>
+                      {isFinalBlow
+                        ? 'Claim Victory & Spoils'
+                        : queueRemaining > 0
+                          ? `Continue (${queueRemaining} more)`
+                          : 'Continue'}{' '}
+                      {!isFinalBlow && !canOfferHeroCoinReroll && (
+                        <span style={{ opacity: 0.82, fontWeight: 600 }}>
+                          ({secondsLeft}s)
+                        </span>
+                      )}
+                    </span>{' '}
+                    <ArrowRight size={16} />
+                    {!isFinalBlow && !canOfferHeroCoinReroll && (
+                      <span
+                        aria-hidden="true"
+                        className="clash-countdown-fill"
+                        style={{ animationDuration: `${timing.autoContinue}ms` }}
+                      />
+                    )}
+                  </button>
+                </div>
               ) : (
                 <div
                   className="clash-continue-fade"

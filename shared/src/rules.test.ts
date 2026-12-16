@@ -112,6 +112,9 @@ import {
   moveHeroToZone,
   movePartyToHex,
   playGhostDiceGame,
+  PARTY_DUO_PERKS,
+  evaluateDuoPerkModifiers,
+  getActivePartyDuoPerks,
   resolveEnemyAttack,
   resolveHeroAbility,
   tickEnemyStartOfTurn,
@@ -2398,6 +2401,8 @@ describe('Four Zones & ICRPG Rules Engine', () => {
     const party = [warrior, ranger, mage, cleric];
 
     const boss = createEnemyFromBestiary('spire_revenant');
+    boss.hp = 60;
+    boss.maxHp = 60;
     const peer = createEnemyFromBestiary('ash_spectre');
     boss.zone = 'ENEMY_FRONTLINE';
     peer.zone = 'ENEMY_FRONTLINE';
@@ -2763,5 +2768,71 @@ describe('Four Zones & ICRPG Rules Engine', () => {
     });
     assert.equal(camp2.ambushed, false);
     assert.equal(overland.campSharpenedFights, 2, 'Sharpen & Mend grants +1 Effort for 2 fights');
+  });
+
+  it('supports Hades-style Party Duo Boons: all 6 cross-class synergies activate & modify combat cleanly', () => {
+    assert.equal(PARTY_DUO_PERKS.length, 6);
+    const warrior = createHeroFromDraft({ name: 'Kaelen', classId: 'WARRIOR', bonusStat1: 'STR', bonusStat2: 'CON', isAiCompanion: false, startingLootId: 'bulwark_buckler' }, 'p1');
+    const mage = createHeroFromDraft({ name: 'Lyra', classId: 'MAGE', bonusStat1: 'INT', bonusStat2: 'DEX', isAiCompanion: false, startingLootId: 'aether_focus' }, 'p1');
+    const ranger = createHeroFromDraft({ name: 'Vex', classId: 'RANGER', bonusStat1: 'DEX', bonusStat2: 'WIS', isAiCompanion: false, startingLootId: 'fletcher_sight' }, 'p1');
+    const cleric = createHeroFromDraft({ name: 'Sera', classId: 'CLERIC', bonusStat1: 'WIS', bonusStat2: 'CON', isAiCompanion: false, startingLootId: 'bulwark_buckler' }, 'p1');
+
+    // Full 4-class party activates all 6 Duo Boons
+    const fullParty = [warrior, mage, ranger, cleric];
+    assert.equal(getActivePartyDuoPerks(fullParty).length, 6);
+
+    // Downed Mage disables the 3 Mage Duo Boons (leaves 3)
+    mage.hp = 0;
+    assert.equal(getActivePartyDuoPerks(fullParty).length, 3);
+    mage.hp = mage.maxHp;
+
+    // Test Warrior + Mage (Cinder-Tempered Steel) & Warrior + Cleric (Bastion of the Dawn)
+    const foe: Enemy = {
+      id: 'foe_duo',
+      name: 'Ash Revenant',
+      family: 'UNDEAD',
+      zone: 'ENEMY_FRONTLINE',
+      hp: 40,
+      maxHp: 40,
+      hearts: 4,
+      attackBonus: 2,
+      damageBonus: 1,
+      effortDie: 6,
+      attackKind: 'MELEE',
+      intent: 'Cursed Slash',
+      oiledRounds: 2,
+    };
+    const melee = warrior.abilities.find((a) => a.kind === 'MELEE')!;
+    const duoW = evaluateDuoPerkModifiers(warrior, melee, foe, fullParty);
+    assert.equal(duoW.atkBonus, 2, 'Cinder-Tempered Steel grants +2 Atk vs Oiled foe');
+    assert.equal(duoW.dmgBonus, 5, 'Cinder-Tempered Steel (+3) + Bastion of the Dawn (+2)');
+    assert.equal(duoW.tempAcOnHit, 1, 'Bastion of the Dawn grants +1 Temp AC on hit');
+    assert.equal(duoW.ignitesOil, true, 'Cinder-Tempered Steel ignites Oil');
+
+    // Test Mage + Ranger (Runed Volley) & Cleric + Ranger (Silvered Hunt vs Undead)
+    const shot = ranger.abilities.find((a) => a.kind === 'BALLISTIC')!;
+    const duoR = evaluateDuoPerkModifiers(ranger, shot, foe, fullParty);
+    assert.equal(duoR.dmgBonus, 5, 'Runed Volley (+3 vs Oiled) + Silvered Hunt (+2 vs Undead)');
+    assert.equal(duoR.critThresholdOverride, 19, 'Runed Volley grants Crit 19+');
+
+    // Test live combat resolution with Duo Boons + Oil detonation!
+    warrior.zone = 'FORWARD';
+    warrior.actionRemaining = 1;
+    const res = resolveHeroAbility({
+      hero: warrior,
+      abilityId: melee.id,
+      targetId: foe.id,
+      heroes: fullParty,
+      enemies: [foe],
+      roomTarget: 12,
+      round: 1,
+      rng: () => 0.75,
+    });
+    assert.equal(res.ok, true);
+    if (res.ok) {
+      assert.equal(res.events[0].isHit, true);
+      assert.ok(res.events[0].summary.includes('Cinder-Tempered Steel'), 'Combat summary reports Duo Boon');
+      assert.ok(res.events[0].summary.includes('OIL IGNITED'), 'Cinder-Tempered Steel detonates Oil on melee hit');
+    }
   });
 });

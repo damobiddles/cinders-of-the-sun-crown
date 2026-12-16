@@ -6,6 +6,7 @@ import {
   PLAYER_ZONE_ORDER,
   ZONE_META,
   canMoveHeroToZone,
+  getActivePartyDuoPerks,
   getActiveZoneSynergy,
   getBattleEscalation,
   getBestiaryMastery,
@@ -898,6 +899,61 @@ export const BattlefieldBoard: React.FC<Props> = React.memo(({
                 🕯 In the Dark (-1 Atk — Out of Supplies!)
               </span>
             )}
+          </div>
+        );
+      })()}
+
+      {(() => {
+        const activeDuos = getActivePartyDuoPerks(heroes);
+        if (activeDuos.length === 0) return null;
+        return (
+          <div
+            style={{
+              position: 'relative',
+              zIndex: 2,
+              display: 'flex',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: 6,
+              padding: '5px 10px',
+              marginBottom: 8,
+              borderRadius: 4,
+              backgroundColor: 'rgba(17, 15, 25, 0.92)',
+              border: '1px solid #4a3d2b',
+              fontSize: '0.7rem',
+            }}
+          >
+            <span
+              className="font-display"
+              style={{
+                color: '#e3cea3',
+                fontWeight: 700,
+                letterSpacing: '0.05em',
+                textTransform: 'uppercase',
+                marginRight: 2,
+              }}
+            >
+              ✦ Duo Boons:
+            </span>
+            {activeDuos.map((duo) => (
+              <span
+                key={duo.id}
+                className="badge"
+                title={`${duo.name} (${duo.classes[0]} + ${duo.classes[1]}): ${duo.summary}`}
+                style={{
+                  backgroundColor: '#1f1730',
+                  border: '1px solid #9268c7',
+                  color: '#e9d5ff',
+                  fontSize: '0.68rem',
+                  fontWeight: 700,
+                  padding: '2px 8px',
+                  borderRadius: 2,
+                  cursor: 'help',
+                }}
+              >
+                {duo.icon} {duo.name}
+              </span>
+            ))}
           </div>
         );
       })()}

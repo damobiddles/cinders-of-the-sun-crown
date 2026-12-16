@@ -20,6 +20,7 @@ import type {
 import { getHeroPerks, type ActiveRealmBlessings } from './progression.js';
 import { getAbilitySpellTier, isRollToCastAbility } from './spellbook.js';
 import { UTILITY_RELIC_CATALOG } from './utilityRelics.js';
+import { evaluateDuoPerkModifiers } from './duoPerks.js';
 
 export const AILMENT_META: Record<
   AilmentType,
@@ -1338,11 +1339,20 @@ export function resolveHeroAbility(params: {
     : null;
   const clericVsUndead = hero.classId === 'CLERIC' && target.family === 'UNDEAD';
   const huntedPayoff = (target.huntedRounds ?? 0) > 0 && hero.classId !== 'RANGER';
+  const duoMods = evaluateDuoPerkModifiers(hero, ability, target, heroes);
   const effectiveStatBonus =
-    statBonus + (targetMastery?.atkBonus ?? 0) + (clericVsUndead ? 2 : 0) + (huntedPayoff ? 2 : 0);
+    statBonus +
+    (targetMastery?.atkBonus ?? 0) +
+    (clericVsUndead ? 2 : 0) +
+    (huntedPayoff ? 2 : 0) +
+    duoMods.atkBonus;
 
   const d20 = rollDie(20, rng);
-  const isCrit = d20 >= getHeroCritThreshold(hero, realmBlessings);
+  const baseCritThresh = getHeroCritThreshold(hero, realmBlessings);
+  const effectiveCritThresh = duoMods.critThresholdOverride
+    ? Math.min(baseCritThresh, duoMods.critThresholdOverride)
+    : baseCritThresh;
+  const isCrit = d20 >= effectiveCritThresh;
   const total = d20 + effectiveStatBonus;
   const isHit = isCrit || (d20 !== 1 && total >= effectiveTn);
 
@@ -1412,15 +1422,20 @@ export function resolveHeroAbility(params: {
       (targetMastery?.dmgBonus ?? 0) +
       (clericVsUndead ? 3 : 0) +
       comboBonusDmg +
+      duoMods.dmgBonus +
       zoneDmgMod +
       extraEffort -
       (target.affix === 'ARMORED' ? 1 : 0)
   );
 
+  if (duoMods.tempAcOnHit > 0) {
+    hero.tempAcBonus += duoMods.tempAcOnHit;
+  }
+
   target.hp = Math.max(0, target.hp - dmg);
   if (wasExposed) target.exposedRounds = 0;
 
-  const statusTags: string[] = [];
+  const statusTags: string[] = [...duoMods.tags];
   if (clericVsUndead) statusTags.push('✦ Radiant +3 vs Undead');
   if (huntedPayoff) {
     target.huntedRounds = 0;
@@ -1480,7 +1495,9 @@ export function resolveHeroAbility(params: {
     target.exposedRounds = 0;
   }
 
-  const isFireStrike = /\b(ember|cinder|fire|flame|solar|supernova|dawnfire|sunburst|burn)\b/i.test(ability.name);
+  const isFireStrike =
+    duoMods.ignitesOil ||
+    /\b(ember|cinder|fire|flame|solar|supernova|dawnfire|sunburst|burn)\b/i.test(ability.name);
   const frostShatterBonus = (target.frozenRounds ?? 0) > 0 ? 5 : 0;
   if (frostShatterBonus > 0) {
     target.frozenRounds = 0;

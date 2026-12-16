@@ -1,5 +1,6 @@
 import React from 'react';
 import {
+  getActivePartyDuoPerks,
   getHeroPerks,
   getPendingMilestoneLevel,
   getPerksForMilestone,
@@ -10,14 +11,16 @@ import { getHeroPortrait } from '../assets/artMap.ts';
 
 interface Props {
   hero: Hero;
+  partyHeroes?: Hero[];
   onChoosePerk: (heroId: string, perkId: string) => void;
   onClose: () => void;
 }
 
-export const LevelUpPerkModal: React.FC<Props> = ({ hero, onChoosePerk, onClose }) => {
+export const LevelUpPerkModal: React.FC<Props> = ({ hero, partyHeroes, onChoosePerk, onClose }) => {
   const pendingLevel = getPendingMilestoneLevel(hero);
   const options = pendingLevel ? getPerksForMilestone(hero.classId, pendingLevel) : [];
   const chosen = getHeroPerks(hero);
+  const activeDuos = partyHeroes ? getActivePartyDuoPerks(partyHeroes) : [];
 
   return (
     <div
@@ -137,6 +140,36 @@ export const LevelUpPerkModal: React.FC<Props> = ({ hero, onChoosePerk, onClose 
                 >
                   {p.icon} Lv{p.milestoneLevel} {p.name}
                 </span>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {activeDuos.length > 0 && (
+          <div style={{ marginTop: 14, paddingTop: 12, borderTop: '1px solid #3a3047' }}>
+            <div style={{ fontSize: '0.74rem', color: '#e3cea3', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 8 }}>
+              ✦ Active Party Duo Boons ({activeDuos.length})
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 8 }}>
+              {activeDuos.map((duo) => (
+                <div
+                  key={duo.id}
+                  style={{
+                    padding: '8px 10px',
+                    borderRadius: 4,
+                    backgroundColor: '#181324',
+                    border: '1px solid #9268c7',
+                    fontSize: '0.76rem',
+                  }}
+                >
+                  <div style={{ fontWeight: 700, color: '#e9d5ff', marginBottom: 2 }}>
+                    {duo.icon} {duo.name}{' '}
+                    <span style={{ fontSize: '0.66rem', color: '#b89348', fontWeight: 600 }}>
+                      ({duo.classes[0]} + {duo.classes[1]})
+                    </span>
+                  </div>
+                  <div style={{ color: '#cbd5e1', lineHeight: 1.35 }}>{duo.summary}</div>
+                </div>
               ))}
             </div>
           </div>

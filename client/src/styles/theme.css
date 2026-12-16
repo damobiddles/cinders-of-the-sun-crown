@@ -1313,6 +1313,43 @@ a,
   100% { opacity: 0; }
 }
 
+/* BG3-Style Live Modifier Tally Chips */
+.bg3-tally-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 2px;
+  background-color: #161321;
+  border: 1px solid #3a3047;
+  color: #f0e7d8;
+  font-size: 0.8rem;
+  animation: bg3TallyPop 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.bg3-tally-mod {
+  border-color: #b89348;
+  color: #e3cea3;
+  background-color: #211912;
+}
+
+.bg3-tally-total {
+  border-color: #9268c7;
+  color: #f8fafc;
+  background-color: #1f1730;
+}
+
+@keyframes bg3TallyPop {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .duel-hitstop-freeze,
   .duel-hitstop-recoil,
