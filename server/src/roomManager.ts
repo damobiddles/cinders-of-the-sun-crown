@@ -2058,8 +2058,21 @@ export class RoomManager {
       round: room.room.round,
     });
     if (!res.ok) return res;
+    if (res.event.isCrit) {
+      room.latestBark = pickSyncedBanter('NAT_20', room.heroes, undefined, hero.id);
+    }
     appendLog(room, res.event);
-    if (!this.checkEncounterOutcome(room)) {
+    const hasClash =
+      res.event.actorSide === 'HERO' &&
+      Boolean(res.event.targetId) &&
+      res.event.vfxKind !== 'HEAL_PRAYER' &&
+      res.event.vfxKind !== 'MOVE' &&
+      res.event.vfxKind !== 'RECOVERY';
+    if (!this.checkEncounterOutcome(room) && hasClash) {
+      room.awaitingClashAck = true;
+    } else if (room.phase !== 'COMBAT') {
+      room.awaitingClashAck = false;
+    } else {
       this.maybeAutoEndHeroTurn(room);
     }
     return { ok: true, room };
@@ -4721,7 +4734,9 @@ export class RoomManager {
     });
     if (!res.ok) return res;
     appendLog(room, res.event);
-    this.checkEncounterOutcome(room);
+    if (!this.checkEncounterOutcome(room)) {
+      this.maybeAutoEndHeroTurn(room);
+    }
     saveCampaignToDisk(room);
     return { ok: true, room, summary: res.event.summary };
   }
@@ -4748,7 +4763,9 @@ export class RoomManager {
     });
     if (!res.ok) return res;
     appendLog(room, res.event);
-    this.checkEncounterOutcome(room);
+    if (!this.checkEncounterOutcome(room)) {
+      this.maybeAutoEndHeroTurn(room);
+    }
     saveCampaignToDisk(room);
     return { ok: true, room, summary: res.event.summary };
   }

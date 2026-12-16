@@ -253,6 +253,8 @@ io.on('connection', (socket) => {
     const res = rooms.heroSpendCoin(boundRoom, boundPlayerId, payload.mode);
     if (!res.ok) return cb?.({ ok: false, error: res.reason });
     cb?.({ ok: true });
+    // Dismiss any prior miss clash on all co-op screens before broadcasting the live reroll/ultimate clash!
+    io.to(res.room.roomCode).emit('room:clashAck', { awaitingClashAck: false });
     broadcastAndScheduleAi(res.room.roomCode);
   });
 
