@@ -532,6 +532,13 @@ export function syncHeroSpellbook(hero: Hero): string[] {
       }
     }
   }
+
+  // Enforce strict 10-Equipped cap on any hero (auto-stow excess prepared spells into Carried)
+  let check = getHeroSlotUsage(hero);
+  while (check.equippedUsed > MAX_EQUIPPED_SLOTS && hero.equippedSpellIds.length > 0 && !check.spellScholarFree) {
+    hero.equippedSpellIds.pop();
+    check = getHeroSlotUsage(hero);
+  }
   return learned;
 }
 

@@ -107,6 +107,7 @@ import {
   type CombatEvent,
   type GameMode,
   type GameRoomState,
+  type Hero,
   type HeroClassId,
   type HeroDraftInput,
   type HexTraceMarker,
@@ -1592,22 +1593,29 @@ export class RoomManager {
   private processZeroHpHeroes(room: GameRoomState, killerName: string): void {
     if (room.phase !== 'COMBAT') return;
     for (const h of room.heroes) {
-      if (h.hp > 0 || h.isUnconscious || h.isDead) continue;
+      if (h.hp > 0 || h.isDead) continue;
       h.hp = 0;
-      h.isUnconscious = true;
-      h.dyingTimer = null;
       h.bleedRounds = 0;
       h.poisonRounds = 0;
-      appendLog(room, {
-        id: uid('evt'),
-        timestamp: Date.now(),
-        round: room.room.round,
-        actorId: h.id,
-        actorName: h.name,
-        actorSide: 'HERO',
-        vfxKind: 'DYING',
-        summary: `💀 ${h.name} is DOWNED by ${killerName}! Heal them before combat ends or they must toss the d12 Fate Die!`,
-      });
+      h.tauntingRounds = 0;
+      // Preserve or roll ICRPG 1d4 Dying Timer (never wipe it to null!)
+      const justDowned = h.dyingTimer === null && !h.isUnconscious;
+      if (h.dyingTimer === null) {
+        h.dyingTimer = 1 + Math.floor(Math.random() * 4);
+      }
+      h.isUnconscious = true;
+      if (justDowned) {
+        appendLog(room, {
+          id: uid('evt'),
+          timestamp: Date.now(),
+          round: room.room.round,
+          actorId: h.id,
+          actorName: h.name,
+          actorSide: 'HERO',
+          vfxKind: 'DYING',
+          summary: `💀 ${h.name} is DOWNED by ${killerName} — Dying Timer: ${h.dyingTimer} round${h.dyingTimer === 1 ? '' : 's'}! Heal, Pour Potion, or Stabilize (INT/WIS) before 0!`,
+        });
+      }
     }
   }
 
@@ -2219,11 +2227,28 @@ export class RoomManager {
     const room = this.getRoom(roomCode);
     if (!room || room.phase !== 'COMBAT') return { ok: false, reason: 'Not in combat.' };
     const actor = room.turnOrder[room.activeTurnIndex];
-    if (!actor || actor.side !== 'HERO') return { ok: false, reason: 'Not a hero turn.' };
-    if (!this.canControlHero(room, playerId, actor.id)) {
-      return { ok: false, reason: 'Not your hero.' };
+    // Find the active hero OR (if turn already stepped while Clash Overlay is open) the player's hero who just made lastAttempt
+    let hero: Hero | undefined;
+    if (actor && actor.side === 'HERO' && this.canControlHero(room, playerId, actor.id)) {
+      hero = room.heroes.find((h) => h.id === actor.id);
     }
-    const hero = room.heroes.find((h) => h.id === actor.id)!;
+    if (!hero) {
+      hero = room.heroes.find(
+        (h) =>
+          !h.isDead &&
+          (h.heroCoins ?? 0) > 0 &&
+          this.canControlHero(room, playerId, h.id) &&
+          Boolean(
+            h.lastAttempt &&
+              (mode === 'REROLL'
+                ? !h.lastAttempt.isHit && !h.lastAttempt.rerolled
+                : h.lastAttempt.isHit && !h.lastAttempt.ultimateAdded)
+          )
+      );
+    }
+    if (!hero) {
+      return { ok: false, reason: 'No eligible Character turn or recent roll to spend a Hero Coin on.' };
+    }
     const res = spendHeroCoin({
       hero,
       mode,
@@ -2404,7 +2429,14 @@ export class RoomManager {
     }
 
     const hero = room.heroes.find((h) => h.id === actor.id);
-    if (hero && hero.isAiCompanion && hero.hp > 0) {
+    if (!hero || hero.hp <= 0 || hero.isDead) {
+      // Never stall combat if an automated/downed hero is at activeTurnIndex!
+      if (!this.checkEncounterOutcome(room)) {
+        this.advanceTurn(room);
+      }
+      return { acted: true, room };
+    }
+    if (hero.isAiCompanion) {
       const events = runCompanionAiTurn({
         hero,
         heroes: room.heroes,

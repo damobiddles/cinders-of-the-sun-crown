@@ -54,16 +54,41 @@ function broadcastAndScheduleAi(roomCode: string): void {
   io.to(room.roomCode).emit('room:state', publicRoom(room, true));
 
   if (room.phase !== 'COMBAT') return;
-  if (room.awaitingClashAck || room.pendingDeathMove) return;
+  if (room.pendingDeathMove) return;
+
+  // Safety watchdog: if awaitingClashAck stays stuck for >10s (e.g. dropped client ack), auto-resume combat!
+  if (room.awaitingClashAck) {
+    if (!activeTimers.has(room.roomCode)) {
+      const watchdog = setTimeout(() => {
+        activeTimers.delete(room.roomCode);
+        const cur = rooms.getRoom(room.roomCode);
+        if (cur && cur.phase === 'COMBAT' && cur.awaitingClashAck) {
+          cur.awaitingClashAck = false;
+          broadcastAndScheduleAi(cur.roomCode);
+        }
+      }, 10_000);
+      activeTimers.set(room.roomCode, watchdog);
+    }
+    return;
+  }
+
+  // Clear any prior watchdog before scheduling the actual AI turn
+  const existingTimer = activeTimers.get(room.roomCode);
+  if (existingTimer) {
+    clearTimeout(existingTimer);
+    activeTimers.delete(room.roomCode);
+  }
+
   const actor = room.turnOrder[room.activeTurnIndex];
   if (!actor) return;
 
+  const actorHero = actor.side === 'HERO' ? room.heroes.find((h) => h.id === actor.id) : undefined;
   const isAutomated =
     actor.side === 'ENEMY' ||
-    Boolean(room.heroes.find((h) => h.id === actor.id)?.isAiCompanion);
+    Boolean(actorHero?.isAiCompanion) ||
+    Boolean(actorHero && (actorHero.hp <= 0 || actorHero.isDead));
 
   if (!isAutomated) return;
-  if (activeTimers.has(room.roomCode)) return;
 
   const delayMs = actor.side === 'ENEMY' ? 850 : 650;
   const timer = setTimeout(() => {

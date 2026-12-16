@@ -999,7 +999,7 @@ export function resolveHeroAbility(params: {
       const total = d20 + statBonus;
       const isHit = isCrit || (d20 !== 1 && total >= tn);
       if (!isHit) {
-        burnSpellOnFail();
+        hero.lastMissedAbilityId = ability.id;
         hero.lastAttempt = {
           abilityId: ability.id,
           targetId: hero.id,
@@ -1022,8 +1022,8 @@ export function resolveHeroAbility(params: {
           targetId: hero.id,
           vfxKind: ability.kind,
           abilityName: ability.name,
-          spellLost: true,
-          summary: `${hero.name} tries to cast ${ability.name}, but fails (${total} vs TN ${tn})${lostLabel}`,
+          spellLost: false,
+          summary: `${hero.name} tries to cast ${ability.name}, but misses (${total} vs TN ${tn}) — next retry is EASY (-3 TN)!`,
           d20Roll: d20,
           statBonus,
           targetNumber: tn,
@@ -3406,7 +3406,8 @@ export function applyLootToHero(
   autoEquipWeapon = false
 ): 'EQUIPPED' | 'BACKPACK' {
   if (!hero.backpack) hero.backpack = [];
-  if (canEquipInSlot(hero, loot.slot)) {
+  const slots = getHeroSlotUsage(hero);
+  if (canEquipInSlot(hero, loot.slot) && slots.equippedUsed < slots.equippedMax) {
     hero.loot.push(loot);
     addItemMaxHp(hero, loot);
     return 'EQUIPPED';
@@ -3417,10 +3418,15 @@ export function applyLootToHero(
       const [oldWeapon] = hero.loot.splice(oldIdx, 1);
       removeItemMaxHp(hero, oldWeapon);
       hero.backpack.push(oldWeapon);
+      hero.loot.push(loot);
+      addItemMaxHp(hero, loot);
+      return 'EQUIPPED';
     }
-    hero.loot.push(loot);
-    addItemMaxHp(hero, loot);
-    return 'EQUIPPED';
+    if (slots.equippedUsed < slots.equippedMax) {
+      hero.loot.push(loot);
+      addItemMaxHp(hero, loot);
+      return 'EQUIPPED';
+    }
   }
   hero.backpack.push(loot);
   return 'BACKPACK';

@@ -507,11 +507,11 @@ export function triggerLandmarkDiscovery(params: {
     outcomeText = `Radiant waters restore every hero to Full HP${cleansed > 0 ? ` and cleanse ${cleansed} Wild Ailment(s)` : ''} (+35 XP)!`;
   } else if (landmark.rewardKind === 'STAT_BLESSING') {
     const blessed = heroes[Math.floor(rng() * Math.max(1, heroes.length))];
-    const stats: StatKey[] = ['STR', 'DEX', 'CON', 'INT', 'WIS'];
-    const stat = stats[Math.floor(rng() * stats.length)];
     if (blessed) {
-      blessed.stats[stat] = Math.min(10, blessed.stats[stat] + 1);
-      outcomeText = `Ancient power infuses ${blessed.name}: +1 ${stat} permanently (+35 XP)!`;
+      blessed.hp = blessed.maxHp;
+      blessed.sanity = blessed.maxSanity ?? 10;
+      blessed.heroCoins = Math.min(1, (blessed.heroCoins ?? 0) + 1);
+      outcomeText = `Ancient light restores ${blessed.name} to Full HP & Sanity and grants +1 Hero Coin!`;
     }
   } else if (landmark.rewardKind === 'EXPLODING_LOOT') {
     const recipient = heroes[Math.floor(rng() * Math.max(1, heroes.length))];
@@ -1215,13 +1215,13 @@ export function resolveOverlandChoice(params: {
         xpGain = 35;
         outcomeText = `SUCCESS (${rollTag})! Treasure d20 = ${tr.roll} → ${relic.name} (${tr.rarity}) for ${recipient?.name ?? 'party'} (${place}), plus +${g}g & +35 XP!`;
       } else if (choiceId === 'check_stat_combat' || choiceId === 'check_stat_trap') {
-        const stats: StatKey[] = ['STR', 'DEX', 'CON', 'INT', 'WIS'];
-        const boostStat = stats[Math.floor(rng() * stats.length)];
         if (bestHero) {
-          bestHero.stats[boostStat] = Math.min(10, bestHero.stats[boostStat] + 1);
+          bestHero.hp = bestHero.maxHp;
+          bestHero.sanity = bestHero.maxSanity ?? 10;
+          bestHero.heroCoins = Math.min(1, (bestHero.heroCoins ?? 0) + 1);
         }
-        xpGain = 40;
-        outcomeText = `SUCCESS (${rollTag})! Ancient power surges through ${bestHero?.name ?? 'hero'}: +1 ${boostStat} permanently & +40 XP!`;
+        newGold += 25;
+        outcomeText = `SUCCESS (${rollTag})! Ancient power steadies ${bestHero?.name ?? 'hero'} (Full HP & Sanity, +1 Hero Coin, +25g)!`;
       } else if (choiceId === 'check_map') {
         const marked = grantTreasureMap(overland, rng);
         xpGain = 35;
@@ -1333,14 +1333,13 @@ export function resolveOverlandChoice(params: {
       outcomeText = `All Path Relics are already claimed — instead you unearth ${relic.name} (${relic.rarity ?? 'GOLD'}) for ${recipient?.name ?? 'party'} (${place}) + ${g}g!`;
     }
   } else if (choiceId === 'jackpot_all_blessing') {
-    const stats: StatKey[] = ['STR', 'DEX', 'CON', 'INT', 'WIS'];
     for (const h of heroes) {
-      const s = stats[Math.floor(rng() * stats.length)];
-      h.stats[s] = Math.min(10, h.stats[s] + 1);
       h.hp = h.maxHp;
+      h.sanity = h.maxSanity ?? 10;
       h.dyingTimer = null;
       h.heroCoins = Math.min(1, h.heroCoins + 1);
     }
+    newGold += 60;
     cleanseHeroAilments(heroes);
     xpGain = 50;
     outcomeText =
@@ -1434,11 +1433,12 @@ export function resolveOverlandChoice(params: {
     if (partyGold < 10) return { ok: false, reason: 'Requires 10g.' };
     newGold -= 10;
     const blessed = heroes[Math.floor(rng() * Math.max(1, heroes.length))];
-    const stats: StatKey[] = ['STR', 'DEX', 'CON', 'INT', 'WIS'];
-    const stat = stats[Math.floor(rng() * stats.length)];
     if (blessed) {
-      blessed.stats[stat] = Math.min(10, blessed.stats[stat] + 1);
-      outcomeText = `Golden light washes over ${blessed.name} (-10g): +1 ${stat} permanently!`;
+      blessed.hp = blessed.maxHp;
+      blessed.sanity = blessed.maxSanity ?? 10;
+      blessed.heroCoins = Math.min(1, (blessed.heroCoins ?? 0) + 1);
+      cleanseHeroAilments([blessed]);
+      outcomeText = `Golden light washes over ${blessed.name} (-10g): Full HP & Sanity, ailments cleansed, and +1 Hero Coin!`;
     }
   } else {
     return { ok: false, reason: 'Unknown choice.' };

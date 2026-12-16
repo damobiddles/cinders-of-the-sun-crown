@@ -648,7 +648,13 @@ export function buildDungeonFloorplan(dungeonId = 'ashenfell', megaFloor = 1): D
       },
       shrine: {
         id: 'shrine',
-        name: isVolcano ? 'Forge of Forgotten Kings' : 'Hall of Frozen Echoes',
+        name: isVolcano
+          ? 'Forge of Forgotten Kings'
+          : isElven
+            ? 'Moonwell of Starlight'
+            : isDeepDelve
+              ? 'Whispering Crystal Grotto'
+              : 'Hall of Frozen Echoes',
         subtitle: 'Ancient Relic Chamber',
         kind: 'STORY',
         x: 76,
@@ -656,13 +662,17 @@ export function buildDungeonFloorplan(dungeonId = 'ashenfell', megaFloor = 1): D
         connections: ['gate', 'antechamber'],
         targetNumber: baseTN,
         backdropIndex: isVolcano ? 2 : 1,
-        description: 'Old runes pulse with dormant power.',
+        description: isElven
+          ? 'Silver waters shimmer beneath carved elven arches.'
+          : isDeepDelve
+            ? 'Bioluminescent veins pulse across damp cavern walls.'
+            : 'Old runes pulse with dormant power.',
         cleared: true,
         visited: false,
         choices: [
           {
             id: 'shrine_brazier',
-            label: 'Tap the Ancient Blessing',
+            label: isElven ? 'Drink from the Moonwell' : 'Tap the Ancient Blessing',
             description: `WIS check (TN ${baseTN}) — +4 HP to all & Sun-Blessing.`,
             stat: 'WIS',
             difficultyOffset: 0,
@@ -672,7 +682,13 @@ export function buildDungeonFloorplan(dungeonId = 'ashenfell', megaFloor = 1): D
       },
       crypt: {
         id: 'crypt',
-        name: isVolcano ? 'Vault of Cinders' : 'Crystal Reliquary',
+        name: isVolcano
+          ? 'Vault of Cinders'
+          : isElven
+            ? 'Astral Reliquary'
+            : isDeepDelve
+              ? 'Brood-Clutch Gallery'
+              : 'Crystal Reliquary',
         subtitle: 'Key Vault',
         kind: 'COMBAT',
         x: 24,
@@ -680,14 +696,22 @@ export function buildDungeonFloorplan(dungeonId = 'ashenfell', megaFloor = 1): D
         connections: ['guardhall', 'antechamber'],
         targetNumber: baseTN + 1,
         backdropIndex: 2,
-        description: 'Fierce guardians protect the Sanctum Key.',
+        description: isElven
+          ? 'Spectral elven wardens guard the Moon-Seal Key.'
+          : 'Fierce guardians protect the Sanctum Key.',
         cleared: false,
         visited: false,
         choices: [],
       },
       antechamber: {
         id: 'antechamber',
-        name: isVolcano ? 'The Magma Gate' : 'The Ice-Sealed Door',
+        name: isVolcano
+          ? 'The Magma Gate'
+          : isElven
+            ? 'The Star-Woven Portal'
+            : isDeepDelve
+              ? 'The Chitinous Arch'
+              : 'The Ice-Sealed Door',
         subtitle: 'Threshold of the Boss',
         kind: 'STORY',
         x: 56,
@@ -695,7 +719,9 @@ export function buildDungeonFloorplan(dungeonId = 'ashenfell', megaFloor = 1): D
         connections: ['shrine', 'crypt', 'sanctum'],
         targetNumber: baseTN + 1,
         backdropIndex: 2,
-        description: 'Beyond this massive seal waits the master of the stronghold.',
+        description: isElven
+          ? 'A gossamer veil of starlight seals the high spire beyond.'
+          : 'Beyond this massive seal waits the master of the stronghold.',
         cleared: true,
         visited: false,
         choices: [
@@ -707,7 +733,13 @@ export function buildDungeonFloorplan(dungeonId = 'ashenfell', megaFloor = 1): D
       },
       sanctum: {
         id: 'sanctum',
-        name: isVolcano ? 'Throne of the Ember Lord' : 'Frostpeak Heart',
+        name: isVolcano
+          ? 'Throne of the Ember Lord'
+          : isElven
+            ? 'Spire of the Star-Weaver'
+            : isDeepDelve
+              ? 'Abyssal Brood-Lair'
+              : 'Frostpeak Heart',
         subtitle: 'Boss Chamber',
         kind: 'BOSS',
         x: 50,
@@ -717,7 +749,11 @@ export function buildDungeonFloorplan(dungeonId = 'ashenfell', megaFloor = 1): D
         backdropIndex: 2,
         description: isVolcano
           ? 'Ignis, Lord of Cinders, towers amid swirling ash!'
-          : 'Kragos the Crystal Wyrm unfurls across the frozen cavern!',
+          : isElven
+            ? 'Sylvaris, the Star-Weaver Archon, weaves blades of cold starlight across the sanctuary!'
+            : isDeepDelve
+              ? 'The Crystal Broodmother uncoils from the cavern ceiling, jaws dripping venom!'
+              : 'Kragos the Crystal Wyrm unfurls across the frozen cavern!',
         cleared: false,
         visited: false,
         lockedBySeal: true,
