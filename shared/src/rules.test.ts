@@ -6,6 +6,7 @@ import {
   BESTIARY,
   BLEAKMOOR_NPCS,
   BLUE_FEATHER_GHOSTS,
+  CLASS_PERKS,
   CURATED_SIGNATURE_LOOT,
   HUB_COL,
   HUB_ROW,
@@ -13,11 +14,13 @@ import {
   OVERLAND_ROWS,
   PATH_CATALOG,
   REALM_CODEX,
+  SUN_CROWN_SHARDS,
   WORLD_REGIONS,
   advanceBountiesOnDungeonClear,
   advanceBountiesOnKills,
   advanceQuestsOnDungeonClear,
   advanceQuestsOnHexMove,
+  applyClassPerkToHero,
   applyLootToHero,
   attemptFleeCombat,
   autoOptimizeLoadout,
@@ -47,6 +50,7 @@ import {
   equipFromBackpack,
   executeTwoWayTrade,
   generateProceduralLoot,
+  getActiveRealmBlessings,
   getActiveZoneSynergy,
   getAverageGearScore,
   getBattleEscalation,
@@ -58,6 +62,8 @@ import {
   getHexDistance,
   getHeroAllAbilities,
   getHeroStat,
+  getPendingMilestoneLevel,
+  getPerksForMilestone,
   getSalvageYield,
   infuseMasterworkRider,
   pickCharacterBark,
@@ -2212,5 +2218,51 @@ describe('Four Zones & ICRPG Rules Engine', () => {
       const dist = getHexDistance(hex.col, hex.row, HUB_COL, HUB_ROW);
       assert.ok(dist >= 8, `Path Lair ${lair.id} (${lair.hexId}) must be >= 8 hexes from Wick (got ${dist})`);
     }
+  });
+
+  it('supports Active Level-Up Milestone Perks (60 perks) and Reforging the Sun-Crown (6 Shards & Realm Blessings)', () => {
+    assert.equal(CLASS_PERKS.length, 60);
+    assert.equal(SUN_CROWN_SHARDS.length, 6);
+
+    // 1. Human hero levels up to Lv 2 -> pending Lv 2 milestone perk with 3 class choices
+    const warrior = makeWarrior();
+    assert.equal(getPendingMilestoneLevel(warrior), null);
+    awardHeroXp(warrior, 150);
+    assert.equal(warrior.level, 2);
+    assert.equal(getPendingMilestoneLevel(warrior), 2);
+    const choices = getPerksForMilestone('WARRIOR', 2);
+    assert.equal(choices.length, 3);
+
+    const baseAcDef = getEffectiveAC({ ...warrior, zone: 'DEFENSIVE' }, [warrior]);
+    const baseMaxHp = warrior.maxHp;
+    const pick = applyClassPerkToHero(warrior, 'war_2_bulwark'); // +1 AC in Defensive, +3 Max HP
+    assert.equal(pick.ok, true);
+    assert.equal(warrior.maxHp, baseMaxHp + 3);
+    assert.equal(getEffectiveAC({ ...warrior, zone: 'DEFENSIVE' }, [warrior]), baseAcDef + 1);
+    assert.equal(getPendingMilestoneLevel(warrior), null);
+
+    // 2. AI Companion automatically picks a milestone perk on Level 2
+    const aiMage = makeMage();
+    aiMage.isAiCompanion = true;
+    awardHeroXp(aiMage, 150);
+    assert.equal(aiMage.level, 2);
+    assert.equal(aiMage.chosenPerks?.length, 1);
+    assert.equal(getPendingMilestoneLevel(aiMage), null);
+
+    // 3. Reforging the Sun-Crown: each conquered Dungeon lights a Shard & activates its Realm Blessing
+    const overland = buildOverlandState();
+    assert.equal(getActiveRealmBlessings(overland).shardsLit, 0);
+    overland.dungeons.ashenfell.cleared = true;
+    overland.dungeons.mirehold.cleared = true;
+    overland.dungeons.frostpeak.cleared = true;
+    overland.dungeons.caldera.cleared = true;
+    const blessings = getActiveRealmBlessings(overland);
+    assert.equal(blessings.shardsLit, 4);
+    assert.equal(blessings.maxSuppliesBonus, 2);
+    assert.equal(blessings.warmCampHeal, 6);
+    assert.equal(blessings.acBonus, 1);
+    assert.equal(blessings.economyDiscountMult, 0.75);
+    assert.equal(blessings.startingMomentum, 1);
+    assert.equal(blessings.crit19, true);
   });
 });

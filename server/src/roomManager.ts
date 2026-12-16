@@ -2,11 +2,13 @@ import {
   BLEAKMOOR_NPCS,
   OVERLAND_COLS,
   PATH_CATALOG,
+  SUN_CROWN_SHARDS,
   WARD_MASTER_SIGNET,
   addPotionToHero,
   advanceBountiesOnDungeonClear,
   advanceBountiesOnKills,
   advanceQuestsOnDungeonClear,
+  applyClassPerkToHero,
   applyLootToHero,
   bankExpeditionStreakAtTown,
   buildInitialLandmarks,
@@ -21,6 +23,7 @@ import {
   cureHeroDarkCurse,
   drinkHeroPotion,
   generateProceduralLoot,
+  getActiveRealmBlessings,
   getDangerRingFromHub,
   getDangerRingRewardMult,
   getExpeditionStreakMeta,
@@ -889,6 +892,12 @@ export class RoomManager {
         }
       }
     }
+
+    // Apply Reforged Sun-Crown starting Momentum blessing (Caldera Shard)
+    const blessings = getActiveRealmBlessings(room.overland);
+    if (blessings.startingMomentum > 0) {
+      room.momentum = Math.max(room.momentum ?? 0, blessings.startingMomentum);
+    }
   }
 
   private checkEncounterOutcome(room: GameRoomState): boolean {
@@ -1101,7 +1110,23 @@ export class RoomManager {
           const heroSummaries = this.grantVictoryRewards(room, xpGain, goldGain);
           if (room.mode === 'CAMPAIGN' && room.overland) {
             const loc = room.overland.dungeons[room.dungeon.dungeonId];
+            const newlyCleared = Boolean(loc && !loc.cleared);
             if (loc) loc.cleared = true;
+            if (newlyCleared) {
+              const shard = SUN_CROWN_SHARDS.find((s) => s.dungeonId === room.dungeon!.dungeonId);
+              if (shard) {
+                const shardNote = `👑 SUN-CROWN SHARD RELIT: ${shard.shardName} — ${shard.blessingSummary}!`;
+                room.overland.overlandLog.push(shardNote);
+                bountyNotes.push(shardNote);
+              }
+              if (room.dungeon.dungeonId === 'deep_delve') {
+                for (const h of room.heroes) {
+                  if (h.isDead) continue;
+                  h.maxHp += 4;
+                  h.hp = Math.min(h.maxHp, h.hp + 4);
+                }
+              }
+            }
             this.stampHexTrace(room, {
               kind: 'BOSS_SCAR',
               title: `${loc?.name ?? 'Dungeon'} Cleared`,
@@ -1691,6 +1716,7 @@ export class RoomManager {
       terrain: room.room.terrain,
       inTheDark: room.room.inTheDark,
       bestiaryKills: room.overland?.bestiaryKills,
+      realmBlessings: getActiveRealmBlessings(room.overland),
     });
     if (!res.ok) return res;
     if (isSurge) {
@@ -1930,6 +1956,7 @@ export class RoomManager {
           allEnemies: room.enemies,
           round: room.room.round,
           terrain: room.room.terrain,
+          realmBlessings: getActiveRealmBlessings(room.overland),
         });
         appendLog(room, ...events);
         this.processZeroHpHeroes(room, enemy.name);
@@ -1962,6 +1989,7 @@ export class RoomManager {
         terrain: room.room.terrain,
         inTheDark: room.room.inTheDark,
         bestiaryKills: room.overland?.bestiaryKills,
+        realmBlessings: getActiveRealmBlessings(room.overland),
       });
       appendLog(room, ...events);
       const hasClash = events.some(
@@ -2840,15 +2868,18 @@ export class RoomManager {
       return { ok: false, reason: 'You can only shop for your own hero (or AI companions as Leader).' };
     }
     if (itemId === 'shop_supplies_pack') {
+      const blessings = getActiveRealmBlessings(room.overland);
+      const maxSupplies = 8 + blessings.maxSuppliesBonus;
+      const cost = Math.round(20 * blessings.economyDiscountMult);
       const curSupplies = room.overland.supplies ?? 6;
-      if (curSupplies >= 8) {
-        return { ok: false, reason: 'Your party already carries the maximum of 8 Supplies.' };
+      if (curSupplies >= maxSupplies) {
+        return { ok: false, reason: `Your party already carries the maximum of ${maxSupplies} Supplies.` };
       }
-      if ((hero.gold ?? 0) < 20) {
-        return { ok: false, reason: `Torch & Ration Pack costs 20g (${hero.name} has ${hero.gold ?? 0}g).` };
+      if ((hero.gold ?? 0) < cost) {
+        return { ok: false, reason: `Torch & Ration Pack costs ${cost}g (${hero.name} has ${hero.gold ?? 0}g).` };
       }
-      hero.gold = (hero.gold ?? 0) - 20;
-      room.overland.supplies = Math.min(8, curSupplies + 4);
+      hero.gold = (hero.gold ?? 0) - cost;
+      room.overland.supplies = Math.min(maxSupplies, curSupplies + 4);
       room.partyGold = syncPartyGoldTotal(room.heroes);
       appendLog(room, {
         id: uid('evt'),
@@ -2856,7 +2887,7 @@ export class RoomManager {
         round: 1,
         actorName: hero.name,
         actorSide: 'HERO',
-        summary: `🕯 ${hero.name} stocked a Torch & Ration Pack (-20g)! Party Supplies: ${room.overland.supplies}/8.`,
+        summary: `🕯 ${hero.name} stocked a Torch & Ration Pack (-${cost}g)! Party Supplies: ${room.overland.supplies}/${maxSupplies}.`,
       });
       saveCampaignToDisk(room);
       return { ok: true, room };
@@ -2965,6 +2996,39 @@ export class RoomManager {
     });
     saveCampaignToDisk(room);
     return { ok: true, room, heroId: beneficiary.id, title: trace.title };
+  }
+
+  heroChoosePerk(
+    roomCode: string,
+    playerId: string,
+    heroId: string,
+    perkId: string
+  ): { ok: true; room: GameRoomState; perkName: string } | { ok: false; reason: string } {
+    const room = this.getRoom(roomCode);
+    if (!room) return { ok: false, reason: 'Room not found.' };
+    if (!room.players.some((p) => p.playerId === playerId)) {
+      return { ok: false, reason: 'Player not in room.' };
+    }
+    const hero = room.heroes.find((h) => h.id === heroId);
+    if (!hero) return { ok: false, reason: 'Character not found.' };
+    if (!this.canControlHero(room, playerId, hero.id) && !this.isPartyLeader(room, playerId)) {
+      return { ok: false, reason: `Only ${hero.name}'s player or the Party Leader can choose this perk.` };
+    }
+    const res = applyClassPerkToHero(hero, perkId);
+    if (!res.ok) return res;
+    const summary = `✨ ${hero.name} unlocked Level ${res.perk.milestoneLevel} Perk: ${res.perk.name} (${res.perk.summary})!`;
+    if (room.overland) room.overland.overlandLog.push(summary);
+    appendLog(room, {
+      id: uid('evt'),
+      timestamp: Date.now(),
+      round: room.room.round || 1,
+      actorId: hero.id,
+      actorName: hero.name,
+      actorSide: 'HERO',
+      summary,
+    });
+    saveCampaignToDisk(room);
+    return { ok: true, room, perkName: res.perk.name };
   }
 
   innPlayDice(

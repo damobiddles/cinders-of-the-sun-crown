@@ -4,9 +4,11 @@ import {
   PATH_CATALOG,
   WORLD_REGIONS,
   canMoveToHex,
+  getActiveRealmBlessings,
   getAveragePartyLevel,
   getDangerRingFromHub,
   getExpeditionStreakMeta,
+  getPendingMilestoneLevel,
   getRegionForHex,
   type Hero,
   type OverlandState,
@@ -58,6 +60,8 @@ interface Props {
   onCamp: () => void;
   onUseWaystone?: () => void;
   onPayRespects?: (traceId: string) => void;
+  onOpenSunCrownAltar?: () => void;
+  onOpenPerkHero?: (heroId: string) => void;
   onLeaderForceVote?: (optionId?: string) => void;
 }
 
@@ -110,6 +114,8 @@ export const OverlandMap: React.FC<Props> = ({
   onCamp,
   onUseWaystone,
   onPayRespects,
+  onOpenSunCrownAltar,
+  onOpenPerkHero,
   onLeaderForceVote,
 }) => {
   const viewportRef = useRef<HTMLDivElement | null>(null);
@@ -155,6 +161,8 @@ export const OverlandMap: React.FC<Props> = ({
   }, []);
 
   const avgLevel = getAveragePartyLevel(heroes);
+  const realmBlessings = getActiveRealmBlessings(overland);
+  const maxSupplies = 8 + realmBlessings.maxSuppliesBonus;
   const supplies = overland.supplies ?? 6;
   const expeditionStreak = overland.expeditionStreak ?? 0;
   const streakMeta = getExpeditionStreakMeta(expeditionStreak);
@@ -219,15 +227,27 @@ export const OverlandMap: React.FC<Props> = ({
             <span className="badge" style={{ background: 'rgba(139,92,246,0.22)', color: '#ddd6fe' }}>
               <Sparkles size={12} /> Lv {avgLevel}
             </span>
-            <span className="badge" style={{ background: 'rgba(16,185,129,0.2)', color: '#6ee7b7' }}>
-              <Crown size={12} /> {clearedCount}/{Object.keys(overland.dungeons).length}
-            </span>
+            <button
+              type="button"
+              className="btn"
+              onClick={onOpenSunCrownAltar}
+              title="Open the Reforging Sun-Crown Altar — view lit Shards & permanent party-wide Realm Blessings"
+              style={{
+                padding: '4px 10px',
+                fontSize: '0.74rem',
+                background: 'rgba(250, 204, 21, 0.18)',
+                borderColor: 'rgba(250, 204, 21, 0.55)',
+                color: '#fef08a',
+              }}
+            >
+              <Crown size={13} /> Sun-Crown {clearedCount}/{Object.keys(overland.dungeons).length}
+            </button>
             <span
               className="badge"
               title={
                 supplies <= 0
-                  ? 'Out of Supplies! Combat suffers -1 Atk (In the Dark) and Cold Camp only restores +2 HP. Buy Torch & Ration Packs (20g) in Town.'
-                  : 'Party Torchlight & Rations (max 8). Consumes 1 on Make Camp (+5 HP) or every 2 turns marching in Night, Caves, Witchmoor, or Volcano.'
+                  ? 'Out of Supplies! Combat suffers -1 Atk (In the Dark) and Cold Camp only restores +2 HP. Buy Torch & Ration Packs in Town.'
+                  : `Party Torchlight & Rations (max ${maxSupplies}). Consumes 1 on Make Camp (+${realmBlessings.warmCampHeal} HP) or every 2 turns marching in Night, Caves, Witchmoor, or Volcano.`
               }
               style={{
                 background:
@@ -243,7 +263,7 @@ export const OverlandMap: React.FC<Props> = ({
                 color: supplies <= 0 ? '#fecaca' : supplies <= 2 ? '#fed7aa' : '#fde68a',
               }}
             >
-              🕯 Supplies: {supplies}/8{supplies <= 0 ? ' (Dark!)' : ''}
+              🕯 Supplies: {supplies}/{maxSupplies}{supplies <= 0 ? ' (Dark!)' : ''}
             </span>
             {expeditionStreak > 0 && (
               <span
@@ -1400,22 +1420,35 @@ export const OverlandMap: React.FC<Props> = ({
           })()}
 
           <div style={{ marginTop: 14, display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-            {heroes.map((h) => (
-              <div key={h.id} style={{ display: 'flex', alignItems: 'center', gap: 5, background: 'rgba(0,0,0,0.08)', padding: '4px 8px', borderRadius: 6, fontSize: '0.74rem' }}>
-                <img
-                  src={getHeroPortrait(h.classId, h.portraitId)}
-                  alt={h.name}
-                  width={20}
-                  height={20}
-                  loading="lazy"
-                  decoding="async"
-                  style={{ width: 20, height: 20, borderRadius: '50%', objectFit: 'cover' }}
-                />
-                <strong>{h.name}</strong>
-                <span>Lv{h.level}</span>
-                <span style={{ color: '#fca5a5' }}>{h.hp}/{h.maxHp}</span>
-              </div>
-            ))}
+            {heroes.map((h) => {
+              const pendingPerkLvl = getPendingMilestoneLevel(h);
+              return (
+                <div key={h.id} style={{ display: 'flex', alignItems: 'center', gap: 5, background: 'rgba(0,0,0,0.08)', padding: '4px 8px', borderRadius: 6, fontSize: '0.74rem' }}>
+                  <img
+                    src={getHeroPortrait(h.classId, h.portraitId)}
+                    alt={h.name}
+                    width={20}
+                    height={20}
+                    loading="lazy"
+                    decoding="async"
+                    style={{ width: 20, height: 20, borderRadius: '50%', objectFit: 'cover' }}
+                  />
+                  <strong>{h.name}</strong>
+                  <span>Lv{h.level}</span>
+                  <span style={{ color: '#fca5a5' }}>{h.hp}/{h.maxHp}</span>
+                  {pendingPerkLvl && onOpenPerkHero && (
+                    <button
+                      type="button"
+                      className="btn btn-gold"
+                      onClick={() => onOpenPerkHero(h.id)}
+                      style={{ padding: '2px 7px', fontSize: '0.68rem', minHeight: 24 }}
+                    >
+                      ✨ Lv{pendingPerkLvl} Perk!
+                    </button>
+                  )}
+                </div>
+              );
+            })}
           </div>
         </div>
 

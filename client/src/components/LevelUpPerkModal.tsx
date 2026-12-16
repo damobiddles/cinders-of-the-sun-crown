@@ -1,0 +1,147 @@
+import React from 'react';
+import {
+  getHeroPerks,
+  getPendingMilestoneLevel,
+  getPerksForMilestone,
+  type Hero,
+} from '@four-zones/shared';
+import { Sparkles, X } from 'lucide-react';
+import { getHeroPortrait } from '../assets/artMap.ts';
+
+interface Props {
+  hero: Hero;
+  onChoosePerk: (heroId: string, perkId: string) => void;
+  onClose: () => void;
+}
+
+export const LevelUpPerkModal: React.FC<Props> = ({ hero, onChoosePerk, onClose }) => {
+  const pendingLevel = getPendingMilestoneLevel(hero);
+  const options = pendingLevel ? getPerksForMilestone(hero.classId, pendingLevel) : [];
+  const chosen = getHeroPerks(hero);
+
+  return (
+    <div
+      role="dialog"
+      aria-label={`Level-Up Milestone Perk for ${hero.name}`}
+      style={{
+        position: 'fixed',
+        inset: 0,
+        background: 'rgba(6, 8, 14, 0.86)',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        zIndex: 82,
+        padding: 14,
+      }}
+    >
+      <div
+        className="stone-panel"
+        style={{
+          maxWidth: 740,
+          width: '100%',
+          maxHeight: '90dvh',
+          overflowY: 'auto',
+          padding: 20,
+          borderColor: 'rgba(250, 204, 21, 0.6)',
+          boxShadow: '0 24px 60px rgba(0, 0, 0, 0.8), 0 0 36px rgba(250, 204, 21, 0.16)',
+        }}
+      >
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, marginBottom: 14, flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+            <img
+              src={getHeroPortrait(hero.classId, hero.portraitId)}
+              alt={hero.name}
+              width={52}
+              height={52}
+              style={{
+                width: 52,
+                height: 52,
+                borderRadius: 10,
+                objectFit: 'cover',
+                border: '2px solid rgba(250, 204, 21, 0.7)',
+              }}
+            />
+            <div>
+              <div style={{ fontSize: '0.72rem', textTransform: 'uppercase', letterSpacing: '0.1em', color: '#fde68a', fontWeight: 800 }}>
+                Level {pendingLevel ?? hero.level} Milestone Unlocked
+              </div>
+              <h2 className="font-display" style={{ margin: '2px 0 0', fontSize: '1.25rem', color: '#f8fafc' }}>
+                {hero.name} — Choose a {hero.classId.charAt(0) + hero.classId.slice(1).toLowerCase()} Perk
+              </h2>
+            </div>
+          </div>
+          <button type="button" className="btn" onClick={onClose}>
+            <X size={15} /> Later
+          </button>
+        </div>
+
+        {pendingLevel && options.length > 0 ? (
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12 }}>
+            {options.map((perk) => (
+              <div
+                key={perk.id}
+                className="parchment-card"
+                style={{
+                  padding: 14,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  justifyContent: 'space-between',
+                  gap: 10,
+                  border: '1px solid rgba(250, 204, 21, 0.42)',
+                }}
+              >
+                <div>
+                  <div style={{ fontSize: '1.6rem', marginBottom: 6 }}>{perk.icon}</div>
+                  <div className="font-display" style={{ fontSize: '1.02rem', fontWeight: 700, color: '#fef08a', marginBottom: 4 }}>
+                    {perk.name}
+                  </div>
+                  <div style={{ fontSize: '0.84rem', color: '#e2e8f0', lineHeight: 1.45 }}>
+                    {perk.summary}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-gold"
+                  style={{ width: '100%', justifyContent: 'center' }}
+                  onClick={() => onChoosePerk(hero.id, perk.id)}
+                >
+                  <Sparkles size={14} /> Claim Perk
+                </button>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div style={{ padding: 14, borderRadius: 10, background: 'rgba(15, 20, 32, 0.7)', color: '#cbd5e1', fontSize: '0.88rem' }}>
+            All available Milestone Perks for {hero.name} have been claimed! Reach the next even level (Lv 2, 4, 6, 8, or 10) to unlock another choice.
+          </div>
+        )}
+
+        {chosen.length > 0 && (
+          <div style={{ marginTop: 16, paddingTop: 12, borderTop: '1px solid rgba(148, 163, 184, 0.22)' }}>
+            <div style={{ fontSize: '0.74rem', color: '#94a3b8', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 8 }}>
+              Active Perks ({chosen.length}/5)
+            </div>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+              {chosen.map((p) => (
+                <span
+                  key={p.id}
+                  className="badge"
+                  title={p.summary}
+                  style={{
+                    background: 'rgba(250, 204, 21, 0.14)',
+                    border: '1px solid rgba(250, 204, 21, 0.4)',
+                    color: '#fef08a',
+                    fontSize: '0.74rem',
+                    padding: '4px 9px',
+                  }}
+                >
+                  {p.icon} Lv{p.milestoneLevel} {p.name}
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};

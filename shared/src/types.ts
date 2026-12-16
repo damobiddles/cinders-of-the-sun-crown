@@ -215,6 +215,8 @@ export interface Hero {
   scars?: string[];
   /** Permanent Sun-Crown Boons earned by rolling a Natural 12 on the d12 Fate Die */
   boons?: DeathBoon[];
+  /** Chosen Level-Up Milestone Class Perks (Lv 2, 4, 6, 8, 10) */
+  chosenPerks?: string[];
   moveRemaining: number;
   actionRemaining: number;
   /** True when the hero charged into FORWARD this turn (+1 Atk on next attack this turn) */

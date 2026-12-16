@@ -1,4 +1,5 @@
 import type { EliteAffix, Enemy, Hero, HeroClassId, LootRarity, StatKey } from './types.js';
+import { applyClassPerkToHero, getPendingMilestoneLevel, getPerksForMilestone } from './progression.js';
 
 const RARITY_SCORE: Record<LootRarity, number> = {
   WHITE: 0,
@@ -66,6 +67,15 @@ export function awardHeroXp(
     // Milestone Effort Mastery at Levels 5, 10, 15, 20
     if (hero.level % 5 === 0) {
       hero.effortBonusLevel = (hero.effortBonusLevel ?? 0) + 1;
+    }
+
+    // AI Companions auto-pick a smart class perk at Lv 2, 4, 6, 8, 10
+    if (hero.isAiCompanion) {
+      const pending = getPendingMilestoneLevel(hero);
+      if (pending) {
+        const options = getPerksForMilestone(hero.classId, pending);
+        if (options[0]) applyClassPerkToHero(hero, options[0].id);
+      }
     }
 
     leveledUpTo = hero.level;

@@ -3,6 +3,7 @@ import {
   canHeroUseAbility,
   getEffectiveAC,
   getHeroAllAbilities,
+  getPendingMilestoneLevel,
   getRegionForHex,
   getValidEnemyTargetsForHero,
   isRangedProtected,
@@ -81,6 +82,12 @@ const CombatVictoryModal = lazy(() =>
 const BugReportModal = lazy(() =>
   import('./components/BugReportModal.tsx').then((m) => ({ default: m.BugReportModal }))
 );
+const LevelUpPerkModal = lazy(() =>
+  import('./components/LevelUpPerkModal.tsx').then((m) => ({ default: m.LevelUpPerkModal }))
+);
+const SunCrownAltarModal = lazy(() =>
+  import('./components/SunCrownAltarModal.tsx').then((m) => ({ default: m.SunCrownAltarModal }))
+);
 const FateRollModal = lazy(() =>
   import('./components/FateRollModal.tsx').then((m) => ({ default: m.FateRollModal }))
 );
@@ -122,6 +129,8 @@ export default function App() {
   const [showRules, setShowRules] = useState(false);
   const [showCodex, setShowCodex] = useState(false);
   const [showBugReport, setShowBugReport] = useState(false);
+  const [showSunCrownAltar, setShowSunCrownAltar] = useState(false);
+  const [perkModalHeroId, setPerkModalHeroId] = useState<string | null>(null);
   const [tableLoadingLabel, setTableLoadingLabel] = useState<string | null>(null);
   const [showLeaveConfirm, setShowLeaveConfirm] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
@@ -1623,6 +1632,22 @@ export default function App() {
                 <BookMarked size={14} /> Codex ({room.overland.unlockedCodexIds?.length ?? 0}/{REALM_CODEX.length})
               </button>
             )}
+            {(() => {
+              const perkHero = room.heroes.find((h) => Boolean(getPendingMilestoneLevel(h)));
+              if (!perkHero) return null;
+              const mLvl = getPendingMilestoneLevel(perkHero);
+              return (
+                <button
+                  type="button"
+                  className="btn btn-gold"
+                  style={{ padding: '6px 10px', fontSize: '0.78rem' }}
+                  onClick={() => setPerkModalHeroId(perkHero.id)}
+                  title={`${perkHero.name} reached Level ${mLvl}! Choose 1 of 3 Class Perks.`}
+                >
+                  ✨ {perkHero.name}: Lv{mLvl} Perk!
+                </button>
+              );
+            })()}
             <button
               className="btn"
               style={{ padding: '6px 10px', fontSize: '0.78rem' }}
@@ -1890,6 +1915,8 @@ export default function App() {
                 }
               )
             }
+            onOpenSunCrownAltar={() => setShowSunCrownAltar(true)}
+            onOpenPerkHero={(heroId) => setPerkModalHeroId(heroId)}
             onLeaderForceVote={(optionId) =>
               getSocket().emit(
                 'coop:leaderForceVote',
@@ -2583,6 +2610,46 @@ export default function App() {
             />
           </Suspense>
         )}
+        {showSunCrownAltar && room.overland && (
+          <Suspense fallback={null}>
+            <SunCrownAltarModal
+              overland={room.overland}
+              onClose={() => setShowSunCrownAltar(false)}
+            />
+          </Suspense>
+        )}
+        {perkModalHeroId && (() => {
+          const perkHero = room.heroes.find((h) => h.id === perkModalHeroId);
+          if (!perkHero) return null;
+          return (
+            <Suspense fallback={null}>
+              <LevelUpPerkModal
+                hero={perkHero}
+                onChoosePerk={(heroId, perkId) => {
+                  getSocket().emit(
+                    'hero:choosePerk',
+                    { heroId, perkId },
+                    (r: { ok: boolean; error?: string; perkName?: string }) => {
+                      if (r?.ok) {
+                        soundEngine.playChoir();
+                        triggerBanner(
+                          'MILESTONE PERK UNLOCKED!',
+                          `${perkHero.name} claimed ${r.perkName ?? 'a new perk'}!`,
+                          'GOLD'
+                        );
+                        if (!getPendingMilestoneLevel({ ...perkHero, chosenPerks: [...(perkHero.chosenPerks ?? []), perkId] })) {
+                          setPerkModalHeroId(null);
+                        }
+                      }
+                      showError(r?.error);
+                    }
+                  );
+                }}
+                onClose={() => setPerkModalHeroId(null)}
+              />
+            </Suspense>
+          );
+        })()}
         {!(room.phase === 'TOWN' && room.overland?.inCrookedRaven) && (
           <CharacterBarkToast bark={activeBark} />
         )}

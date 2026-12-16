@@ -639,6 +639,20 @@ io.on('connection', (socket) => {
     }
   );
 
+  socket.on(
+    'hero:choosePerk',
+    (
+      payload: { heroId: string; perkId: string },
+      cb?: (r: { ok: boolean; error?: string; perkName?: string }) => void
+    ) => {
+      if (!boundRoom || !boundPlayerId) return;
+      const res = rooms.heroChoosePerk(boundRoom, boundPlayerId, payload?.heroId, payload?.perkId);
+      if (!res.ok) return cb?.({ ok: false, error: res.reason });
+      cb?.({ ok: true, perkName: res.perkName });
+      io.to(res.room.roomCode).emit('room:state', publicRoom(res.room));
+    }
+  );
+
   socket.on('overland:enterPathLair', (cb?: (r: { ok: boolean; error?: string }) => void) => {
     if (!boundRoom || !boundPlayerId) return;
     const res = rooms.overlandEnterPathLair(boundRoom, boundPlayerId);

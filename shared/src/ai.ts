@@ -1,4 +1,5 @@
 import type { CombatEvent, Enemy, Hero, PlayerZone, TerrainType } from './types.js';
+import type { ActiveRealmBlessings } from './progression.js';
 import {
   PLAYER_ZONE_ORDER,
   defaultRng,
@@ -20,9 +21,10 @@ export function runEnemyAiTurn(params: {
   allEnemies?: Enemy[];
   round: number;
   terrain?: TerrainType;
+  realmBlessings?: ActiveRealmBlessings;
   rng?: RngFn;
 }): CombatEvent[] {
-  const { enemy, heroes, allEnemies, round, terrain } = params;
+  const { enemy, heroes, allEnemies, round, terrain, realmBlessings } = params;
   const rng = params.rng ?? defaultRng;
   if (enemy.hp <= 0) return [];
 
@@ -71,7 +73,7 @@ export function runEnemyAiTurn(params: {
     chosen = sorted[0];
   }
 
-  const res = resolveEnemyAttack({ enemy, targetHero: chosen, heroes, allEnemies, round, terrain, rng });
+  const res = resolveEnemyAttack({ enemy, targetHero: chosen, heroes, allEnemies, round, terrain, realmBlessings, rng });
   if (res.ok) events.push(res.event);
   return events;
 }
@@ -85,9 +87,10 @@ export function runCompanionAiTurn(params: {
   terrain?: TerrainType;
   inTheDark?: boolean;
   bestiaryKills?: Record<string, number>;
+  realmBlessings?: ActiveRealmBlessings;
   rng?: RngFn;
 }): CombatEvent[] {
-  const { hero, heroes, enemies, roomTarget, round, terrain, inTheDark, bestiaryKills } = params;
+  const { hero, heroes, enemies, roomTarget, round, terrain, inTheDark, bestiaryKills, realmBlessings } = params;
   const rng = params.rng ?? defaultRng;
   const events: CombatEvent[] = [];
 
@@ -213,6 +216,7 @@ export function runCompanionAiTurn(params: {
           terrain,
           inTheDark,
           bestiaryKills,
+          realmBlessings,
           rng,
         });
         if (res.ok) {
@@ -253,6 +257,7 @@ export function runCompanionAiTurn(params: {
       terrain,
       inTheDark,
       bestiaryKills,
+      realmBlessings,
       rng,
     });
     if (res.ok) {

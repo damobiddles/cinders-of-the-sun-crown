@@ -11,6 +11,7 @@ import type {
   TimeOfDay,
   TravellingMerchantOffer,
 } from './types.js';
+import { getActiveRealmBlessings } from './progression.js';
 import {
   addPotionToHero,
   applyLootToHero,
@@ -292,8 +293,9 @@ export function scoutWildHex(params: {
   const total = roll + bonus;
   const success = total >= 11;
 
+  const blessings = getActiveRealmBlessings(overland);
   overland.scoutedHexId = overland.currentHexId;
-  revealFn(overland.currentHexId, success ? 2 : 1);
+  revealFn(overland.currentHexId, (success ? 2 : 1) + blessings.scoutBonusRadius);
 
   const summary = success
     ? `${scout?.name ?? 'Scout'} surveys the ridge (d20 ${roll}+${bonus}=${total} vs TN 11): 2-hex radius charted & camp secured against night ambushes (+15 XP)!`
@@ -327,7 +329,8 @@ export function makeWildCamp(params: {
     return { ambushed: true, summary };
   }
 
-  const healAmt = hasSupplies ? 5 : 2;
+  const blessings = getActiveRealmBlessings(overland);
+  const healAmt = hasSupplies ? blessings.warmCampHeal : 2;
   for (const h of heroes) {
     h.hp = Math.min(h.maxHp, h.hp + healAmt);
     h.dyingTimer = null;
@@ -336,7 +339,7 @@ export function makeWildCamp(params: {
   overland.scoutedHexId = null;
   const banter = CAMPFIRE_BANTER[overland.turnCount % CAMPFIRE_BANTER.length];
   const summary = hasSupplies
-    ? `Made Warm Camp (-1 Supply, ${overland.supplies} left): ${banter} (+5 HP to all heroes, Dawn breaks!)`
+    ? `Made Warm Camp (-1 Supply, ${overland.supplies} left): ${banter} (+${healAmt} HP to all heroes, Dawn breaks!)`
     : `Cold Camp (0 Supplies): Shivering in the dark without torches (+2 HP only, Dawn breaks). Restock Supplies in Town!`;
   overland.overlandLog.push(summary);
   return { ambushed: false, summary };

@@ -17,6 +17,7 @@ import type {
   TradeOfferSide,
   ZoneMeta,
 } from './types.js';
+import { getHeroPerks, type ActiveRealmBlessings } from './progression.js';
 
 export const AILMENT_META: Record<
   AilmentType,
@@ -349,29 +350,34 @@ export function getHeroAllAbilities(hero: Hero): Ability[] {
   ];
 }
 
-export function getHeroCritThreshold(hero: Hero): number {
+export function getHeroCritThreshold(hero: Hero, realmBlessings?: ActiveRealmBlessings): number {
   const allGear = [...hero.loot, ...(hero.pathItems ?? [])];
-  return allGear.reduce((min, item) => Math.min(min, item.critThreshold ?? 20), 20);
+  const gearMin = allGear.reduce((min, item) => Math.min(min, item.critThreshold ?? 20), 20);
+  const perkMin = getHeroPerks(hero).reduce((min, p) => Math.min(min, p.critThreshold ?? 20), 20);
+  const realmMin = realmBlessings?.crit19 ? 19 : 20;
+  return Math.min(gearMin, perkMin, realmMin);
 }
 
 export function getHeroLifesteal(hero: Hero): number {
   const allGear = [...hero.loot, ...(hero.pathItems ?? [])];
   const gearSteal = allGear.reduce((sum, item) => sum + (item.lifestealOnHit ?? 0), 0);
+  const perkSteal = getHeroPerks(hero).reduce((sum, p) => sum + (p.lifestealBonus ?? 0), 0);
   const vampSteal =
     hero.darkCurse?.stage === 'TRANSFORMED' && hero.darkCurse.kind === 'VAMPIRE' ? 2 : 0;
-  return gearSteal + vampSteal;
+  return gearSteal + perkSteal + vampSteal;
 }
 
 export function getHeroStat(hero: Hero, stat: StatKey): number {
   const allGear = [...hero.loot, ...(hero.pathItems ?? [])];
   const lootBonus = allGear.reduce((sum, item) => sum + (item.statBonus?.[stat] ?? 0), 0);
+  const perkBonus = getHeroPerks(hero).reduce((sum, p) => sum + (p.statBonus?.[stat] ?? 0), 0);
   const curseBonus =
     hero.darkCurse?.stage === 'TRANSFORMED'
       ? (hero.darkCurse.kind === 'WEREWOLF' && stat === 'STR' ? 2 : 0) +
         (hero.darkCurse.kind === 'VAMPIRE' && stat === 'DEX' ? 2 : 0)
       : 0;
   const boonBonus = (hero.boons ?? []).reduce((sum, b) => sum + (b.statBonuses?.[stat] ?? 0), 0);
-  return hero.stats[stat] + lootBonus + curseBonus + boonBonus;
+  return hero.stats[stat] + lootBonus + perkBonus + curseBonus + boonBonus;
 }
 
 export function getActiveZoneSynergy(hero: Hero): string | null {
@@ -391,9 +397,20 @@ export function isLastStandActive(hero: Hero, heroes: Hero[]): boolean {
   return standingCount === 1 && dyingCount >= 1;
 }
 
-export function getEffectiveAC(hero: Hero, allHeroes?: Hero[], terrain?: TerrainType): number {
+export function getEffectiveAC(
+  hero: Hero,
+  allHeroes?: Hero[],
+  terrain?: TerrainType,
+  realmBlessings?: ActiveRealmBlessings
+): number {
   const allGear = [...hero.loot, ...(hero.pathItems ?? [])];
   const lootAc = allGear.reduce((sum, item) => sum + (item.acBonus ?? 0), 0);
+  const perks = getHeroPerks(hero);
+  const perkAc = perks.reduce(
+    (sum, p) => sum + (p.acBonus ?? 0) + (hero.zone === 'DEFENSIVE' ? p.defensiveAcBonus ?? 0 : 0),
+    0
+  );
+  const realmAc = realmBlessings?.acBonus ?? 0;
   const boonAc = (hero.boons ?? []).reduce((sum, b) => sum + (b.acBonus ?? 0), 0);
   const con = getHeroStat(hero, 'CON');
   const synergyAc = hero.classId === 'WARRIOR' && hero.zone === 'DEFENSIVE' ? 1 : 0;
@@ -412,6 +429,8 @@ export function getEffectiveAC(hero: Hero, allHeroes?: Hero[], terrain?: Terrain
     con +
     hero.armorBonus +
     lootAc +
+    perkAc +
+    realmAc +
     boonAc +
     hero.tempAcBonus +
     ZONE_META[hero.zone].acMod +
@@ -552,18 +571,38 @@ function getAbilityGearAttackBonus(hero: Hero, kind: AbilityKind): number {
     }
     return sum;
   }, 0);
+  const perkAtk = getHeroPerks(hero).reduce((sum, p) => {
+    if (kind === 'MELEE') return sum + (p.meleeAtkBonus ?? 0);
+    if (kind === 'BALLISTIC') return sum + (p.ballisticAtkBonus ?? 0);
+    if (kind === 'RANGED_SPELL' || kind === 'PRAYER' || kind === 'HEAL_PRAYER') {
+      return sum + (p.magicAtkBonus ?? 0);
+    }
+    return sum;
+  }, 0);
   const synergyAtk = hero.classId === 'MAGE' && hero.zone === 'RANGED' && kind === 'RANGED_SPELL' ? 1 : 0;
   const ashPenalty = hero.ailments?.includes('ASH_BLIGHT') ? 1 : 0;
-  return gear + synergyAtk - ashPenalty;
+  return gear + perkAtk + synergyAtk - ashPenalty;
 }
 
-function getHeroEffortBonus(hero: Hero, kind: AbilityKind): number {
+function getHeroEffortBonus(
+  hero: Hero,
+  kind: AbilityKind,
+  realmBlessings?: ActiveRealmBlessings
+): number {
   const allGear = [...hero.loot, ...(hero.pathItems ?? [])];
   const lootSum = allGear.reduce((sum, item) => {
     let b = item.effortBonus ?? 0;
     if (kind === 'HEAL_PRAYER') b += item.healBonus ?? 0;
     return sum + b;
   }, 0);
+  const perkSum = getHeroPerks(hero).reduce((sum, p) => {
+    let b = p.effortBonus ?? 0;
+    if (kind === 'HEAL_PRAYER') b += p.healBonus ?? 0;
+    return sum + b;
+  }, 0);
+  const realmEffort =
+    (kind === 'MELEE' ? realmBlessings?.meleeEffort ?? 0 : 0) +
+    (kind === 'BALLISTIC' || kind === 'RANGED_SPELL' ? realmBlessings?.rangedSpellEffort ?? 0 : 0);
   const pathMastery = (hero.pathItems?.length ?? 0) >= 6 ? 2 : 0;
   const boonEffort = (hero.boons ?? []).reduce((sum, b) => sum + (b.effortBonus ?? 0), 0);
   const werewolfMelee =
@@ -580,7 +619,7 @@ function getHeroEffortBonus(hero: Hero, kind: AbilityKind): number {
       ? 1
       : 0;
   const frostPenalty = hero.ailments?.includes('FROST_CHILL') ? 1 : 0;
-  return lootSum + pathMastery + boonEffort + werewolfMelee + (hero.effortBonusLevel ?? 0) + rangerSynergy + clericSynergy - frostPenalty;
+  return lootSum + perkSum + realmEffort + pathMastery + boonEffort + werewolfMelee + (hero.effortBonusLevel ?? 0) + rangerSynergy + clericSynergy - frostPenalty;
 }
 
 export interface BestiaryMasteryInfo {
@@ -656,9 +695,10 @@ export function resolveHeroAbility(params: {
   terrain?: TerrainType;
   inTheDark?: boolean;
   bestiaryKills?: Record<string, number>;
+  realmBlessings?: ActiveRealmBlessings;
   rng?: RngFn;
 }): { ok: true; events: CombatEvent[] } | { ok: false; reason: string } {
-  const { hero, abilityId, targetId, heroes, enemies, roomTarget, round, terrain, inTheDark, bestiaryKills } = params;
+  const { hero, abilityId, targetId, heroes, enemies, roomTarget, round, terrain, inTheDark, bestiaryKills, realmBlessings } = params;
   const rng = params.rng ?? defaultRng;
   const lastStandDmg = isLastStandActive(hero, heroes) ? 2 : 0;
   const extraEffort = (params.bonusEffort ?? 0) + lastStandDmg;
@@ -977,7 +1017,7 @@ export function resolveHeroAbility(params: {
   const effectiveStatBonus = statBonus + (targetMastery?.atkBonus ?? 0);
 
   const d20 = rollDie(20, rng);
-  const isCrit = d20 >= getHeroCritThreshold(hero);
+  const isCrit = d20 >= getHeroCritThreshold(hero, realmBlessings);
   const total = d20 + effectiveStatBonus;
   const isHit = isCrit || (d20 !== 1 && total >= effectiveTn);
 
@@ -1019,12 +1059,22 @@ export function resolveHeroAbility(params: {
   const isWoundedPayoff = target.hp <= Math.floor(target.maxHp * 0.5);
   const exposedPayoff =
     ability.exposedBonusDamage && (wasExposed || isWoundedPayoff) ? ability.exposedBonusDamage : 0;
+  const perks = getHeroPerks(hero);
+  const perkZoneDmg =
+    (hero.zone === 'FORWARD' ? perks.reduce((s, p) => s + (p.forwardDmgBonus ?? 0), 0) : 0) +
+    (hero.zone === 'RANGED' ? perks.reduce((s, p) => s + (p.rangedDmgBonus ?? 0), 0) : 0);
+  const perkExecDmg =
+    wasExposed || isWoundedPayoff
+      ? perks.reduce((s, p) => s + (p.executionerDmg ?? 0), 0)
+      : 0;
   const dmg = Math.max(
     1,
     effortRoll +
-      getHeroEffortBonus(hero, ability.kind) +
+      getHeroEffortBonus(hero, ability.kind, realmBlessings) +
       (ability.bonusDamage ?? 0) +
       exposedPayoff +
+      perkZoneDmg +
+      perkExecDmg +
       terrainEffortBonus +
       (targetMastery?.dmgBonus ?? 0) +
       zoneDmgMod +
@@ -1894,9 +1944,10 @@ export function resolveEnemyAttack(params: {
   allEnemies?: Enemy[];
   round: number;
   terrain?: TerrainType;
+  realmBlessings?: ActiveRealmBlessings;
   rng?: RngFn;
 }): { ok: true; event: CombatEvent } | { ok: false; reason: string } {
-  const { enemy, targetHero, heroes, allEnemies, round, terrain } = params;
+  const { enemy, targetHero, heroes, allEnemies, round, terrain, realmBlessings } = params;
   const rng = params.rng ?? defaultRng;
 
   const valid = getValidHeroTargetsForEnemy(enemy.attackKind, heroes);
@@ -1918,7 +1969,7 @@ export function resolveEnemyAttack(params: {
   const terrainEnemyAtk = terrain === 'WITCHMOOR' && enemy.attackKind === 'RANGED_SPELL' ? 1 : 0;
   const effectiveAtkBonus = enemy.attackBonus + (packFrenzyActive ? 2 : 0) + bossEscalation + terrainEnemyAtk;
 
-  const ac = getEffectiveAC(targetHero, heroes, terrain);
+  const ac = getEffectiveAC(targetHero, heroes, terrain, realmBlessings);
   const d20 = rollDie(20, rng);
   const isCrit = d20 === 20;
   const total = d20 + effectiveAtkBonus;
