@@ -54,7 +54,7 @@ interface Props {
   isLeader?: boolean;
   onMoveHex: (targetHexId: string) => void;
   onEnterTown: () => void;
-  onEnterDungeon: () => void;
+  onEnterDungeon: (startFloor?: number) => void;
   onEnterPathLair: () => void;
   onScout: () => void;
   onCamp: () => void;
@@ -130,6 +130,11 @@ export const OverlandMap: React.FC<Props> = ({
   );
   const [showTableModal, setShowTableModal] = useState(false);
   const [hoveredHexId, setHoveredHexId] = useState<string | null>(null);
+  const maxMorKaelFloor = Math.max(1, Math.min(5, overland.morKaelFloorUnlocked ?? 1));
+  const [selectedMorKaelFloor, setSelectedMorKaelFloor] = useState<number>(maxMorKaelFloor);
+  useEffect(() => {
+    setSelectedMorKaelFloor(maxMorKaelFloor);
+  }, [maxMorKaelFloor]);
   const onMoveHexRef = useRef(onMoveHex);
   onMoveHexRef.current = onMoveHex;
 
@@ -1229,16 +1234,41 @@ export const OverlandMap: React.FC<Props> = ({
           ) : dungeonLoc ? (
             <>
               <h2 style={{ margin: '4px 0 6px', fontSize: '1.25rem' }}>{dungeonLoc.name}</h2>
-              <p style={{ margin: '0 0 12px', fontFamily: 'var(--font-serif)', fontSize: '1.02rem', color: '#e2e8f0' }}>
-                {dungeonLoc.subtitle} — {dungeonLoc.cleared ? 'Already Conquered!' : 'A dark dungeon floorplan awaits inside.'}
+              <p style={{ margin: '0 0 10px', fontFamily: 'var(--font-serif)', fontSize: '1.02rem', color: '#e2e8f0' }}>
+                {dungeonLoc.subtitle} —{' '}
+                {dungeonLoc.id === 'mor_kael'
+                  ? `Checkpoint Unlocked: Floor ${maxMorKaelFloor}/5${overland.morKaelCleared ? ' (Hollow Sovereign Vanquished ✓)' : ''}.`
+                  : dungeonLoc.cleared
+                    ? 'Already Conquered!'
+                    : 'A dark dungeon floorplan awaits inside.'}
               </p>
+              {dungeonLoc.id === 'mor_kael' && maxMorKaelFloor > 1 && (
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 10 }}>
+                  {Array.from({ length: maxMorKaelFloor }, (_, idx) => idx + 1).map((fl) => (
+                    <button
+                      key={fl}
+                      type="button"
+                      className={`btn ${selectedMorKaelFloor === fl ? 'btn-gold' : ''}`}
+                      style={{ padding: '4px 10px', fontSize: '0.74rem', minHeight: 32 }}
+                      onClick={() => setSelectedMorKaelFloor(fl)}
+                    >
+                      Floor {fl}
+                    </button>
+                  ))}
+                </div>
+              )}
               <button
                 className="btn btn-danger"
                 style={{ width: '100%' }}
-                disabled={dungeonLoc.cleared}
-                onClick={onEnterDungeon}
+                disabled={dungeonLoc.id !== 'mor_kael' && dungeonLoc.cleared}
+                onClick={() => onEnterDungeon(dungeonLoc.id === 'mor_kael' ? selectedMorKaelFloor : undefined)}
               >
-                <Skull size={16} /> {dungeonLoc.cleared ? 'Dungeon Cleared ✓' : `Enter ${dungeonLoc.name}`}
+                <Skull size={16} />{' '}
+                {dungeonLoc.id === 'mor_kael'
+                  ? `Enter Black Spire (Floor ${selectedMorKaelFloor}/5)`
+                  : dungeonLoc.cleared
+                    ? 'Dungeon Cleared ✓'
+                    : `Enter ${dungeonLoc.name}`}
               </button>
             </>
           ) : pathLairLoc ? (

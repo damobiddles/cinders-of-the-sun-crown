@@ -1,5 +1,6 @@
 import {
   BLEAKMOOR_NPCS,
+  MOR_KAEL_FLOOR_META,
   OVERLAND_COLS,
   PATH_CATALOG,
   SUN_CROWN_SHARDS,
@@ -1105,9 +1106,76 @@ export class RoomManager {
               room.lootPity.epicDryCount += sMeta.epicPityBonus;
             }
           }
-          const xpGain = Math.round((180 + lvl * 25) * streakMult);
-          const goldGain = Math.round((90 + lvl * 15) * streakMult);
+          const isMorKael = room.dungeon.dungeonId === 'mor_kael';
+          const megaFloor = (Math.max(1, Math.min(5, room.dungeon.megaFloor ?? 1)) as 1 | 2 | 3 | 4 | 5);
+          const floorMult = isMorKael ? MOR_KAEL_FLOOR_META[megaFloor].rewardMult : 1;
+          const xpGain = Math.round((180 + lvl * 25) * streakMult * floorMult);
+          const goldGain = Math.round((90 + lvl * 15) * streakMult * floorMult);
           const heroSummaries = this.grantVictoryRewards(room, xpGain, goldGain);
+
+          // Special 5-Floor Mega-Dungeon Boss flow for The Black Spire of Mor-Kael
+          if (isMorKael && room.mode === 'CAMPAIGN' && room.overland) {
+            const meta = MOR_KAEL_FLOOR_META[megaFloor];
+            const bonusRarity = megaFloor === 5 ? 'GOLD' : megaFloor >= 3 ? 'PURPLE' : 'BLUE';
+            const luckyHero = room.heroes.find((h) => !h.isDead) ?? room.heroes[0];
+            if (luckyHero) {
+              const bossRelic = generateProceduralLoot(bonusRarity, megaFloor >= 4, undefined, luckyHero.classId);
+              applyLootToHero(luckyHero, bossRelic);
+              bountyNotes.push(`🏆 Floor ${megaFloor} Vault Drop: ${bossRelic.name} (${bonusRarity}) awarded to ${luckyHero.name}!`);
+            }
+            if (megaFloor < 5) {
+              const nextFloor = megaFloor + 1;
+              room.overland.morKaelFloorUnlocked = Math.max(room.overland.morKaelFloorUnlocked ?? 1, nextFloor);
+              const cpNote = `⬇ CHECKPOINT UNLOCKED: Floor ${nextFloor}/5 of The Black Spire of Mor-Kael! Descend now or retreat to Sootfall to recover.`;
+              room.overland.overlandLog.push(cpNote);
+              bountyNotes.push(cpNote);
+              room.lastVictorySummary = {
+                id: uid('vic'),
+                encounterTitle: `Mor-Kael Floor ${megaFloor} Cleared — ${meta.bossName} Defeated!`,
+                finalBlowHeroName: finalBlow.heroName,
+                finalBlowEnemyName: finalBlow.enemyName,
+                goldGained: goldGain,
+                xpGained: xpGain,
+                bountyNotes,
+                heroes: heroSummaries,
+                hasLootDraft: false,
+              };
+              room.phase = 'EXPLORE';
+              room.enemies = [];
+              saveCampaignToDisk(room);
+              return true;
+            }
+            // Floor 5 Mega-Boss Vanquished!
+            room.overland.morKaelCleared = true;
+            const loc = room.overland.dungeons.mor_kael;
+            if (loc) loc.cleared = true;
+            this.stampHexTrace(room, {
+              kind: 'BOSS_SCAR',
+              title: 'Mor-Kael, The Hollow Sovereign',
+              epitaph: `Vanquished atop Floor 5 of The Black Spire on Turn ${room.overland.turnCount ?? 1}.`,
+            });
+            const winNote = '👑 MOR-KAEL VANQUISHED! The Hollow Sovereign falls and the eastern ash-sky breaks!';
+            room.overland.overlandLog.push(winNote);
+            bountyNotes.push(winNote);
+            room.lastVictorySummary = {
+              id: uid('vic'),
+              encounterTitle: 'Mor-Kael, The Hollow Sovereign Vanquished!',
+              finalBlowHeroName: finalBlow.heroName,
+              finalBlowEnemyName: finalBlow.enemyName,
+              goldGained: goldGain,
+              xpGained: xpGain,
+              bountyNotes,
+              heroes: heroSummaries,
+              hasLootDraft: false,
+            };
+            room.phase = 'OVERLAND';
+            room.dungeon = null;
+            room.enemies = [];
+            room.overland.pendingCombatReturnPhase = 'OVERLAND';
+            saveCampaignToDisk(room);
+            return true;
+          }
+
           if (room.mode === 'CAMPAIGN' && room.overland) {
             const loc = room.overland.dungeons[room.dungeon.dungeonId];
             const newlyCleared = Boolean(loc && !loc.cleared);
@@ -1154,7 +1222,7 @@ export class RoomManager {
               heroes: heroSummaries,
               hasLootDraft: false,
             };
-            const allCleared = Object.values(room.overland.dungeons).every((d) => d.cleared);
+            const allCleared = SUN_CROWN_SHARDS.every((s) => room.overland!.dungeons[s.dungeonId]?.cleared);
             if (allCleared) {
               room.phase = 'VICTORY';
               appendLog(room, {
@@ -2691,7 +2759,8 @@ export class RoomManager {
   overlandEnterDungeon(
     roomCode: string,
     playerId: string,
-    bypassVote = false
+    bypassVote = false,
+    requestedFloor?: number
   ): { ok: true; room: GameRoomState } | { ok: false; reason: string } {
     const room = this.getRoom(roomCode);
     if (!room || room.phase !== 'OVERLAND' || !room.overland) {
@@ -2714,9 +2783,15 @@ export class RoomManager {
       mirehold: 'warden_skarr',
       frostpeak: 'warden_kragos',
       caldera: 'warden_ignis',
+      mor_kael: 'history_mor_kael',
     };
     const unlocked = unlockCodex(room.overland, codexMap[hex.dungeonId]);
-    const dungeon = buildDungeonFloorplan(hex.dungeonId);
+    const maxUnlocked = Math.max(1, Math.min(5, room.overland.morKaelFloorUnlocked ?? 1));
+    const chosenFloor =
+      hex.dungeonId === 'mor_kael'
+        ? Math.max(1, Math.min(maxUnlocked, requestedFloor ?? maxUnlocked))
+        : 1;
+    const dungeon = buildDungeonFloorplan(hex.dungeonId, chosenFloor);
     const gate = dungeon.rooms[dungeon.currentRoomId];
     room.dungeon = dungeon;
     room.overland.pendingCombatReturnPhase = 'EXPLORE';
@@ -3029,6 +3104,57 @@ export class RoomManager {
     });
     saveCampaignToDisk(room);
     return { ok: true, room, perkName: res.perk.name };
+  }
+
+  dungeonDescendMegaFloor(
+    roomCode: string,
+    playerId: string
+  ): { ok: true; room: GameRoomState } | { ok: false; reason: string } {
+    const room = this.getRoom(roomCode);
+    if (!room || room.phase !== 'EXPLORE' || !room.dungeon || room.dungeon.dungeonId !== 'mor_kael') {
+      return { ok: false, reason: 'Not exploring The Black Spire of Mor-Kael.' };
+    }
+    if (!room.players.some((p) => p.playerId === playerId)) {
+      return { ok: false, reason: 'Player not in room.' };
+    }
+    if (room.players.length > 1 && !this.isPartyLeader(room, playerId)) {
+      return { ok: false, reason: 'Only the Party Leader (Crown) can lead the descent to the next floor.' };
+    }
+    const curFloor = room.dungeon.megaFloor ?? 1;
+    if (curFloor >= 5) return { ok: false, reason: 'Already on Floor 5 (The Hollow Throne).' };
+    if (!room.dungeon.rooms.sanctum?.cleared) {
+      return { ok: false, reason: 'Defeat this floor’s Boss before descending to the next floor.' };
+    }
+    const nextFloor = curFloor + 1;
+    if (room.overland) {
+      room.overland.morKaelFloorUnlocked = Math.max(room.overland.morKaelFloorUnlocked ?? 1, nextFloor);
+    }
+    for (const h of room.heroes) {
+      if (h.isDead) continue;
+      h.hp = Math.min(h.maxHp, h.hp + 4);
+    }
+    const nextDungeon = buildDungeonFloorplan('mor_kael', nextFloor);
+    const gate = nextDungeon.rooms[nextDungeon.currentRoomId];
+    room.dungeon = nextDungeon;
+    room.room = {
+      roomIndex: gate.backdropIndex,
+      totalRooms: Object.keys(nextDungeon.rooms).length,
+      name: gate.name,
+      subtitle: gate.subtitle,
+      targetNumber: gate.targetNumber,
+      round: 1,
+      hazard: null,
+    };
+    appendLog(room, {
+      id: uid('evt'),
+      timestamp: Date.now(),
+      round: 1,
+      actorName: 'The Black Spire',
+      actorSide: 'GM',
+      summary: `⬇ Descended to Floor ${nextFloor}/5 of The Black Spire of Mor-Kael (+4 HP checkpoint breather)!`,
+    });
+    saveCampaignToDisk(room);
+    return { ok: true, room };
   }
 
   innPlayDice(

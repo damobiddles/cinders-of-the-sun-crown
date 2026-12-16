@@ -33,6 +33,7 @@ interface Props {
   onChooseOption: (choiceId: string, heroId: string) => void;
   onLeaderForceVote?: (optionId?: string) => void;
   onLeaveToOverland?: () => void;
+  onDescendMegaFloor?: () => void;
 }
 
 export const DungeonFloorplan: React.FC<Props> = ({
@@ -48,6 +49,7 @@ export const DungeonFloorplan: React.FC<Props> = ({
   onChooseOption,
   onLeaderForceVote,
   onLeaveToOverland,
+  onDescendMegaFloor,
 }) => {
   const controllableHeroes = heroes.filter(
     (h) => h.ownerPlayerId === playerId || (isHost && h.isAiCompanion)
@@ -310,6 +312,33 @@ export const DungeonFloorplan: React.FC<Props> = ({
           <p style={{ margin: '0 0 14px', fontFamily: 'var(--font-serif)', fontSize: '1.05rem', lineHeight: 1.45, color: '#f8fafc' }}>
             {currentRoom.description}
           </p>
+
+          {dungeon.dungeonId === 'mor_kael' &&
+            dungeon.megaFloor &&
+            dungeon.megaFloor < (dungeon.maxMegaFloors ?? 5) &&
+            dungeon.rooms.sanctum?.cleared &&
+            onDescendMegaFloor && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 12 }}>
+                <button
+                  type="button"
+                  className="btn btn-gold"
+                  style={{ width: '100%', justifyContent: 'center' }}
+                  onClick={onDescendMegaFloor}
+                >
+                  ⬇ Descend to Floor {dungeon.megaFloor + 1} / {dungeon.maxMegaFloors ?? 5} (Checkpoint Saved! +4 HP)
+                </button>
+                {canLeaveToOverland && onLeaveToOverland && (
+                  <button
+                    type="button"
+                    className="btn"
+                    style={{ width: '100%', justifyContent: 'center' }}
+                    onClick={onLeaveToOverland}
+                  >
+                    ← Retreat to Overland / Sootfall (Keep Floor {dungeon.megaFloor + 1} Checkpoint)
+                  </button>
+                )}
+              </div>
+            )}
 
           {canLeaveToOverland && currentRoom.id === 'gate' && onLeaveToOverland && (
             <button

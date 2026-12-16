@@ -533,8 +533,8 @@ describe('Four Zones & ICRPG Rules Engine', () => {
     // Overland Realm: 832 hexes (32x26 Vast Realm), 11 settlements & 6 dungeons
     const overland = buildOverlandState();
     assert.equal(Object.keys(overland.hexes).length, 832);
-    assert.equal(Object.keys(overland.settlements).length, 11);
-    assert.equal(Object.keys(overland.dungeons).length, 6);
+    assert.equal(Object.keys(overland.settlements).length, 12);
+    assert.equal(Object.keys(overland.dungeons).length, 7);
     assert.equal(canMoveToHex(overland, '0,0').ok, false); // Sea / non-adjacent blocked
 
     // Move from Alderhold (13,14) to adjacent hex (14,14) & roll d12 = 12 -> Ambush!
@@ -710,7 +710,7 @@ describe('Four Zones & ICRPG Rules Engine', () => {
     // Realm Codex initialization & deduplicated unlocking
     const overland = buildOverlandState();
     assert.equal(overland.unlockedCodexIds.includes('history_sundering'), true);
-    assert.equal(REALM_CODEX.length, 20);
+    assert.equal(REALM_CODEX.length, 22);
     const firstUnlock = unlockCodex(overland, 'warden_valkor');
     assert.ok(firstUnlock !== null);
     const dupUnlock = unlockCodex(overland, 'warden_valkor');
@@ -1154,7 +1154,7 @@ describe('Four Zones & ICRPG Rules Engine', () => {
   });
 
   it('provides 39 Bestiary foes, nocturnal ambushes, and all 10 Signature Monster Traits', () => {
-    assert.equal(BESTIARY.length, 39);
+    assert.equal(BESTIARY.length, 44);
     for (const entry of BESTIARY) {
       const e = createEnemyFromBestiary(entry.id);
       assert.equal(e.bestiaryId, entry.id);
@@ -2008,10 +2008,12 @@ describe('Four Zones & ICRPG Rules Engine', () => {
     assert.equal(OVERLAND_COLS, 32);
     assert.equal(OVERLAND_ROWS, 26);
     assert.equal(WORLD_REGIONS.length, 7);
-    assert.equal(Object.keys(overland.dungeons).length, 6);
+    assert.equal(Object.keys(overland.dungeons).length, 7);
     assert.ok(overland.dungeons.starlit_sanctum, 'Sylvanreach Elven Ruins dungeon exists');
     assert.ok(overland.dungeons.deep_delve, 'Frostpeak Deep Delve dungeon exists');
-    assert.equal(BESTIARY.length, 39);
+    assert.ok(overland.dungeons.mor_kael, 'The Black Spire of Mor-Kael Mega-Dungeon exists');
+    assert.ok(overland.settlements.sootfall, 'Sootfall refuge village exists');
+    assert.equal(BESTIARY.length, 44);
 
     // Distance Danger Rings scale from Ring 1 at Alderhold (13,14) -> Ring 4-5 at outer frontiers
     assert.equal(getDangerRingFromHub(13, 14), 1);
@@ -2264,5 +2266,24 @@ describe('Four Zones & ICRPG Rules Engine', () => {
     assert.equal(blessings.economyDiscountMult, 0.75);
     assert.equal(blessings.startingMomentum, 1);
     assert.equal(blessings.crit19, true);
+  });
+
+  it('supports The Black Spire of Mor-Kael 5-floor Mega-Dungeon, Sootfall village, and 5 Haunted Bestiary horrors', () => {
+    const overland = buildOverlandState();
+    assert.equal(overland.settlements.sootfall.hexId, '26,15');
+    assert.equal(overland.dungeons.mor_kael.hexId, '29,15');
+
+    // All 5 floors build cleanly with escalating TN & enemy power
+    const f1 = buildDungeonFloorplan('mor_kael', 1);
+    const f5 = buildDungeonFloorplan('mor_kael', 5);
+    assert.equal(f1.megaFloor, 1);
+    assert.equal(f5.megaFloor, 5);
+    assert.equal(f5.maxMegaFloors, 5);
+    assert.ok(f5.rooms.sanctum.targetNumber > f1.rooms.sanctum.targetNumber);
+
+    const enc1 = buildEncounterForDungeonRoom('sanctum', 4, f1, 6, 4);
+    const enc5 = buildEncounterForDungeonRoom('sanctum', 4, f5, 12, 8);
+    assert.ok(enc5.enemies[0].maxHp > enc1.enemies[0].maxHp * 2, 'Floor 5 Mor-Kael boss must dwarf Floor 1 boss');
+    assert.ok(enc5.enemies[0].name.includes('Mor-Kael'));
   });
 });

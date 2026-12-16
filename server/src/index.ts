@@ -546,9 +546,26 @@ io.on('connection', (socket) => {
     io.to(res.room.roomCode).emit('room:state', publicRoom(res.room));
   });
 
-  socket.on('overland:enterDungeon', (cb?: (r: { ok: boolean; error?: string }) => void) => {
+  socket.on(
+    'overland:enterDungeon',
+    (
+      payloadOrCb?: { startFloor?: number } | ((r: { ok: boolean; error?: string }) => void),
+      maybeCb?: (r: { ok: boolean; error?: string }) => void
+    ) => {
+      if (!boundRoom || !boundPlayerId) return;
+      const cb = typeof payloadOrCb === 'function' ? payloadOrCb : maybeCb;
+      const startFloor =
+        typeof payloadOrCb === 'object' && payloadOrCb ? payloadOrCb.startFloor : undefined;
+      const res = rooms.overlandEnterDungeon(boundRoom, boundPlayerId, false, startFloor);
+      if (!res.ok) return cb?.({ ok: false, error: res.reason });
+      cb?.({ ok: true });
+      io.to(res.room.roomCode).emit('room:state', publicRoom(res.room));
+    }
+  );
+
+  socket.on('dungeon:descendFloor', (cb?: (r: { ok: boolean; error?: string }) => void) => {
     if (!boundRoom || !boundPlayerId) return;
-    const res = rooms.overlandEnterDungeon(boundRoom, boundPlayerId);
+    const res = rooms.dungeonDescendMegaFloor(boundRoom, boundPlayerId);
     if (!res.ok) return cb?.({ ok: false, error: res.reason });
     cb?.({ ok: true });
     io.to(res.room.roomCode).emit('room:state', publicRoom(res.room));

@@ -10,7 +10,216 @@ import { defaultRng, getHeroStat, rollDie, uid, type RngFn } from './rules.js';
 import { scaleEncounterForParty } from './scaling.js';
 import { createEnemyFromBestiary } from './bestiary.js';
 
-export function buildDungeonFloorplan(dungeonId = 'ashenfell'): DungeonFloorplanState {
+export interface MorKaelFloorMeta {
+  floor: 1 | 2 | 3 | 4 | 5;
+  title: string;
+  subtitle: string;
+  bossName: string;
+  baseTn: number;
+  rewardMult: number;
+  recommendedLevel: number;
+}
+
+export const MOR_KAEL_FLOOR_META: Record<1 | 2 | 3 | 4 | 5, MorKaelFloorMeta> = {
+  1: {
+    floor: 1,
+    title: 'Floor 1 — The Ash-Gate & Weeping Cloister',
+    subtitle: 'Wailing spectres & soot-choked corridors',
+    bossName: 'Ash-Bound Warden',
+    baseTn: 13,
+    rewardMult: 1.2,
+    recommendedLevel: 6,
+  },
+  2: {
+    floor: 2,
+    title: 'Floor 2 — Galleries of the Lantern-Dead',
+    subtitle: 'Pale green braziers & prowling horrors',
+    bossName: 'The Pale Lantern-Keeper',
+    baseTn: 14,
+    rewardMult: 1.5,
+    recommendedLevel: 8,
+  },
+  3: {
+    floor: 3,
+    title: 'Floor 3 — Ossuary of Broken Oaths',
+    subtitle: 'Obsidian knights & endless bone-vaults',
+    bossName: 'Spire Revenant Captain',
+    baseTn: 15,
+    rewardMult: 1.8,
+    recommendedLevel: 10,
+  },
+  4: {
+    floor: 4,
+    title: 'Floor 4 — The Whispering Precipice',
+    subtitle: 'Screaming winds & twin shadow-horrors',
+    bossName: 'Revenant Lord of the Spire',
+    baseTn: 16,
+    rewardMult: 2.1,
+    recommendedLevel: 12,
+  },
+  5: {
+    floor: 5,
+    title: 'Floor 5 — The Hollow Throne of Mor-Kael',
+    subtitle: 'Summit of the Black Spire • Sovereign’s Sanctum',
+    bossName: 'Mor-Kael, The Hollow Sovereign',
+    baseTn: 17,
+    rewardMult: 2.5,
+    recommendedLevel: 14,
+  },
+};
+
+export function buildDungeonFloorplan(dungeonId = 'ashenfell', megaFloor = 1): DungeonFloorplanState {
+  if (dungeonId === 'mor_kael') {
+    const fl = (Math.max(1, Math.min(5, Math.floor(megaFloor || 1))) as 1 | 2 | 3 | 4 | 5);
+    const meta = MOR_KAEL_FLOOR_META[fl];
+    const tn = meta.baseTn;
+    const rooms: Record<string, DungeonRoomNode> = {
+      gate: {
+        id: 'gate',
+        name: `Floor ${fl} Landing`,
+        subtitle: meta.subtitle,
+        kind: 'ENTRANCE',
+        x: 50,
+        y: 86,
+        connections: ['guardhall', 'shrine'],
+        targetNumber: tn,
+        backdropIndex: 3,
+        description: `Cold ash drifts down the obsidian stairwell of ${meta.title}. Distant whispers echo from the vaults ahead.`,
+        cleared: true,
+        visited: true,
+        choices: [
+          {
+            id: 'gate_watchman',
+            label: 'Search the Fallen Scout’s Pack',
+            description: `WIS check (TN ${tn}) — Recover a Hero Coin left by an earlier expedition from Sootfall.`,
+            stat: 'WIS',
+            difficultyOffset: 0,
+            resolved: false,
+          },
+        ],
+      },
+      guardhall: {
+        id: 'guardhall',
+        name: fl <= 2 ? 'Cloister of Ash' : 'Hall of Obsidian Blades',
+        subtitle: `Floor ${fl} Haunted Patrol`,
+        kind: 'COMBAT',
+        x: 24,
+        y: 56,
+        connections: ['gate', 'crypt'],
+        targetNumber: tn,
+        backdropIndex: 3,
+        description: 'Pale green torchlight flickers as spectral forms detach from the blackened pillars.',
+        cleared: false,
+        visited: false,
+        choices: [],
+      },
+      shrine: {
+        id: 'shrine',
+        name: 'Cracked Vigil Brazier',
+        subtitle: 'Faint Ember of the Dawn',
+        kind: 'STORY',
+        x: 76,
+        y: 56,
+        connections: ['gate', 'antechamber'],
+        targetNumber: tn,
+        backdropIndex: 3,
+        description: 'A tiny ember of Sun-Crown light stubbornly resists the Spire’s suffocating gloom.',
+        cleared: true,
+        visited: false,
+        choices: [
+          {
+            id: 'shrine_brazier',
+            label: 'Rekindle the Vigil Flame',
+            description: `WIS check (TN ${tn}) — Restore +4 HP to all characters & gain Sun-Blessing.`,
+            stat: 'WIS',
+            difficultyOffset: 0,
+            resolved: false,
+          },
+        ],
+      },
+      crypt: {
+        id: 'crypt',
+        name: fl <= 3 ? 'Vault of the Oath-Bound' : 'Abyssal Reliquary',
+        subtitle: `Floor ${fl} Wraith Guardroom`,
+        kind: 'COMBAT',
+        x: 34,
+        y: 34,
+        connections: ['guardhall', 'antechamber'],
+        targetNumber: tn + 1,
+        backdropIndex: 3,
+        description: 'Iron-bound reliquaries rattle with trapped spirits guarding the Obsidian Seal Key.',
+        cleared: false,
+        visited: false,
+        choices: [],
+      },
+      antechamber: {
+        id: 'antechamber',
+        name: `Threshold of ${meta.bossName}`,
+        subtitle: 'Sealed Obsidian Doors',
+        kind: 'STORY',
+        x: 64,
+        y: 34,
+        connections: ['shrine', 'crypt', 'sanctum'],
+        targetNumber: tn + 1,
+        backdropIndex: 3,
+        description: `Massive iron doors bar the way to ${meta.bossName}. Unlock them with the Vault Key or shatter the rune-locks.`,
+        cleared: true,
+        visited: false,
+        choices: [
+          {
+            id: 'ante_unlock_key',
+            label: 'Insert the Obsidian Vault Key',
+            description: 'Unlocks the Floor Boss Sanctum immediately.',
+            stat: 'STR',
+            difficultyOffset: -4,
+            resolved: false,
+          },
+          {
+            id: 'ante_oathstone',
+            label: 'Shatter Mor-Kael’s Ward-Stone',
+            description: `INT check (TN ${tn + 1}) — Weakens ${meta.bossName} (-6 HP) before combat.`,
+            stat: 'INT',
+            difficultyOffset: 1,
+            resolved: false,
+          },
+        ],
+      },
+      sanctum: {
+        id: 'sanctum',
+        name: fl === 5 ? 'The Hollow Throne' : `Floor ${fl} Boss Sanctum`,
+        subtitle: meta.bossName,
+        kind: 'BOSS',
+        x: 50,
+        y: 12,
+        connections: ['antechamber'],
+        targetNumber: tn + 1,
+        backdropIndex: 3,
+        description:
+          fl === 5
+            ? 'At the summit of the Black Spire, Mor-Kael rises from a throne of fused obsidian and screaming ash!'
+            : `${meta.bossName} bars the descending stairs to Floor ${fl + 1}!`,
+        cleared: false,
+        visited: false,
+        lockedBySeal: true,
+        choices: [],
+      },
+    };
+    return {
+      dungeonId: 'mor_kael',
+      title: `The Black Spire of Mor-Kael — ${meta.title}`,
+      currentRoomId: 'gate',
+      rooms,
+      hasSunKey: false,
+      bossWeakened: false,
+      sunBlessing: false,
+      megaFloor: fl,
+      maxMegaFloors: 5,
+      storyJournal: [
+        `Entered ${meta.title}. Defeat ${meta.bossName} to ${fl < 5 ? `unlock Checkpoint Floor ${fl + 1}` : 'vanquish the Hollow Sovereign'}!`,
+      ],
+    };
+  }
+
   if (dungeonId === 'mirehold') {
     const rooms: Record<string, DungeonRoomNode> = {
       gate: {
@@ -546,6 +755,79 @@ export function buildEncounterForDungeonRoom(
       enemies: scaled.enemies,
     };
   };
+
+  // The Black Spire of Mor-Kael: 5 escalating haunted Mega-Dungeon floors
+  if (dungeon.dungeonId === 'mor_kael') {
+    const fl = (Math.max(1, Math.min(5, dungeon.megaFloor ?? 1)) as 1 | 2 | 3 | 4 | 5);
+    const meta = MOR_KAEL_FLOOR_META[fl];
+    const floorBoost = (e: Enemy): Enemy => ({
+      ...e,
+      maxHp: Math.round(e.maxHp * (1 + (fl - 1) * 0.24)),
+      hp: Math.round(e.maxHp * (1 + (fl - 1) * 0.24)),
+      attackBonus: e.attackBonus + Math.floor((fl - 1) * 0.8),
+      damageBonus: e.damageBonus + Math.floor((fl - 1) * 0.7),
+    });
+
+    if (roomId === 'guardhall') {
+      const ids =
+        fl === 1
+          ? ['ash_spectre', 'ash_spectre', 'dread_stalker']
+          : fl === 2
+            ? ['lantern_wraith', 'dread_stalker', 'ash_spectre']
+            : fl === 3
+              ? ['spire_revenant', 'lantern_wraith', 'dread_stalker']
+              : ['spire_revenant', 'lantern_wraith', 'dread_stalker', 'ash_spectre'];
+      const pack = ids.slice(0, scale >= 3 ? ids.length : Math.min(3, ids.length)).map((id) => floorBoost(createEnemyFromBestiary(id)));
+      return finalize(pack, meta.baseTn, 3, null);
+    }
+
+    if (roomId === 'crypt') {
+      const ids =
+        fl <= 2
+          ? ['dread_stalker', 'lantern_wraith', 'ash_spectre']
+          : ['spire_revenant', 'spire_revenant', 'lantern_wraith'];
+      const pack = ids.map((id) => floorBoost(createEnemyFromBestiary(id)));
+      return finalize(pack, meta.baseTn + 1, 3, {
+        name: 'Whispering Ash-Draft',
+        everyNRounds: 2,
+        nextTriggerRound: 2,
+        targetZone: 'RANGED',
+        damage: 2 + Math.floor(fl / 2),
+        description: `Spectral drafts chill the Ranged zone every 2 rounds (${2 + Math.floor(fl / 2)} DMG).`,
+      });
+    }
+
+    // Floor Boss Sanctum (Floors 1..5)
+    const bossId =
+      fl === 5
+        ? 'mor_kael_sovereign'
+        : fl >= 3
+          ? 'spire_revenant'
+          : fl === 2
+            ? 'lantern_wraith'
+            : 'ash_spectre';
+    const boss = floorBoost(
+      createEnemyFromBestiary(bossId, Math.random, {
+        name: meta.bossName,
+        isBoss: true,
+        zone: 'ENEMY_FRONTLINE',
+      })
+    );
+    boss.maxHp = Math.round(boss.maxHp * (fl === 5 ? 1.45 : 1.35)) - (dungeon.bossWeakened ? 6 : 0);
+    boss.hp = Math.max(10, boss.maxHp);
+    const escorts =
+      fl === 5
+        ? [floorBoost(createEnemyFromBestiary('lantern_wraith')), floorBoost(createEnemyFromBestiary('dread_stalker'))]
+        : [floorBoost(createEnemyFromBestiary(fl >= 3 ? 'lantern_wraith' : 'ash_spectre'))];
+    return finalize([boss, ...escorts], meta.baseTn + 1, 3, {
+      name: 'Mor-Kael’s Soul-Tempest',
+      everyNRounds: 2,
+      nextTriggerRound: 2,
+      targetZone: 'FORWARD',
+      damage: 2 + Math.floor(fl / 2),
+      description: `Soul-fire lashes the Forward zone every 2 rounds (${2 + Math.floor(fl / 2)} DMG).`,
+    });
+  }
 
   if (roomId === 'armory' || roomId === 'sludge_hall' || roomId === 'guardhall') {
     const packIds =

@@ -3,6 +3,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   LEGACY_PATH_LAIR_HEXES,
+  MOR_KAEL_DUNGEON,
+  SOOTFALL_SETTLEMENT,
   buildInitialPathLairs,
   type GameRoomState,
 } from '@four-zones/shared';
@@ -68,6 +70,20 @@ export function loadCampaignFromDisk(roomCode: string): GameRoomState | null {
           existing.hexId = target.hexId;
           existing.rumorHint = target.rumorHint;
         }
+      }
+    }
+    // Auto-inject Sootfall village (26,15) & The Black Spire of Mor-Kael (29,15) into legacy saved campaigns
+    if (parsed.overland?.hexes) {
+      if (parsed.overland.settlements && !parsed.overland.settlements.sootfall && parsed.overland.hexes[SOOTFALL_SETTLEMENT.hexId]) {
+        parsed.overland.settlements.sootfall = { ...SOOTFALL_SETTLEMENT };
+        parsed.overland.hexes[SOOTFALL_SETTLEMENT.hexId].settlementId = SOOTFALL_SETTLEMENT.id;
+        parsed.overland.hexes[SOOTFALL_SETTLEMENT.hexId].passable = true;
+      }
+      if (parsed.overland.dungeons && !parsed.overland.dungeons.mor_kael && parsed.overland.hexes[MOR_KAEL_DUNGEON.hexId]) {
+        parsed.overland.dungeons.mor_kael = { ...MOR_KAEL_DUNGEON };
+        parsed.overland.hexes[MOR_KAEL_DUNGEON.hexId].dungeonId = MOR_KAEL_DUNGEON.id;
+        parsed.overland.hexes[MOR_KAEL_DUNGEON.hexId].terrain = 'VOLCANO';
+        parsed.overland.hexes[MOR_KAEL_DUNGEON.hexId].passable = true;
       }
     }
     return parsed;

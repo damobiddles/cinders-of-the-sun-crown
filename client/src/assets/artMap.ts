@@ -157,6 +157,18 @@ export function getEnemyPortrait(
   if (n.includes('goblin') || n.includes('skitter')) {
     return '/assets/art/enemy-goblin.webp';
   }
+  if (n.includes('mor-kael') || n.includes('hollow sovereign')) {
+    return '/assets/art/boss-ignis.webp';
+  }
+  if (n.includes('revenant')) {
+    return '/assets/art/enemy-bone-knight.webp';
+  }
+  if (n.includes('spectre') || n.includes('lantern wraith')) {
+    return '/assets/art/enemy-wraith.webp';
+  }
+  if (n.includes('dread stalker')) {
+    return '/assets/art/enemy-cavern-stalker.jpg';
+  }
   if (n.includes('bone') || n.includes('grave') || n.includes('risen') || n.includes('skeleton')) {
     return '/assets/art/enemy-skeleton.webp';
   }

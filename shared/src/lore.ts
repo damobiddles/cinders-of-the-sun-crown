@@ -121,6 +121,18 @@ export const REALM_CODEX: CodexEntry[] = [
     title: 'Mother Griselda of the Thirteen Pits',
     text: 'An ancient coven matriarch who ruled the northern hills before the Sun-Crown fell. Only salt, silver chain, and iron can bind her back inside the Pendle Witch-Well.',
   },
+  {
+    id: 'history_mor_kael',
+    category: 'WARDEN',
+    title: 'The Black Spire of Mor-Kael',
+    text: 'Far east of Wick, where the sky chokes with ash, the first traitor of the Sun-Crown raised a five-tier obsidian spire. Ghosts, wraiths, and dread horrors haunt every stairwell—and Mor-Kael still sits upon the Hollow Throne at Floor 5.',
+  },
+  {
+    id: 'settlement_sootfall',
+    category: 'SETTLEMENT',
+    title: 'Sootfall, The Ash-Shanty',
+    text: 'Three leagues west of the Black Spire clings Sootfall: crooked shacks, grey stew, sputtering torches, and an ash-stained shrine where battered adventurers limp back between descents.',
+  },
 ];
 
 export function unlockCodex(

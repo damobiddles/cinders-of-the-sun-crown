@@ -637,6 +637,10 @@ export interface OverlandState {
   supplies?: number;
   /** Persistent Fallen Character Tombstones & Boss Battle Scars stamped onto the parchment map */
   hexTraces?: HexTraceMarker[];
+  /** Deepest unlocked Checkpoint Floor (1..5) in The Black Spire of Mor-Kael Mega-Dungeon */
+  morKaelFloorUnlocked?: number;
+  /** True once Floor 5 Boss (Mor-Kael, The Hollow Sovereign) has been vanquished */
+  morKaelCleared?: boolean;
 }
 
 export interface ShopItem {
@@ -661,6 +665,9 @@ export interface DungeonFloorplanState {
   bossWeakened: boolean;
   sunBlessing: boolean;
   storyJournal: string[];
+  /** For multi-floor Mega-Dungeons (e.g., The Black Spire of Mor-Kael: Floors 1..5) */
+  megaFloor?: number;
+  maxMegaFloors?: number;
 }
 
 export interface VictoryHeroSummary {

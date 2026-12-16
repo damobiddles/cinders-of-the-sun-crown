@@ -393,10 +393,14 @@ export default function App() {
       return;
     }
 
+    const inMorKael = room.dungeon?.dungeonId === 'mor_kael';
+
     // Still showing a combat clash (before Final Blow horn fires) or in active COMBAT: play battle music
     if (duelQueue.length > 0 || room.phase === 'COMBAT') {
-      soundEngine.setMusicState(hasLivingBoss ? 'BOSS' : 'COMBAT');
-      soundEngine.setAmbienceState('SANCTUM');
+      soundEngine.setMusicState(
+        inMorKael ? 'MORKAEL_COMBAT' : hasLivingBoss ? 'BOSS' : 'COMBAT'
+      );
+      soundEngine.setAmbienceState(inMorKael ? 'MORKAEL' : 'SANCTUM');
       return;
     }
 
@@ -439,8 +443,8 @@ export default function App() {
       soundEngine.setAmbienceState(overlandAmbience);
     } else if (room.phase === 'EXPLORE' || room.phase === 'LOOT_DRAFT') {
       soundEngine.setExploreMood(false);
-      soundEngine.setMusicState('EXPLORE');
-      soundEngine.setAmbienceState('DUNGEON');
+      soundEngine.setMusicState(inMorKael ? 'MORKAEL_EXPLORE' : 'EXPLORE');
+      soundEngine.setAmbienceState(inMorKael ? 'MORKAEL' : 'DUNGEON');
     } else if (room.phase === 'VICTORY') {
       soundEngine.setMusicState('NONE');
       soundEngine.setAmbienceState('NONE');
@@ -1866,9 +1870,11 @@ export default function App() {
                 showError(r?.error)
               )
             }
-            onEnterDungeon={() =>
-              getSocket().emit('overland:enterDungeon', (r: { ok: boolean; error?: string }) =>
-                showError(r?.error)
+            onEnterDungeon={(startFloor) =>
+              getSocket().emit(
+                'overland:enterDungeon',
+                startFloor ? { startFloor } : {},
+                (r: { ok: boolean; error?: string }) => showError(r?.error)
               )
             }
             onEnterPathLair={() =>
@@ -1961,6 +1967,15 @@ export default function App() {
               getSocket().emit(
                 'dungeon:leaveToOverland',
                 (r: { ok: boolean; error?: string }) => showError(r?.error)
+              )
+            }
+            onDescendMegaFloor={() =>
+              getSocket().emit(
+                'dungeon:descendFloor',
+                (r: { ok: boolean; error?: string }) => {
+                  if (r?.ok) soundEngine.playChoir();
+                  showError(r?.error);
+                }
               )
             }
           />

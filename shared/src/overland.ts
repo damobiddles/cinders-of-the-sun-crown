@@ -282,6 +282,27 @@ export function revealAroundHex(
   }
 }
 
+export const SOOTFALL_SETTLEMENT: SettlementNode = {
+  id: 'sootfall',
+  name: 'Sootfall',
+  hexId: hexId(26, 15),
+  isHub: false,
+  hasShrine: true,
+  description:
+    'A dingy, soot-choked shantytown of ash-miners and desperate sellswords huddled three leagues west of The Black Spire of Mor-Kael.',
+  localStory:
+    '“Keep your lanterns trimmed and your steel blessed. Nobody climbs past Floor 2 of Mor-Kael’s Spire without limping back to Sootfall first.”',
+};
+
+export const MOR_KAEL_DUNGEON: DungeonLocationNode = {
+  id: 'mor_kael',
+  name: 'The Black Spire of Mor-Kael',
+  subtitle: '5-Floor Haunted Mega-Dungeon (Lv 6→15+)',
+  hexId: hexId(29, 15),
+  recommendedLevel: 6,
+  cleared: false,
+};
+
 export function buildOverlandState(): OverlandState {
   const cols = OVERLAND_COLS;
   const rows = OVERLAND_ROWS;
@@ -428,6 +449,12 @@ export function buildOverlandState(): OverlandState {
       hexes[s.hexId].passable = true;
     }
   }
+  // Dingy eastern frontier refuge village near The Black Spire of Mor-Kael (already in 32x26 coords)
+  settlements[SOOTFALL_SETTLEMENT.id] = { ...SOOTFALL_SETTLEMENT };
+  if (hexes[SOOTFALL_SETTLEMENT.hexId]) {
+    hexes[SOOTFALL_SETTLEMENT.hexId].settlementId = SOOTFALL_SETTLEMENT.id;
+    hexes[SOOTFALL_SETTLEMENT.hexId].passable = true;
+  }
 
   // 6 Distinct Multi-Room Dungeons across the 7 Named Regions
   const dungeonsList: DungeonLocationNode[] = [
@@ -479,6 +506,7 @@ export function buildOverlandState(): OverlandState {
       recommendedLevel: 10,
       cleared: false,
     },
+    { ...MOR_KAEL_DUNGEON },
   ];
 
   const dungeons: Record<string, DungeonLocationNode> = {};
@@ -487,6 +515,9 @@ export function buildOverlandState(): OverlandState {
     if (hexes[d.hexId]) {
       hexes[d.hexId].dungeonId = d.id;
       hexes[d.hexId].passable = true;
+      if (d.id === 'mor_kael') {
+        hexes[d.hexId].terrain = 'VOLCANO';
+      }
     }
   }
 

@@ -1,10 +1,11 @@
 import type { CombatEvent, LootRarity } from '@four-zones/shared';
 
-export type MusicState = 'NONE' | 'EXPLORE' | 'COMBAT' | 'BOSS';
+export type MusicState = 'NONE' | 'EXPLORE' | 'COMBAT' | 'BOSS' | 'MORKAEL_EXPLORE' | 'MORKAEL_COMBAT';
 export type AmbienceState =
   | 'NONE'
   | 'DUNGEON'
   | 'SANCTUM'
+  | 'MORKAEL'
   | 'FOREST'
   | 'MEADOW'
   | 'SWAMP'
@@ -21,17 +22,41 @@ const EXPLORE_TRACKS = [
   '/assets/audio/music/music-explore-3.mp3',
 ] as const;
 
+const MORKAEL_EXPLORE_TRACKS = [
+  '/assets/audio/music/music-morkael-explore-1.mp3',
+  '/assets/audio/music/music-morkael-explore-2.mp3',
+  '/assets/audio/music/music-morkael-explore-3.mp3',
+] as const;
+
+const MORKAEL_COMBAT_TRACKS = [
+  '/assets/audio/music/music-morkael-combat-1.mp3',
+  '/assets/audio/music/music-morkael-combat-2.mp3',
+  '/assets/audio/music/music-morkael-combat-3.mp3',
+] as const;
+
+const MORKAEL_STINGERS = [
+  '/assets/audio/sfx/morkael/stinger-ghost-voice.mp3',
+  '/assets/audio/sfx/morkael/stinger-wendigo.mp3',
+  '/assets/audio/sfx/morkael/stinger-metal-scrape.mp3',
+  '/assets/audio/sfx/morkael/stinger-creepy-voices.mp3',
+  '/assets/audio/sfx/morkael/stinger-creaky-strings.mp3',
+  '/assets/audio/sfx/morkael/stinger-distant-clink.mp3',
+] as const;
+
 const DARK_EXPLORE_TRACK_IDX = 3; // Nocturnal Breathing (Night / Bleakmoor)
 
 const MUSIC_URLS: Record<Exclude<MusicState, 'NONE'>, string> = {
   EXPLORE: EXPLORE_TRACKS[0],
   COMBAT: '/assets/audio/music/music-combat.mp3',
   BOSS: '/assets/audio/music/music-boss.mp3',
+  MORKAEL_EXPLORE: MORKAEL_EXPLORE_TRACKS[0],
+  MORKAEL_COMBAT: MORKAEL_COMBAT_TRACKS[0],
 };
 
 const AMBIENCE_URLS: Record<Exclude<AmbienceState, 'NONE'>, string> = {
   DUNGEON: '/assets/audio/ambience/amb-dungeon.mp3',
   SANCTUM: '/assets/audio/ambience/amb-sanctum.mp3',
+  MORKAEL: '/assets/audio/ambience/amb-morkael.mp3',
   FOREST: '/assets/audio/ambience/amb-forest.mp3',
   MEADOW: '/assets/audio/ambience/amb-meadow.mp3',
   SWAMP: '/assets/audio/ambience/amb-swamp.mp3',
@@ -200,10 +225,32 @@ class SoundEngine {
     return this.isAmbienceOn();
   }
 
+  private morKaelTrackIdx = 0;
+  private morKaelStingerTimer: ReturnType<typeof setTimeout> | null = null;
+
+  private scheduleMorKaelStinger(): void {
+    if (this.morKaelStingerTimer) clearTimeout(this.morKaelStingerTimer);
+    if (this.currentAmbienceState !== 'MORKAEL') return;
+    const delayMs = 20000 + Math.floor(Math.random() * 16000);
+    this.morKaelStingerTimer = setTimeout(() => {
+      this.morKaelStingerTimer = null;
+      if (this.currentAmbienceState !== 'MORKAEL') return;
+      if (!this.muted && this.ambienceEnabled && this.unlocked && !this.tavernActive) {
+        const url = MORKAEL_STINGERS[Math.floor(Math.random() * MORKAEL_STINGERS.length)];
+        const stinger = new Audio(url);
+        stinger.volume = 0.22;
+        void stinger.play().catch(() => {});
+      }
+      this.scheduleMorKaelStinger();
+    }, delayMs);
+  }
+
   setMusicState(state: MusicState): void {
     if (this.currentMusicState === state) return;
-    if (state === 'COMBAT') {
+    if (state === 'COMBAT' || state === 'MORKAEL_COMBAT') {
       this.combatTrackIdx = (this.combatTrackIdx + 1) % 3;
+    } else if (state === 'MORKAEL_EXPLORE') {
+      this.morKaelTrackIdx = (this.morKaelTrackIdx + 1) % MORKAEL_EXPLORE_TRACKS.length;
     } else if (state === 'EXPLORE' && !this.darkExploreMood) {
       this.exploreTrackIdx = (this.exploreTrackIdx + 1) % (EXPLORE_TRACKS.length - 1);
     }
@@ -222,6 +269,12 @@ class SoundEngine {
   setAmbienceState(state: AmbienceState): void {
     if (this.currentAmbienceState === state) return;
     this.currentAmbienceState = state;
+    if (state === 'MORKAEL') {
+      this.scheduleMorKaelStinger();
+    } else if (this.morKaelStingerTimer) {
+      clearTimeout(this.morKaelStingerTimer);
+      this.morKaelStingerTimer = null;
+    }
     this.syncAmbience();
   }
 
@@ -240,11 +293,15 @@ class SoundEngine {
     const url =
       this.currentMusicState === 'COMBAT'
         ? combatTracks[this.combatTrackIdx % combatTracks.length]
-        : this.currentMusicState === 'EXPLORE'
-          ? this.darkExploreMood
-            ? EXPLORE_TRACKS[DARK_EXPLORE_TRACK_IDX]
-            : EXPLORE_TRACKS[this.exploreTrackIdx % EXPLORE_TRACKS.length]
-          : MUSIC_URLS[this.currentMusicState];
+        : this.currentMusicState === 'MORKAEL_COMBAT'
+          ? MORKAEL_COMBAT_TRACKS[this.combatTrackIdx % MORKAEL_COMBAT_TRACKS.length]
+          : this.currentMusicState === 'MORKAEL_EXPLORE'
+            ? MORKAEL_EXPLORE_TRACKS[this.morKaelTrackIdx % MORKAEL_EXPLORE_TRACKS.length]
+            : this.currentMusicState === 'EXPLORE'
+              ? this.darkExploreMood
+                ? EXPLORE_TRACKS[DARK_EXPLORE_TRACK_IDX]
+                : EXPLORE_TRACKS[this.exploreTrackIdx % EXPLORE_TRACKS.length]
+              : MUSIC_URLS[this.currentMusicState];
     if (!this.musicAudio || !this.musicAudio.src.endsWith(url)) {
       if (this.musicAudio) {
         this.musicAudio.pause();
