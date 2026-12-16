@@ -58,6 +58,7 @@ import {
   getDangerRingFromHub,
   getDangerRingRewardMult,
   getEffectiveAC,
+  getDefaultCampRoleForClass,
   getHeroACBreakdown,
   MAGE_LEVEL_SPELLS,
   CLERIC_LEVEL_PRAYERS,
@@ -2715,5 +2716,52 @@ describe('Four Zones & ICRPG Rules Engine', () => {
     assert.ok(recharged >= 4);
     assert.equal(warrior.utilityRelic?.charges, 2);
     assert.equal(ranger.utilityRelic?.charges, 2);
+  });
+
+  it('supports Interactive Campfire Phase: 5 Campfire Roles (WATCH, COOK, SHARPEN, MEDITATE, SCOUT) & class Smart Defaults', () => {
+    const warrior = createHeroFromDraft({ name: 'Kaelen', classId: 'WARRIOR', bonusStat1: 'STR', bonusStat2: 'CON', isAiCompanion: false, startingLootId: 'bulwark_buckler' }, 'p1');
+    const cleric = createHeroFromDraft({ name: 'Sera', classId: 'CLERIC', bonusStat1: 'WIS', bonusStat2: 'CON', isAiCompanion: false, startingLootId: 'bulwark_buckler' }, 'p1');
+    const mage = createHeroFromDraft({ name: 'Lyra', classId: 'MAGE', bonusStat1: 'INT', bonusStat2: 'DEX', isAiCompanion: false, startingLootId: 'aether_focus' }, 'p1');
+    const ranger = createHeroFromDraft({ name: 'Vex', classId: 'RANGER', bonusStat1: 'DEX', bonusStat2: 'WIS', isAiCompanion: false, startingLootId: 'fletcher_sight' }, 'p1');
+
+    assert.equal(getDefaultCampRoleForClass('WARRIOR'), 'WATCH');
+    assert.equal(getDefaultCampRoleForClass('CLERIC'), 'COOK');
+    assert.equal(getDefaultCampRoleForClass('MAGE'), 'MEDITATE');
+    assert.equal(getDefaultCampRoleForClass('RANGER'), 'SCOUT');
+
+    const overland = buildOverlandState();
+    warrior.hp = 4;
+    cleric.ailments = ['MIRE_ROT'];
+    mage.heroCoins = 1;
+    mage.lostSpells = ['ember_storm'];
+
+    // Test WATCH + COOK + MEDITATE + SCOUT (rng 0.12 would ambush without WATCH's -15% reduction!)
+    const campRes = makeWildCamp({
+      overland,
+      heroes: [warrior, cleric, mage, ranger],
+      campRoles: {
+        [warrior.id]: 'WATCH',
+        [cleric.id]: 'COOK',
+        [mage.id]: 'MEDITATE',
+        [ranger.id]: 'SCOUT',
+      },
+      rng: () => 0.12,
+    });
+    assert.equal(campRes.ambushed, false, 'Stand Watch cuts ambush chance below 12%');
+    assert.equal(overland.campWatchMomentum, true, 'Stand Watch sets +1 starting Momentum');
+    assert.equal(cleric.ailments.length, 0, 'Cook Hearth-Stew cleanses Wild Ailments');
+    assert.equal(mage.heroCoins, 2, 'Meditate grants +1 Hero Coin');
+    assert.equal(mage.lostSpells.length, 0, 'Camp restores lost Roll-to-Cast spells');
+    assert.equal(campRes.bonusXp, 15, 'Chart the Stars grants +15 XP');
+
+    // Test SHARPEN role sets 2-fight Effort buff
+    const camp2 = makeWildCamp({
+      overland,
+      heroes: [warrior],
+      campRoles: { [warrior.id]: 'SHARPEN' },
+      rng: () => 0.9,
+    });
+    assert.equal(camp2.ambushed, false);
+    assert.equal(overland.campSharpenedFights, 2, 'Sharpen & Mend grants +1 Effort for 2 fights');
   });
 });

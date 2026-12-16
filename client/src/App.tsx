@@ -87,6 +87,9 @@ const BugReportModal = lazy(() =>
 const LevelUpPerkModal = lazy(() =>
   import('./components/LevelUpPerkModal.tsx').then((m) => ({ default: m.LevelUpPerkModal }))
 );
+const CampfireModal = lazy(() =>
+  import('./components/CampfireModal.tsx').then((m) => ({ default: m.CampfireModal }))
+);
 const SunCrownAltarModal = lazy(() =>
   import('./components/SunCrownAltarModal.tsx').then((m) => ({ default: m.SunCrownAltarModal }))
 );
@@ -137,6 +140,7 @@ export default function App() {
   const [showBugReport, setShowBugReport] = useState(false);
   const [showSunCrownAltar, setShowSunCrownAltar] = useState(false);
   const [showChronicle, setShowChronicle] = useState(false);
+  const [showCampfireModal, setShowCampfireModal] = useState(false);
   const [boardShake, setBoardShake] = useState(false);
   const [perkModalHeroId, setPerkModalHeroId] = useState<string | null>(null);
   const [tableLoadingLabel, setTableLoadingLabel] = useState<string | null>(null);
@@ -1952,11 +1956,7 @@ export default function App() {
                 showError(r?.error)
               )
             }
-            onCamp={() =>
-              getSocket().emit('overland:camp', (r: { ok: boolean; error?: string }) =>
-                showError(r?.error)
-              )
-            }
+            onCamp={() => setShowCampfireModal(true)}
             onUseWaystone={() =>
               getSocket().emit(
                 'overland:useWaystone',
@@ -2764,6 +2764,21 @@ export default function App() {
               overland={room.overland}
               tableName={room.tableName}
               onClose={() => setShowChronicle(false)}
+            />
+          </Suspense>
+        )}
+        {showCampfireModal && room.overland && room.phase === 'OVERLAND' && (
+          <Suspense fallback={null}>
+            <CampfireModal
+              heroes={room.heroes}
+              overland={room.overland}
+              onConfirmCamp={(campRoles) => {
+                setShowCampfireModal(false);
+                getSocket().emit('overland:camp', { campRoles }, (r: { ok: boolean; error?: string }) =>
+                  showError(r?.error)
+                );
+              }}
+              onClose={() => setShowCampfireModal(false)}
             />
           </Suspense>
         )}

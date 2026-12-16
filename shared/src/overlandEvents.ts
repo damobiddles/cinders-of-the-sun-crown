@@ -1,4 +1,5 @@
 import type {
+  CampRole,
   Enemy,
   Hero,
   HeroClassId,
@@ -310,38 +311,150 @@ export function scoutWildHex(params: {
   return { ok: true, success, xpGain: success ? 15 : 5, summary };
 }
 
+export interface CampRoleMeta {
+  id: CampRole;
+  label: string;
+  icon: string;
+  shortEffect: string;
+  description: string;
+}
+
+export const CAMP_ROLE_META: Record<CampRole, CampRoleMeta> = {
+  WATCH: {
+    id: 'WATCH',
+    label: 'Stand Watch',
+    icon: '🛡️',
+    shortEffect: '-15% Ambush • +1 Momentum',
+    description: 'Cuts night-ambush risk by 15% per watcher & starts the next battle with +1 Party Momentum.',
+  },
+  COOK: {
+    id: 'COOK',
+    label: 'Cook Hearth-Stew',
+    icon: '🍲',
+    shortEffect: '+3 Party HP • Cleanse',
+    description: 'Warms the whole party for +3 extra HP each and cleanses Wild Ailments.',
+  },
+  SHARPEN: {
+    id: 'SHARPEN',
+    label: 'Sharpen & Mend',
+    icon: '🔨',
+    shortEffect: '+1 Effort (2 Fights)',
+    description: 'Hones blades and staves — grants +1 Effort Bonus across the next 2 combats.',
+  },
+  MEDITATE: {
+    id: 'MEDITATE',
+    label: 'Meditate & Restore',
+    icon: '🔮',
+    shortEffect: '+1 Hero Coin • Spells',
+    description: 'Deepens focus at the hearth — grants +1 Hero Coin (max 3) to this character.',
+  },
+  SCOUT: {
+    id: 'SCOUT',
+    label: 'Chart the Stars',
+    icon: '🗺️',
+    shortEffect: 'Reveal Map • +15 XP',
+    description: 'Maps nearby hexes (radius 2) from the night sky and earns +15 XP for the party.',
+  },
+};
+
+export const ALL_CAMP_ROLES: CampRole[] = ['WATCH', 'COOK', 'SHARPEN', 'MEDITATE', 'SCOUT'];
+
+export function getDefaultCampRoleForClass(classId: HeroClassId): CampRole {
+  switch (classId) {
+    case 'WARRIOR':
+      return 'WATCH';
+    case 'CLERIC':
+      return 'COOK';
+    case 'MAGE':
+      return 'MEDITATE';
+    case 'RANGER':
+      return 'SCOUT';
+  }
+}
+
 export function makeWildCamp(params: {
   overland: OverlandState;
   heroes: Hero[];
+  campRoles?: Record<string, CampRole>;
   rng?: RngFn;
-}): { ambushed: boolean; summary: string } {
-  const { overland, heroes, rng = defaultRng } = params;
+}): { ambushed: boolean; summary: string; bonusXp: number; roleNotes: string[] } {
+  const { overland, heroes, campRoles, rng = defaultRng } = params;
   const isSecured = overland.scoutedHexId === overland.currentHexId;
   const curSupplies = overland.supplies ?? 6;
   const hasSupplies = curSupplies > 0;
-  const ambushChance = hasSupplies ? 0.25 : 0.45;
+
+  const living = heroes.filter((h) => !h.isDead);
+  const resolvedRoles: Record<string, CampRole> = {};
+  if (campRoles) {
+    for (const h of living) {
+      resolvedRoles[h.id] = campRoles[h.id] ?? getDefaultCampRoleForClass(h.classId);
+    }
+  }
+
+  const watchers = Object.values(resolvedRoles).filter((r) => r === 'WATCH').length;
+  const baseAmbushChance = hasSupplies ? 0.25 : 0.45;
+  const ambushChance = Math.max(0, baseAmbushChance - watchers * 0.15);
   const ambushRoll = rng();
 
   if (hasSupplies) {
     overland.supplies = Math.max(0, curSupplies - 1);
   }
 
-  if (!isSecured && ambushRoll < ambushChance) {
+  if (!isSecured && ambushChance > 0 && ambushRoll < ambushChance) {
     const summary = hasSupplies
       ? 'NIGHT-WATCH AMBUSH! Shadows burst from the treeline while the party tries to make camp! (-1 Supply)'
       : 'COLD CAMP AMBUSH! With no torches left, predators strike your dark camp!';
     overland.overlandLog.push(summary);
-    return { ambushed: true, summary };
+    return { ambushed: true, summary, bonusXp: 0, roleNotes: [] };
   }
 
   const blessings = getActiveRealmBlessings(overland);
-  const healAmt = hasSupplies ? blessings.warmCampHeal : 2;
-  for (const h of heroes) {
-    if (h.isDead) continue;
+  const cooks = Object.values(resolvedRoles).filter((r) => r === 'COOK').length;
+  const sharpeners = Object.values(resolvedRoles).filter((r) => r === 'SHARPEN').length;
+  const scouts = Object.values(resolvedRoles).filter((r) => r === 'SCOUT').length;
+  const healAmt = (hasSupplies ? blessings.warmCampHeal : 2) + cooks * 3;
+  const roleNotes: string[] = [];
+
+  for (const h of living) {
     h.hp = Math.min(h.maxHp, h.hp + healAmt);
     h.dyingTimer = null;
     h.isUnconscious = false;
+    if (resolvedRoles[h.id] === 'MEDITATE' && h.heroCoins < 3) {
+      h.heroCoins = Math.min(3, h.heroCoins + 1);
+      roleNotes.push(`🔮 ${h.name} meditated (+1 Hero Coin)`);
+    }
   }
+
+  if (cooks > 0) {
+    const cleansed = cleanseHeroAilments(living);
+    roleNotes.push(`🍲 Hearth-Stew (+${cooks * 3} bonus HP${cleansed > 0 ? `, cleansed ${cleansed} ailment(s)` : ''})`);
+  }
+  if (watchers > 0) {
+    overland.campWatchMomentum = true;
+    roleNotes.push(`🛡️ Stand Watch (+1 starting Momentum next fight)`);
+  }
+  if (sharpeners > 0) {
+    overland.campSharpenedFights = Math.max(overland.campSharpenedFights ?? 0, 2);
+    roleNotes.push(`🔨 Sharpen & Mend (+1 Effort for next 2 fights)`);
+  }
+
+  let bonusXp = 0;
+  if (scouts > 0) {
+    const curHex = overland.hexes[overland.currentHexId];
+    let revealed = 0;
+    if (curHex) {
+      for (const hex of Object.values(overland.hexes)) {
+        const dist = Math.max(Math.abs(hex.col - curHex.col), Math.abs(hex.row - curHex.row));
+        if (dist <= 2 && !hex.visited) {
+          hex.visited = true;
+          revealed += 1;
+        }
+      }
+    }
+    bonusXp = scouts * 15;
+    roleNotes.push(`🗺️ Charted the Stars (+${bonusXp} XP${revealed > 0 ? `, mapped ${revealed} hexes` : ''})`);
+  }
+
   normalizeHeroVitals(heroes);
   const restoredSpells = restoreHeroSpells(heroes);
   const rechargedRelics = rechargeHeroUtilityRelics(heroes);
@@ -350,11 +463,12 @@ export function makeWildCamp(params: {
   const banter = CAMPFIRE_BANTER[overland.turnCount % CAMPFIRE_BANTER.length];
   const spellNote = restoredSpells > 0 ? ` ✨ ${restoredSpells} lost spell/prayer(s) restored!` : '';
   const relicNote = rechargedRelics > 0 ? ` 🪝 Utility Relics recharged!` : '';
+  const rolesText = roleNotes.length > 0 ? ` [${roleNotes.join(' • ')}]` : '';
   const summary = hasSupplies
-    ? `Made Warm Camp (-1 Supply, ${overland.supplies} left): ${banter} (+${healAmt} HP to all heroes, Dawn breaks!)${spellNote}${relicNote}`
-    : `Cold Camp (0 Supplies): Shivering in the dark without torches (+2 HP only, Dawn breaks).${spellNote}${relicNote} Restock Supplies in Town!`;
+    ? `Made Warm Camp (-1 Supply, ${overland.supplies} left): ${banter} (+${healAmt} HP to all heroes, Dawn breaks!)${rolesText}${spellNote}${relicNote}`
+    : `Cold Camp (0 Supplies): Shivering in the dark without torches (+${healAmt} HP, Dawn breaks).${rolesText}${spellNote}${relicNote} Restock Supplies in Town!`;
   overland.overlandLog.push(summary);
-  return { ambushed: false, summary };
+  return { ambushed: false, summary, bonusXp, roleNotes };
 }
 
 export function triggerLandmarkDiscovery(params: {

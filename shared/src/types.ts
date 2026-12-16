@@ -673,6 +673,8 @@ export interface HexTraceMarker {
   createdAt: number;
 }
 
+export type CampRole = 'WATCH' | 'COOK' | 'SHARPEN' | 'MEDITATE' | 'SCOUT';
+
 export interface OverlandState {
   cols: number;
   rows: number;
@@ -724,6 +726,10 @@ export interface OverlandState {
   vaelRimeFloorUnlocked?: number;
   /** True once Floor 7 Boss (Vael-Rime, The Glacier Monarch) has been vanquished */
   vaelRimeCleared?: boolean;
+  /** Remaining combats with +1 Campfire Sharpen & Mend Effort bonus */
+  campSharpenedFights?: number;
+  /** True when Stand Watch grants +1 starting Party Momentum in the next combat */
+  campWatchMomentum?: boolean;
 }
 
 export interface ShopItem {

@@ -623,13 +623,22 @@ io.on('connection', (socket) => {
     io.to(res.room.roomCode).emit('room:state', publicRoom(res.room));
   });
 
-  socket.on('overland:camp', (cb?: (r: { ok: boolean; error?: string }) => void) => {
-    if (!boundRoom || !boundPlayerId) return;
-    const res = rooms.overlandCamp(boundRoom, boundPlayerId);
-    if (!res.ok) return cb?.({ ok: false, error: res.reason });
-    cb?.({ ok: true });
-    broadcastAndScheduleAi(res.room.roomCode);
-  });
+  socket.on(
+    'overland:camp',
+    (
+      payloadOrCb?: { campRoles?: Record<string, string> } | ((r: { ok: boolean; error?: string }) => void),
+      maybeCb?: (r: { ok: boolean; error?: string }) => void
+    ) => {
+      if (!boundRoom || !boundPlayerId) return;
+      const isLegacyCb = typeof payloadOrCb === 'function';
+      const cb = isLegacyCb ? payloadOrCb : maybeCb;
+      const campRoles = !isLegacyCb ? (payloadOrCb?.campRoles as never) : undefined;
+      const res = rooms.overlandCamp(boundRoom, boundPlayerId, false, campRoles);
+      if (!res.ok) return cb?.({ ok: false, error: res.reason });
+      cb?.({ ok: true });
+      broadcastAndScheduleAi(res.room.roomCode);
+    }
+  );
 
   socket.on(
     'overland:useWaystone',

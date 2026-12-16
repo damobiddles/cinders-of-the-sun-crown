@@ -91,6 +91,7 @@ import {
   useHeroUtilityRelic,
   useWaystoneOfReturn,
   UTILITY_RELIC_CATALOG,
+  type CampRole,
   type UtilityRelicId,
   type CombatEvent,
   type GameMode,
@@ -681,6 +682,10 @@ export class RoomManager {
       if ((h.pathItems?.length ?? 0) >= 6) {
         h.heroCoins = Math.min(3, (h.heroCoins ?? 0) + 1);
       }
+    }
+    if (room.overland?.campWatchMomentum) {
+      room.momentum = Math.min(3, (room.momentum ?? 0) + 1);
+      room.overland.campWatchMomentum = false;
     }
   }
 
@@ -1889,7 +1894,7 @@ export class RoomManager {
       enemies: room.enemies,
       roomTarget: room.room.targetNumber,
       round: room.room.round,
-      bonusEffort: isSurge ? 2 : 0,
+      bonusEffort: (isSurge ? 2 : 0) + ((room.overland?.campSharpenedFights ?? 0) > 0 ? 1 : 0),
       terrain: room.room.terrain,
       inTheDark: room.room.inTheDark,
       bestiaryKills: room.overland?.bestiaryKills,
@@ -2857,7 +2862,8 @@ export class RoomManager {
   overlandCamp(
     roomCode: string,
     playerId: string,
-    bypassVote = false
+    bypassVote = false,
+    campRoles?: Record<string, CampRole>
   ): { ok: true; room: GameRoomState } | { ok: false; reason: string } {
     const room = this.getRoom(roomCode);
     if (!room || room.phase !== 'OVERLAND' || !room.overland) {
@@ -2879,9 +2885,13 @@ export class RoomManager {
     const res = makeWildCamp({
       overland: room.overland,
       heroes: room.heroes,
+      campRoles,
     });
     if (!res.ambushed) {
       room.latestBark = pickSyncedBanter('CAMPFIRE_REST', room.heroes);
+      if (res.bonusXp > 0) {
+        this.grantVictoryRewards(room, res.bonusXp, 0);
+      }
     }
     appendLog(room, {
       id: uid('evt'),
