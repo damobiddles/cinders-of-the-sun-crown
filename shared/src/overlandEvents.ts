@@ -1001,10 +1001,11 @@ export function pickBestHeroForCheck(
  */
 export function rollWildernessTreasureDie(
   rng: RngFn = defaultRng,
-  bonusRoll = 0
+  bonusRoll = 0,
+  minRoll = 1
 ): { roll: number; rarity: LootRarity; exploded: boolean } {
   const raw = rollDie(20, rng);
-  const roll = Math.min(20, raw + bonusRoll);
+  const roll = Math.max(minRoll, Math.min(20, raw + bonusRoll));
   if (roll >= 20) return { roll: 20, rarity: 'GOLD', exploded: true };
   if (roll === 19) return { roll, rarity: 'PURPLE', exploded: true };
   if (roll >= 15) return { roll, rarity: 'BLUE', exploded: false };
@@ -1212,7 +1213,7 @@ export function resolveOverlandChoice(params: {
     outcomeText =
       'FOURFOLD DAWNWATCH BLESSING! Every hero gains +1 Permanent Stat, Full HP, Full Cleanse, +1 Hero Coin & +50 XP!';
   } else if (choiceId === 'jackpot_vault_hoard') {
-    const tr = rollWildernessTreasureDie(rng, 4);
+    const tr = rollWildernessTreasureDie(rng, 4, 15);
     const recipient = heroes[Math.floor(rng() * Math.max(1, heroes.length))] ?? heroes[0];
     const relic = generateProceduralLoot(tr.rarity, tr.exploded, rng, recipient?.classId);
     const place = recipient ? applyLootToHero(recipient, relic) : 'BACKPACK';
