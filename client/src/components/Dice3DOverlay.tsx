@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import type { CombatEvent, EffortDie } from '@four-zones/shared';
+import { getRollOutcomeLabel, type CombatEvent, type EffortDie } from '@four-zones/shared';
 import { soundEngine } from '../audio/soundEngine.ts';
 
 interface Props {
@@ -291,7 +291,7 @@ export const Dice3DOverlay: React.FC<Props> = ({ event, embedded = false, onSett
               color: event.isHit ? '#6ee7b7' : '#fca5a5',
             }}
           >
-            {event.isHit ? 'HIT!' : 'MISS!'}
+            {getRollOutcomeLabel(event)}
           </span>
         ) : null}
       </div>

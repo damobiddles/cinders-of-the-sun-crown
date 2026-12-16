@@ -5,6 +5,7 @@ import {
   getHeroAllAbilities,
   getPendingMilestoneLevel,
   getRegionForHex,
+  getRollOutcomeLabel,
   getValidEnemyTargetsForHero,
   isRangedProtected,
   pickCharacterBark,
@@ -801,7 +802,7 @@ export default function App() {
           const isHeal = latest.vfxKind === 'HEAL_PRAYER' || latest.vfxKind === 'RECOVERY';
           const text =
             latest.isHit === false
-              ? 'MISS!'
+              ? (getRollOutcomeLabel(latest) ?? 'MISS!')
               : isHeal
                 ? `+${latest.finalValue} HP`
                 : latest.isCrit

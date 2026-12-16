@@ -2775,3 +2775,23 @@ export function checkMinionRout(
     summary: `🏃 ${lone.name} breaks morale at the slaughter and flees the battlefield! (Routed)`,
   };
 }
+
+const ATTACK_VFX_KINDS = new Set<CombatEvent['vfxKind']>(['MELEE', 'BALLISTIC', 'RANGED_SPELL', 'PRAYER']);
+
+/**
+ * Classifies a d20 roll outcome as HIT!/MISS! for offensive attacks vs
+ * SUCCESS!/FAIL! for Healing Prayers, Recovery, Flee, Buffs, Dungeon/Overland
+ * Skill Checks, Scouting, and Dying stabilization rolls.
+ */
+export function getRollOutcomeLabel(
+  event: Pick<CombatEvent, 'vfxKind' | 'isHit' | 'summary'>
+): 'HIT!' | 'MISS!' | 'SUCCESS!' | 'FAIL!' | null {
+  if (event.isHit === undefined) return null;
+  const isAttack =
+    ATTACK_VFX_KINDS.has(event.vfxKind) &&
+    !/\b(recover|recovery|flee|fleeing|scout|dying|stabiliz|room check)\b/i.test(event.summary ?? '');
+  if (isAttack) {
+    return event.isHit ? 'HIT!' : 'MISS!';
+  }
+  return event.isHit ? 'SUCCESS!' : 'FAIL!';
+}

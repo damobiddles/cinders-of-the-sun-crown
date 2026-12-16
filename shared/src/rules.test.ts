@@ -63,6 +63,7 @@ import {
   getHeroAllAbilities,
   getHeroStat,
   getPendingMilestoneLevel,
+  getRollOutcomeLabel,
   getPerksForMilestone,
   getSalvageYield,
   infuseMasterworkRider,
@@ -2417,5 +2418,19 @@ describe('Four Zones & ICRPG Rules Engine', () => {
     resolveHeroAbility({ hero: cleric, abilityId: cAttack.id, targetId: boss.id, heroes: party, enemies: [boss, peer], roomTarget: 10, round: 1, rng: () => 0.85 });
     assert.equal(boss.hexedRounds, 0, 'HEXED consumed by Cleric');
     assert.equal(warrior.hp, wHpBefore + 2, 'Consecrate combo heals lowest-HP ally by +2 HP');
+  });
+
+  it('classifies dice roll outcomes as HIT!/MISS! for attacks and SUCCESS!/FAIL! for checks, healing, recovery & flee', () => {
+    assert.equal(getRollOutcomeLabel({ vfxKind: 'MELEE', isHit: true, summary: 'Strikes goblin' }), 'HIT!');
+    assert.equal(getRollOutcomeLabel({ vfxKind: 'BALLISTIC', isHit: false, summary: 'Arrow misses' }), 'MISS!');
+    assert.equal(getRollOutcomeLabel({ vfxKind: 'RANGED_SPELL', isHit: true, summary: 'Firebolt hits' }), 'HIT!');
+    assert.equal(getRollOutcomeLabel({ vfxKind: 'PRAYER', isHit: true, summary: 'Smite hits' }), 'HIT!');
+    assert.equal(getRollOutcomeLabel({ vfxKind: 'HEAL_PRAYER', isHit: true, summary: 'Heals ally' }), 'SUCCESS!');
+    assert.equal(getRollOutcomeLabel({ vfxKind: 'HEAL_PRAYER', isHit: false, summary: 'Prayer fails' }), 'FAIL!');
+    assert.equal(getRollOutcomeLabel({ vfxKind: 'RECOVERY', isHit: true, summary: 'Recovery check succeeded' }), 'SUCCESS!');
+    assert.equal(getRollOutcomeLabel({ vfxKind: 'DYING', isHit: false, summary: 'Dying check failed' }), 'FAIL!');
+    assert.equal(getRollOutcomeLabel({ isHit: false, summary: 'Failed to flee combat' }), 'FAIL!');
+    assert.equal(getRollOutcomeLabel({ isHit: true, summary: 'Dungeon room DEX check' }), 'SUCCESS!');
+    assert.equal(getRollOutcomeLabel({ isHit: undefined, summary: 'No roll' }), null);
   });
 });
