@@ -1239,7 +1239,6 @@ export default function App() {
             />
           </Suspense>
         )}
-        <CharacterBarkToast bark={activeBark} />
         <CookieConsentBanner
           visible={showCookieBanner}
           currentConsent={cookieConsent}
@@ -2584,7 +2583,9 @@ export default function App() {
             />
           </Suspense>
         )}
-        <CharacterBarkToast bark={activeBark} />
+        {!(room.phase === 'TOWN' && room.overland?.inCrookedRaven) && (
+          <CharacterBarkToast bark={activeBark} />
+        )}
         <CookieConsentBanner
           visible={showCookieBanner}
           currentConsent={cookieConsent}

@@ -24,7 +24,7 @@ export const BLUE_FEATHER_GHOSTS: GhostPatron[] = [
     name: 'Xian',
     title: 'Enigmatic, Beneficent Dungeon Master',
     bio: 'Seated beside the hearth behind a weathered oak screen, smiling softly as the dice tumble. Forever guiding weary adventurers toward wonder, courage, and one more roll at the table.',
-    voiceClips: ['/assets/audio/voices/voice-sean-1.mp3', '/assets/audio/voices/voice-dwight.mp3'],
+    voiceClips: ['/assets/audio/voices/crooked-raven/voice-sean-1.mp3', '/assets/audio/voices/crooked-raven/voice-dwight.mp3'],
     quotes: [
       '“Every road looks dark until your friends raise their lanterns beside you. Roll well, traveler.”',
       '“The dice decide the twist, never the heart. Pull up a chair—there is always room at this table.”',
@@ -37,7 +37,7 @@ export const BLUE_FEATHER_GHOSTS: GhostPatron[] = [
     name: 'Banjo Bobbyknocker',
     title: 'Vicious Dark Wizard',
     bio: 'Cackles over smoking inkwells and forbidden grimoires. Never touch his tankard unless you enjoy glowing purple for a fortnight.',
-    voiceClips: ['/assets/audio/voices/voice-dwight.mp3'],
+    voiceClips: ['/assets/audio/voices/crooked-raven/voice-dwight.mp3'],
     quotes: [
       '“Mercy is terribly overrated—try a well-placed curse instead!”',
       '“If you find any swamp-bones out there, tell them Banjo Bobbyknocker still owns their mortgages.”',
@@ -48,7 +48,7 @@ export const BLUE_FEATHER_GHOSTS: GhostPatron[] = [
     name: 'Stink Tabooger',
     title: 'Foolish Warrior',
     bio: 'Charges headfirst into every closed door before checking for hinges, traps, or dragons. Somehow still grinning with a bent helm.',
-    voiceClips: ['/assets/audio/voices/voice-sean-2.mp3'],
+    voiceClips: ['/assets/audio/voices/crooked-raven/voice-sean-2.mp3'],
     quotes: [
       '“Plans are just fancy words for waiting around! Hit it till it stops moving!”',
       '“Who needs a shield when your forehead’s already dented?”',
@@ -59,7 +59,7 @@ export const BLUE_FEATHER_GHOSTS: GhostPatron[] = [
     name: 'Liblo',
     title: 'The Fibbing Halfling',
     bio: 'Claims he single-handedly slew three dragons before breakfast. Definitely cheats at 2d6 dice and swears on his mother’s pie tin he doesn’t.',
-    voiceClips: ['/assets/audio/voices/voice-jeremy.mp3'],
+    voiceClips: ['/assets/audio/voices/crooked-raven/voice-jeremy.mp3'],
     quotes: [
       '“Wait, wait—that tie doesn’t count! My sleeve brushed the table!”',
       '“I left a totally real chest of platinum in Briarwood. Honest!”',
@@ -70,7 +70,7 @@ export const BLUE_FEATHER_GHOSTS: GhostPatron[] = [
     name: 'Stephan Strongblade',
     title: 'Mighty, Stoic Warrior',
     bio: 'Unshakable pillar of steel who held a breached gate with half a broadsword. Speaks few words, and every one carries the weight of iron.',
-    voiceClips: ['/assets/audio/voices/voice-sean-1.mp3', '/assets/audio/voices/voice-sean-2.mp3'],
+    voiceClips: ['/assets/audio/voices/crooked-raven/voice-sean-1.mp3', '/assets/audio/voices/crooked-raven/voice-sean-2.mp3'],
     quotes: [
       '“Hold the Defensive line, and your mages will live to cast another round.”',
       '“Stand firm. Let the enemy break upon your shield.”',
@@ -81,7 +81,7 @@ export const BLUE_FEATHER_GHOSTS: GhostPatron[] = [
     name: 'Joe Blackmagic',
     title: 'Fun-Loving Young Mage',
     bio: 'Juggles arcane sparks between sips of spiced cider, turning every tavern evening into a miniature fireworks show.',
-    voiceClips: ['/assets/audio/voices/voice-jeremy.mp3', '/assets/audio/voices/voice-dwight.mp3'],
+    voiceClips: ['/assets/audio/voices/crooked-raven/voice-jeremy.mp3', '/assets/audio/voices/crooked-raven/voice-dwight.mp3'],
     quotes: [
       '“Watch this—one flick of the wrist and boom, instant campfire! …Mostly controlled!”',
       '“Adventure’s too short to cast boring spells. Go big or go home!”',
@@ -92,7 +92,7 @@ export const BLUE_FEATHER_GHOSTS: GhostPatron[] = [
     name: 'Caghoooul',
     title: 'The Boy Necromancer',
     bio: 'Barely tall enough to see over the bar, yet casually flanked by two polite skeletal ravens that fetch his snacks.',
-    voiceClips: ['/assets/audio/voices/voice-mia.mp3', '/assets/audio/voices/voice-jeremy.mp3'],
+    voiceClips: ['/assets/audio/voices/crooked-raven/voice-mia.mp3', '/assets/audio/voices/crooked-raven/voice-jeremy.mp3'],
     quotes: [
       '“They’re not creepy, they’re just… recycled friends! Want to see one do a flip?”',
       '“The dark arts aren’t so scary once you name all your skeletons.”',
@@ -103,7 +103,7 @@ export const BLUE_FEATHER_GHOSTS: GhostPatron[] = [
     name: 'Rat Malarion',
     title: 'Pink-Haired Gnome Thief',
     bio: 'A flash of bright pink hair in the rafters and suddenly everyone’s coin purse feels suspiciously lighter—though she always buys the next round.',
-    voiceClips: ['/assets/audio/voices/voice-marie-1.mp3', '/assets/audio/voices/voice-marie-2.mp3'],
+    voiceClips: ['/assets/audio/voices/crooked-raven/voice-marie-1.mp3', '/assets/audio/voices/crooked-raven/voice-marie-2.mp3'],
     quotes: [
       '“Relax, I only borrowed your compass to polish it! …Mostly!”',
       '“Never walk through the front gate when there’s a perfectly good chimney.”',
@@ -114,7 +114,7 @@ export const BLUE_FEATHER_GHOSTS: GhostPatron[] = [
     name: 'Merad Rogmoth',
     title: 'Hairy Northern Warrior',
     bio: 'Half beard, half fur cloak, and all thunder. Laughs off blizzards in Frostpeak like a light spring drizzle.',
-    voiceClips: ['/assets/audio/voices/voice-sean-2.mp3', '/assets/audio/voices/voice-sean-1.mp3'],
+    voiceClips: ['/assets/audio/voices/crooked-raven/voice-sean-2.mp3', '/assets/audio/voices/crooked-raven/voice-sean-1.mp3'],
     quotes: [
       '“Call this cold? Up north the ale freezes before it hits your moustache!”',
       '“Step into the Forward zone and swing with both shoulders—that’s the northern way!”',
@@ -125,7 +125,7 @@ export const BLUE_FEATHER_GHOSTS: GhostPatron[] = [
     name: 'Mellion',
     title: 'Lovely Elven Druid',
     bio: 'Graceful keeper of the ancient western boughs; wherever she rests, faint silver blossoms and the scent of pine rain linger.',
-    voiceClips: ['/assets/audio/voices/voice-diana-1.mp3', '/assets/audio/voices/voice-diana-2.mp3'],
+    voiceClips: ['/assets/audio/voices/crooked-raven/voice-diana-1.mp3', '/assets/audio/voices/crooked-raven/voice-diana-2.mp3'],
     quotes: [
       '“The forests remember every footstep. Tread kindly beneath the boughs.”',
       '“Moon-herbs bloom only where the ancient oaks still stand.”',
@@ -136,7 +136,7 @@ export const BLUE_FEATHER_GHOSTS: GhostPatron[] = [
     name: 'Nowhere Jones',
     title: 'Friendly Paladin',
     bio: 'Warm-hearted oath-knight who always has a spare bandage, a bright smile, and a hearty toast for every stranger who wanders in from the storm.',
-    voiceClips: ['/assets/audio/voices/voice-helen-2.mp3', '/assets/audio/voices/voice-diana-1.mp3'],
+    voiceClips: ['/assets/audio/voices/crooked-raven/voice-helen-2.mp3', '/assets/audio/voices/crooked-raven/voice-diana-1.mp3'],
     quotes: [
       '“Pull up a stool, friend! No oath is too heavy when shared over a warm hearth.”',
       '“Keep your chin up and your prayers ready—brighter dawns are always ahead!”',

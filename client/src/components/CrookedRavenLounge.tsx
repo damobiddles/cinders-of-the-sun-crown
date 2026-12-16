@@ -313,14 +313,25 @@ export const CrookedRavenLounge: React.FC<Props> = ({
         }}
       />
 
+      {/* Zero-Overlap Responsive Flex Chrome (Top Header + Flexible Drawer Stage + Bottom Dock) */}
+      <div
+        style={{
+          position: 'relative',
+          zIndex: 3,
+          height: '100%',
+          display: 'flex',
+          flexDirection: 'column',
+          justifyContent: 'space-between',
+          gap: 10,
+          padding: '14px 14px calc(14px + env(safe-area-inset-bottom, 0px))',
+          boxSizing: 'border-box',
+          pointerEvents: 'none',
+        }}
+      >
       {/* Responsive Top Header Bar (Tavern Plaque + Now Playing) */}
       <div
         style={{
-          position: 'absolute',
-          top: 16,
-          left: 16,
-          right: 16,
-          zIndex: 3,
+          flexShrink: 0,
           display: 'flex',
           justifyContent: 'space-between',
           alignItems: 'flex-start',
@@ -380,18 +391,29 @@ export const CrookedRavenLounge: React.FC<Props> = ({
         </div>
       </div>
 
+      {/* Middle Flexible Stage: Toast + Open Drawer (guaranteed never to overlap bottom dock!) */}
+      <div
+        style={{
+          flex: 1,
+          minHeight: 0,
+          display: 'flex',
+          flexDirection: 'column',
+          justifyContent: 'flex-end',
+          alignItems: drawer === 'MEMORIAL' ? 'flex-end' : 'flex-start',
+          gap: 10,
+          overflow: 'hidden',
+          pointerEvents: 'none',
+        }}
+      >
       {/* Floating Celebratory Tavern Feedback Toast (Buy a Round, Dice Wins, Quests, Memorial Toasts) */}
       {toastNote && (
         <div
           role="status"
           aria-live="polite"
           style={{
-            position: 'absolute',
-            top: 96,
-            left: '50%',
-            transform: 'translateX(-50%)',
-            zIndex: 8,
-            maxWidth: 'min(560px, calc(100vw - 32px))',
+            alignSelf: 'center',
+            marginBottom: 'auto',
+            maxWidth: 'min(560px, 100%)',
             padding: '10px 18px',
             borderRadius: 12,
             background: 'linear-gradient(135deg, rgba(16, 20, 32, 0.95), rgba(38, 28, 16, 0.94))',
@@ -414,15 +436,12 @@ export const CrookedRavenLounge: React.FC<Props> = ({
         <div
           className="stone-panel"
           style={{
-            position: 'absolute',
-            bottom: 84,
-            left: 20,
-            zIndex: 4,
-            width: 'min(410px, calc(100vw - 40px))',
-            maxHeight: '62vh',
+            pointerEvents: 'auto',
+            width: 'min(420px, 100%)',
+            maxHeight: '100%',
             overflowY: 'auto',
             padding: 16,
-            background: 'rgba(12, 16, 28, 0.88)',
+            background: 'rgba(12, 16, 28, 0.9)',
             backdropFilter: 'blur(10px)',
             borderColor: 'rgba(159, 132, 212, 0.45)',
           }}
@@ -553,15 +572,12 @@ export const CrookedRavenLounge: React.FC<Props> = ({
         <div
           className="stone-panel"
           style={{
-            position: 'absolute',
-            bottom: 84,
-            left: 20,
-            zIndex: 4,
-            width: 'min(440px, calc(100vw - 40px))',
-            maxHeight: '62vh',
+            pointerEvents: 'auto',
+            width: 'min(440px, 100%)',
+            maxHeight: '100%',
             overflowY: 'auto',
             padding: 16,
-            background: 'rgba(12, 16, 28, 0.88)',
+            background: 'rgba(12, 16, 28, 0.9)',
             backdropFilter: 'blur(10px)',
             borderColor: 'rgba(159, 132, 212, 0.45)',
           }}
@@ -626,12 +642,9 @@ export const CrookedRavenLounge: React.FC<Props> = ({
       {drawer === 'MEMORIAL' && (
         <div
           style={{
-            position: 'absolute',
-            right: 20,
-            bottom: 84,
-            zIndex: 6,
-            width: 'min(420px, calc(100vw - 40px))',
-            maxHeight: '62vh',
+            pointerEvents: 'auto',
+            width: 'min(420px, 100%)',
+            maxHeight: '100%',
             overflowY: 'auto',
             padding: 16,
             borderRadius: 14,
@@ -703,14 +716,14 @@ export const CrookedRavenLounge: React.FC<Props> = ({
         </div>
       )}
 
+      </div>
+
       {/* Sleek Translucent Bottom Sanctuary Dock */}
       <div
         style={{
-          position: 'absolute',
-          bottom: 16,
-          left: '50%',
-          transform: 'translateX(-50%)',
-          zIndex: 5,
+          flexShrink: 0,
+          alignSelf: 'center',
+          pointerEvents: 'auto',
           display: 'flex',
           alignItems: 'center',
           gap: 8,
@@ -718,11 +731,11 @@ export const CrookedRavenLounge: React.FC<Props> = ({
           justifyContent: 'center',
           padding: '10px 14px',
           borderRadius: 14,
-          background: 'rgba(11, 14, 24, 0.82)',
+          background: 'rgba(11, 14, 24, 0.86)',
           border: '1px solid rgba(191, 167, 238, 0.34)',
           backdropFilter: 'blur(10px)',
           boxShadow: '0 12px 32px rgba(0, 0, 0, 0.65)',
-          maxWidth: 'calc(100vw - 24px)',
+          maxWidth: '100%',
         }}
       >
         <button
@@ -825,6 +838,7 @@ export const CrookedRavenLounge: React.FC<Props> = ({
         <button type="button" className="btn btn-gold" onClick={onLeave}>
           <DoorOpen size={15} /> Leave Tavern
         </button>
+      </div>
       </div>
     </div>
   );

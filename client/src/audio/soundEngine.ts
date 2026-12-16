@@ -15,51 +15,51 @@ export type AmbienceState =
   | 'STORM';
 
 const EXPLORE_TRACKS = [
-  '/assets/audio/music-explore-1.mp3',
-  '/assets/audio/music-explore-2.mp3',
-  '/assets/audio/music-explore.mp3',
-  '/assets/audio/music-explore-3.mp3',
+  '/assets/audio/music/music-explore-1.mp3',
+  '/assets/audio/music/music-explore-2.mp3',
+  '/assets/audio/music/music-explore.mp3',
+  '/assets/audio/music/music-explore-3.mp3',
 ] as const;
 
 const DARK_EXPLORE_TRACK_IDX = 3; // Nocturnal Breathing (Night / Bleakmoor)
 
 const MUSIC_URLS: Record<Exclude<MusicState, 'NONE'>, string> = {
   EXPLORE: EXPLORE_TRACKS[0],
-  COMBAT: '/assets/audio/music-combat.mp3',
-  BOSS: '/assets/audio/music-boss.mp3',
+  COMBAT: '/assets/audio/music/music-combat.mp3',
+  BOSS: '/assets/audio/music/music-boss.mp3',
 };
 
 const AMBIENCE_URLS: Record<Exclude<AmbienceState, 'NONE'>, string> = {
-  DUNGEON: '/assets/audio/amb-dungeon.mp3',
-  SANCTUM: '/assets/audio/amb-sanctum.mp3',
-  FOREST: '/assets/audio/amb-forest.mp3',
-  MEADOW: '/assets/audio/amb-meadow.mp3',
-  SWAMP: '/assets/audio/amb-swamp.mp3',
-  RIVER: '/assets/audio/amb-river.mp3',
-  SEA: '/assets/audio/amb-sea.mp3',
-  MOUNTAIN: '/assets/audio/amb-mountain.mp3',
-  BLEAKMOOR: '/assets/audio/amb-bleakmoor.mp3',
-  STORM: '/assets/audio/amb-storm.mp3',
+  DUNGEON: '/assets/audio/ambience/amb-dungeon.mp3',
+  SANCTUM: '/assets/audio/ambience/amb-sanctum.mp3',
+  FOREST: '/assets/audio/ambience/amb-forest.mp3',
+  MEADOW: '/assets/audio/ambience/amb-meadow.mp3',
+  SWAMP: '/assets/audio/ambience/amb-swamp.mp3',
+  RIVER: '/assets/audio/ambience/amb-river.mp3',
+  SEA: '/assets/audio/ambience/amb-sea.mp3',
+  MOUNTAIN: '/assets/audio/ambience/amb-mountain.mp3',
+  BLEAKMOOR: '/assets/audio/ambience/amb-bleakmoor.mp3',
+  STORM: '/assets/audio/ambience/amb-storm.mp3',
 };
 
 export const TAVERN_PLAYLIST = [
-  { url: '/assets/audio/music-tavern-1.mp3', title: 'Celtics in Disguise' },
-  { url: '/assets/audio/music-tavern-2.mp3', title: 'A Space for Reflection' },
-  { url: '/assets/audio/music-tavern-3.mp3', title: 'Moonlit' },
-  { url: '/assets/audio/music-tavern-4.mp3', title: 'Omfamnad' },
+  { url: '/assets/audio/music/music-tavern-1.mp3', title: 'Celtics in Disguise' },
+  { url: '/assets/audio/music/music-tavern-2.mp3', title: 'A Space for Reflection' },
+  { url: '/assets/audio/music/music-tavern-3.mp3', title: 'Moonlit' },
+  { url: '/assets/audio/music/music-tavern-4.mp3', title: 'Omfamnad' },
 ] as const;
 
 const CROOKED_RAVEN_VOICE_CLIPS: string[] = [
-  '/assets/audio/voices/voice-diana-1.mp3',
-  '/assets/audio/voices/voice-diana-2.mp3',
-  '/assets/audio/voices/voice-dwight.mp3',
-  '/assets/audio/voices/voice-helen-2.mp3',
-  '/assets/audio/voices/voice-jeremy.mp3',
-  '/assets/audio/voices/voice-marie-1.mp3',
-  '/assets/audio/voices/voice-marie-2.mp3',
-  '/assets/audio/voices/voice-mia.mp3',
-  '/assets/audio/voices/voice-sean-1.mp3',
-  '/assets/audio/voices/voice-sean-2.mp3',
+  '/assets/audio/voices/crooked-raven/voice-diana-1.mp3',
+  '/assets/audio/voices/crooked-raven/voice-diana-2.mp3',
+  '/assets/audio/voices/crooked-raven/voice-dwight.mp3',
+  '/assets/audio/voices/crooked-raven/voice-helen-2.mp3',
+  '/assets/audio/voices/crooked-raven/voice-jeremy.mp3',
+  '/assets/audio/voices/crooked-raven/voice-marie-1.mp3',
+  '/assets/audio/voices/crooked-raven/voice-marie-2.mp3',
+  '/assets/audio/voices/crooked-raven/voice-mia.mp3',
+  '/assets/audio/voices/crooked-raven/voice-sean-1.mp3',
+  '/assets/audio/voices/crooked-raven/voice-sean-2.mp3',
 ];
 
 const WICK_VOICE_CLIPS: string[] = [
@@ -134,7 +134,7 @@ class SoundEngine {
     const ctx = this.ensureContext();
     if (!ctx) return;
     this.fanfareLoading = true;
-    void fetch('/assets/audio/sfx-victory-full.mp3')
+    void fetch('/assets/audio/sfx/sfx-victory-full.mp3')
       .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error('fetch failed'))))
       .then((buf) => ctx.decodeAudioData(buf))
       .then((decoded) => {
@@ -233,9 +233,9 @@ class SoundEngine {
       return;
     }
     const combatTracks = [
-      '/assets/audio/music-combat-1.mp3',
-      '/assets/audio/music-combat-2.mp3',
-      '/assets/audio/music-combat-3.mp3',
+      '/assets/audio/music/music-combat-1.mp3',
+      '/assets/audio/music/music-combat-2.mp3',
+      '/assets/audio/music/music-combat-3.mp3',
     ];
     const url =
       this.currentMusicState === 'COMBAT'
@@ -329,7 +329,7 @@ class SoundEngine {
   playWarHorn(): void {
     if (this.muted || !this.unlocked) return;
     // Dedicated uninterruptible channel so combat SFX never cuts off the battle-start war horn
-    const audio = new Audio('/assets/audio/sfx-warhorn.mp3');
+    const audio = new Audio('/assets/audio/sfx/sfx-warhorn.mp3');
     audio.volume = 0.48;
     void audio.play().catch(() => {});
   }
@@ -380,7 +380,7 @@ class SoundEngine {
 
     // Fallback to HTMLAudioElement if buffer hasn't decoded yet (and preload for next time)
     this.preloadVictoryBuffer();
-    const audio = new Audio('/assets/audio/sfx-victory-full.mp3');
+    const audio = new Audio('/assets/audio/sfx/sfx-victory-full.mp3');
     audio.volume = 0.65;
     this.fanfareAudio = audio;
     audio.addEventListener('ended', finish, { once: true });
@@ -389,7 +389,7 @@ class SoundEngine {
   }
 
   playLoot(): void {
-    this.playClip('/assets/audio/sfx-loot.mp3', 0.5);
+    this.playClip('/assets/audio/sfx/sfx-loot.mp3', 0.5);
   }
 
   /** Rarity-tiered drop feedback: subtle clink -> bright chime -> harp glissando -> choir + bass boom! */
@@ -398,22 +398,22 @@ class SoundEngine {
     if (highestRarity === 'GOLD') {
       this.duckMusic(1400, 0.08);
       this.playCritBassDrop();
-      this.playClip('/assets/audio/sfx-choir.mp3', 0.6);
-      setTimeout(() => this.playClip('/assets/audio/sfx-hero-coin.mp3', 0.52), 220);
+      this.playClip('/assets/audio/sfx/sfx-choir.mp3', 0.6);
+      setTimeout(() => this.playClip('/assets/audio/sfx/sfx-hero-coin.mp3', 0.52), 220);
     } else if (highestRarity === 'PURPLE') {
       this.duckMusic(1000, 0.11);
-      this.playClip('/assets/audio/sfx-hero-coin.mp3', 0.54);
+      this.playClip('/assets/audio/sfx/sfx-hero-coin.mp3', 0.54);
     } else if (highestRarity === 'BLUE') {
-      this.playClip('/assets/audio/sfx-loot.mp3', 0.54);
+      this.playClip('/assets/audio/sfx/sfx-loot.mp3', 0.54);
     } else {
-      this.playClip('/assets/audio/sfx-loot.mp3', 0.4);
+      this.playClip('/assets/audio/sfx/sfx-loot.mp3', 0.4);
     }
   }
 
   /** Crisp anvil ring + steel clang when tempering, reforging, or infusing gear at the Town Forge */
   playForgeHammer(): void {
     if (this.muted || !this.unlocked) return;
-    this.playClip('/assets/audio/sfx-sword-clash.mp3', 0.48);
+    this.playClip('/assets/audio/sfx/sfx-sword-clash.mp3', 0.48);
     const ctx = this.ensureContext();
     if (!ctx) return;
     const now = ctx.currentTime;
@@ -431,48 +431,48 @@ class SoundEngine {
   }
 
   playPotion(): void {
-    this.playClip('/assets/audio/sfx-potion.mp3', 0.52);
+    this.playClip('/assets/audio/sfx/sfx-potion.mp3', 0.52);
   }
 
   playEquip(): void {
-    this.playClip('/assets/audio/sfx-equip.mp3', 0.48);
+    this.playClip('/assets/audio/sfx/sfx-equip.mp3', 0.48);
   }
 
   playCarriage(): void {
-    this.playClip('/assets/audio/sfx-carriage.mp3', 0.56);
+    this.playClip('/assets/audio/sfx/sfx-carriage.mp3', 0.56);
   }
 
   playWerewolf(): void {
-    this.playClip('/assets/audio/sfx-werewolf.mp3', 0.55);
+    this.playClip('/assets/audio/sfx/sfx-werewolf.mp3', 0.55);
   }
 
   playTransform(): void {
-    this.playClip('/assets/audio/sfx-transform.mp3', 0.58);
+    this.playClip('/assets/audio/sfx/sfx-transform.mp3', 0.58);
   }
 
   playChoir(): void {
-    this.playClip('/assets/audio/sfx-choir.mp3', 0.54);
+    this.playClip('/assets/audio/sfx/sfx-choir.mp3', 0.54);
   }
 
   playDemonLaugh(): void {
-    this.playClip('/assets/audio/sfx-demon-laugh.mp3', 0.52);
+    this.playClip('/assets/audio/sfx/sfx-demon-laugh.mp3', 0.52);
   }
 
   playSinisterOmen(): void {
-    this.playClip('/assets/audio/sfx-sinister-omen.mp3', 0.5);
+    this.playClip('/assets/audio/sfx/sfx-sinister-omen.mp3', 0.5);
   }
 
   playIceSpell(): void {
-    this.playClip('/assets/audio/sfx-ice-spell.mp3', 0.52);
+    this.playClip('/assets/audio/sfx/sfx-ice-spell.mp3', 0.52);
   }
 
   playZoneMove(): void {
-    this.playClip('/assets/audio/sfx-move-step.mp3', 0.42);
+    this.playClip('/assets/audio/sfx/sfx-move-step.mp3', 0.42);
   }
 
   playHeroCoin(): void {
     this.duckMusic(1100, 0.11);
-    this.playClip('/assets/audio/sfx-hero-coin.mp3', 0.54);
+    this.playClip('/assets/audio/sfx/sfx-hero-coin.mp3', 0.54);
   }
 
   /** Crisp subtle unsheathe / lock-on click when arming a combat ability */
@@ -602,7 +602,7 @@ class SoundEngine {
     if (this.musicAudio) this.musicAudio.pause();
     if (this.ambienceAudio) this.ambienceAudio.pause();
     if (!this.deathWhispersAudio) {
-      this.deathWhispersAudio = new Audio('/assets/audio/amb-death-whispers.mp3');
+      this.deathWhispersAudio = new Audio('/assets/audio/ambience/amb-death-whispers.mp3');
       this.deathWhispersAudio.loop = true;
       this.deathWhispersAudio.volume = 0.44;
     }
@@ -785,7 +785,7 @@ class SoundEngine {
     this.playCurrentTavernTrack();
 
     // Optional soft tavern walla layer (gracefully silent if file not yet added)
-    const walla = new Audio('/assets/audio/amb-tavern-walla.mp3');
+    const walla = new Audio('/assets/audio/ambience/amb-tavern-walla.mp3');
     walla.loop = true;
     walla.volume = this.muted ? 0 : Math.min(1, this.tavernVolume * 0.34);
     walla.onerror = () => {
@@ -931,21 +931,21 @@ class SoundEngine {
       }
 
       if (evt.vfxKind === 'HEAL_PRAYER' || evt.vfxKind === 'RECOVERY') {
-        this.playClip('/assets/audio/sfx-heal-prayer.mp3', 0.5);
+        this.playClip('/assets/audio/sfx/sfx-heal-prayer.mp3', 0.5);
         return;
       }
 
       if (evt.actorSide === 'ENEMY') {
         this.playClip(this.getMonsterSfxUrl(evt.actorName), 0.5);
         if (evt.isHit) {
-          setTimeout(() => this.playClip('/assets/audio/sfx-hero-hurt.mp3', 0.4), 180);
+          setTimeout(() => this.playClip('/assets/audio/sfx/sfx-hero-hurt.mp3', 0.4), 180);
         }
         return;
       }
 
       if (evt.isCrit) {
         this.playClip(
-          Math.random() < 0.5 ? '/assets/audio/sfx-warcry.mp3' : '/assets/audio/sfx-knight-yell.mp3',
+          Math.random() < 0.5 ? '/assets/audio/sfx/sfx-warcry.mp3' : '/assets/audio/sfx/sfx-knight-yell.mp3',
           0.55
         );
         return;
@@ -953,11 +953,11 @@ class SoundEngine {
 
       if (evt.vfxKind === 'RANGED_SPELL') {
         const isFrost = /\b(frost|ice|blizzard|chill|glacial|freeze|cold)\b/i.test(evt.summary);
-        this.playClip(isFrost ? '/assets/audio/sfx-ice-spell.mp3' : '/assets/audio/sfx-spell-arcane.mp3', 0.5);
+        this.playClip(isFrost ? '/assets/audio/sfx/sfx-ice-spell.mp3' : '/assets/audio/sfx/sfx-spell-arcane.mp3', 0.5);
       } else if (evt.vfxKind === 'PRAYER') {
-        this.playClip('/assets/audio/sfx-prayer-smite.mp3', 0.48);
+        this.playClip('/assets/audio/sfx/sfx-prayer-smite.mp3', 0.48);
       } else if (evt.vfxKind === 'MELEE' || evt.vfxKind === 'BALLISTIC') {
-        this.playClip('/assets/audio/sfx-melee.mp3', 0.52);
+        this.playClip('/assets/audio/sfx/sfx-melee.mp3', 0.52);
       }
     }, delayMs);
   }
@@ -965,63 +965,63 @@ class SoundEngine {
   private getMonsterSfxUrl(name: string): string {
     const lower = name.toLowerCase();
     if (lower.includes('griselda') || lower.includes('blood-jar') || lower.includes('crone')) {
-      return '/assets/audio/sfx-witch-laugh.mp3';
+      return '/assets/audio/sfx/sfx-witch-laugh.mp3';
     }
     if (lower.includes('boggart')) {
-      return '/assets/audio/sfx-boggart-screech.mp3';
+      return '/assets/audio/sfx/sfx-boggart-screech.mp3';
     }
     if (lower.includes('shear-sister')) {
-      return '/assets/audio/sfx-witch-whisper.mp3';
+      return '/assets/audio/sfx/sfx-witch-whisper.mp3';
     }
     if (lower.includes('werewolf') || lower.includes('lycan') || lower.includes('stalker')) {
-      return '/assets/audio/sfx-werewolf.mp3';
+      return '/assets/audio/sfx/sfx-werewolf.mp3';
     }
     if (lower.includes('vampire') || lower.includes('aristocrat') || lower.includes('demon') || lower.includes('fiend')) {
-      return '/assets/audio/sfx-demon-laugh.mp3';
+      return '/assets/audio/sfx/sfx-demon-laugh.mp3';
     }
     if (lower.includes('bear') || lower.includes('grimfang') || lower.includes('boar')) {
-      return '/assets/audio/sfx-bear.mp3';
+      return '/assets/audio/sfx/sfx-bear.mp3';
     }
     if (lower.includes('drake') || lower.includes('dragon') || lower.includes('wyrm') || lower.includes('ogre')) {
-      return '/assets/audio/sfx-drake-roar.mp3';
+      return '/assets/audio/sfx/sfx-drake-roar.mp3';
     }
     if (lower.includes('belcher') || lower.includes('plague')) {
-      return '/assets/audio/sfx-dark-impact.mp3';
+      return '/assets/audio/sfx/sfx-dark-impact.mp3';
     }
     if (lower.includes('valkor') || lower.includes('skarr') || lower.includes('kragos') || lower.includes('ignis')) {
-      return '/assets/audio/sfx-boss-roar.mp3';
+      return '/assets/audio/sfx/sfx-boss-roar.mp3';
     }
     if (lower.includes('wolf') || lower.includes('winterfang')) {
-      return '/assets/audio/sfx-wolf-snarl.mp3';
+      return '/assets/audio/sfx/sfx-wolf-snarl.mp3';
     }
     if (lower.includes('wraith') || lower.includes('necromancer') || lower.includes('raven')) {
-      return '/assets/audio/sfx-wraith-shriek.mp3';
+      return '/assets/audio/sfx/sfx-wraith-shriek.mp3';
     }
     if (lower.includes('ghoul') || lower.includes('bog lurker')) {
-      return '/assets/audio/sfx-ghoul-mire.mp3';
+      return '/assets/audio/sfx/sfx-ghoul-mire.mp3';
     }
     if (lower.includes('troll') || lower.includes('orc') || lower.includes('berserker')) {
-      return '/assets/audio/sfx-troll-roar.mp3';
+      return '/assets/audio/sfx/sfx-troll-roar.mp3';
     }
     if (lower.includes('gargoyle') || lower.includes('golem')) {
-      return '/assets/audio/sfx-gargoyle.mp3';
+      return '/assets/audio/sfx/sfx-gargoyle.mp3';
     }
     if (lower.includes('spider') || lower.includes('venom')) {
-      return '/assets/audio/sfx-spider-hiss.mp3';
+      return '/assets/audio/sfx/sfx-spider-hiss.mp3';
     }
     if (lower.includes('sapper') || lower.includes('pyromancer')) {
-      return '/assets/audio/sfx-blast-impact.mp3';
+      return '/assets/audio/sfx/sfx-blast-impact.mp3';
     }
     if (lower.includes('shaman') || lower.includes('hag')) {
-      return '/assets/audio/sfx-hex-curse.mp3';
+      return '/assets/audio/sfx/sfx-hex-curse.mp3';
     }
     if (lower.includes('goblin')) {
-      return '/assets/audio/sfx-goblin-atk.mp3';
+      return '/assets/audio/sfx/sfx-goblin-atk.mp3';
     }
     if (lower.includes('bone') || lower.includes('risen') || lower.includes('skeleton')) {
-      return '/assets/audio/sfx-skeleton.mp3';
+      return '/assets/audio/sfx/sfx-skeleton.mp3';
     }
-    return '/assets/audio/sfx-spell-dark.mp3';
+    return '/assets/audio/sfx/sfx-spell-dark.mp3';
   }
 
   playClashImpact(evt: CombatEvent, targetHeroPortraitId?: string): void {
@@ -1032,7 +1032,7 @@ class SoundEngine {
       if (evt.vfxKind === 'BALLISTIC') {
         this.playBowShot();
       } else {
-        this.playClip('/assets/audio/sfx-blade-whoosh.mp3', 0.44);
+        this.playClip('/assets/audio/sfx/sfx-blade-whoosh.mp3', 0.44);
       }
       return;
     }
@@ -1046,9 +1046,9 @@ class SoundEngine {
       if (evt.vfxKind === 'BALLISTIC') {
         this.playBowShot();
       } else {
-        this.playClip('/assets/audio/sfx-sword-clash.mp3', 0.62);
+        this.playClip('/assets/audio/sfx/sfx-sword-clash.mp3', 0.62);
       }
-      setTimeout(() => this.playClip('/assets/audio/sfx-warcry.mp3', 0.55), 160);
+      setTimeout(() => this.playClip('/assets/audio/sfx/sfx-warcry.mp3', 0.55), 160);
       return;
     }
 
@@ -1057,7 +1057,7 @@ class SoundEngine {
       if (isMultiTarget) {
         this.duckMusic(850, 0.11);
         this.playZoneWarning();
-        setTimeout(() => this.playClip('/assets/audio/sfx-dark-impact.mp3', 0.48), 90);
+        setTimeout(() => this.playClip('/assets/audio/sfx/sfx-dark-impact.mp3', 0.48), 90);
       }
     } else if (evt.isCrit) {
       this.duckMusic(950, 0.1);
@@ -1065,22 +1065,22 @@ class SoundEngine {
       if (evt.vfxKind === 'BALLISTIC') {
         this.playBowShot();
       } else {
-        this.playClip('/assets/audio/sfx-sword-clash.mp3', 0.62);
+        this.playClip('/assets/audio/sfx/sfx-sword-clash.mp3', 0.62);
       }
-      const yell = Math.random() < 0.5 ? '/assets/audio/sfx-warcry.mp3' : '/assets/audio/sfx-knight-yell.mp3';
+      const yell = Math.random() < 0.5 ? '/assets/audio/sfx/sfx-warcry.mp3' : '/assets/audio/sfx/sfx-knight-yell.mp3';
       setTimeout(() => this.playClip(yell, 0.52), 140);
     } else if (evt.vfxKind === 'BALLISTIC') {
       this.playBowShot();
     } else if (evt.vfxKind === 'RANGED_SPELL') {
       const isFrost = /\b(frost|ice|blizzard|chill|glacial|freeze|cold)\b/i.test(evt.summary);
-      this.playClip(isFrost ? '/assets/audio/sfx-ice-spell.mp3' : '/assets/audio/sfx-spell-arcane.mp3', 0.52);
+      this.playClip(isFrost ? '/assets/audio/sfx/sfx-ice-spell.mp3' : '/assets/audio/sfx/sfx-spell-arcane.mp3', 0.52);
       if (isMultiTarget) {
-        setTimeout(() => this.playClip('/assets/audio/sfx-dark-impact.mp3', 0.42), 110);
+        setTimeout(() => this.playClip('/assets/audio/sfx/sfx-dark-impact.mp3', 0.42), 110);
       }
     } else if (evt.vfxKind === 'PRAYER') {
-      this.playClip('/assets/audio/sfx-prayer-smite.mp3', 0.5);
+      this.playClip('/assets/audio/sfx/sfx-prayer-smite.mp3', 0.5);
     } else {
-      this.playClip('/assets/audio/sfx-sword-clash.mp3', 0.56);
+      this.playClip('/assets/audio/sfx/sfx-sword-clash.mp3', 0.56);
     }
 
     // Target pain sound synced to impact shake (randomized variations from Sounds of Pain)
@@ -1103,14 +1103,14 @@ class SoundEngine {
       const isFemale = Boolean(targetHeroPortraitId && femaleIds.has(targetHeroPortraitId));
       const hurtClip = isFemale
         ? Math.random() < 0.5
-          ? '/assets/audio/sfx-hurt-female.mp3'
-          : '/assets/audio/sfx-hurt-female-2.mp3'
+          ? '/assets/audio/sfx/sfx-hurt-female.mp3'
+          : '/assets/audio/sfx/sfx-hurt-female-2.mp3'
         : Math.random() < 0.5
-          ? '/assets/audio/sfx-hurt-male.mp3'
-          : '/assets/audio/sfx-hurt-male-2.mp3';
+          ? '/assets/audio/sfx/sfx-hurt-male.mp3'
+          : '/assets/audio/sfx/sfx-hurt-male-2.mp3';
       setTimeout(() => this.playClip(hurtClip, 0.52), 160);
     } else {
-      setTimeout(() => this.playClip('/assets/audio/sfx-goblin-hurt.mp3', 0.46), 160);
+      setTimeout(() => this.playClip('/assets/audio/sfx/sfx-goblin-hurt.mp3', 0.46), 160);
     }
   }
 
