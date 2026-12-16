@@ -22,13 +22,8 @@ export const CharacterBarkToast: React.FC<Props> = ({ bark }) => {
       key={bark.id}
       role="status"
       aria-live="polite"
+      className="character-bark-toast"
       style={{
-        position: 'fixed',
-        left: 18,
-        bottom: 24,
-        zIndex: 85,
-        maxWidth: 360,
-        pointerEvents: 'none',
         display: 'flex',
         alignItems: 'center',
         gap: 11,

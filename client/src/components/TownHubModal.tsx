@@ -341,7 +341,7 @@ export const TownHubModal: React.FC<Props> = ({
                 </div>
               </div>
             </div>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.15fr', gap: 14 }}>
+            <div className="town-tavern-grid">
             {/* Left: Spectral Patrons */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
               <div className="parchment-card" style={{ padding: 14 }}>

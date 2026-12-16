@@ -1134,3 +1134,75 @@ select:focus-visible {
     transform: scale(1.03);
   }
 }
+
+/* ===== iPad Portrait & Touch Ergonomics (768px–1024px) ===== */
+html,
+body {
+  overflow-x: hidden;
+  min-height: 100dvh;
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+html,
+body,
+button,
+a,
+[role='button'] {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: rgba(250, 204, 21, 0.16);
+}
+
+.town-tavern-grid {
+  display: grid;
+  grid-template-columns: 1fr 1.15fr;
+  gap: 14px;
+}
+
+.character-bark-toast {
+  position: fixed;
+  left: 18px;
+  bottom: 24px;
+  z-index: 85;
+  max-width: 360px;
+  pointer-events: none;
+}
+
+@media (max-width: 960px) {
+  .town-tavern-grid {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+
+  .overland-layout-grid {
+    gap: 12px;
+  }
+
+  .battlefield-grid .token-card {
+    padding: 8px;
+  }
+
+  .combat-action-bar .btn {
+    min-height: 44px;
+    padding: 9px 13px;
+  }
+
+  .character-bark-toast {
+    left: 12px;
+    right: 12px;
+    bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+    max-width: none;
+  }
+}
+
+@media (pointer: coarse) {
+  .btn {
+    min-height: 44px;
+  }
+
+  .combat-speed-pill {
+    min-height: 36px;
+    padding: 6px 10px;
+  }
+}

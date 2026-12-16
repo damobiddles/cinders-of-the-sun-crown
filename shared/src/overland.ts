@@ -553,7 +553,6 @@ export function buildOverlandState(): OverlandState {
 
   const pathLairs = buildInitialPathLairs();
   for (const lair of Object.values(pathLairs)) {
-    lair.hexId = shiftHexToVast(lair.hexId);
     if (hexes[lair.hexId]) {
       hexes[lair.hexId].passable = true;
     }

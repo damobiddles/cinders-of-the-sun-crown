@@ -114,7 +114,14 @@ export const OverlandMap: React.FC<Props> = ({
 }) => {
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const [viewportW, setViewportW] = useState(760);
-  const [showMinimap, setShowMinimap] = useState(true);
+  const [viewportH, setViewportH] = useState(() =>
+    typeof window !== 'undefined' && window.innerWidth <= 960
+      ? Math.max(320, Math.min(430, Math.round(window.innerHeight * 0.42)))
+      : VIEWPORT_H
+  );
+  const [showMinimap, setShowMinimap] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth > 960 : true
+  );
   const [showTableModal, setShowTableModal] = useState(false);
   const [hoveredHexId, setHoveredHexId] = useState<string | null>(null);
   const onMoveHexRef = useRef(onMoveHex);
@@ -127,11 +134,24 @@ export const OverlandMap: React.FC<Props> = ({
   useEffect(() => {
     const el = viewportRef.current;
     if (!el) return;
-    const update = () => setViewportW(el.clientWidth || 760);
+    const update = () => {
+      setViewportW(el.clientWidth || 760);
+      if (typeof window !== 'undefined') {
+        setViewportH(
+          window.innerWidth <= 960
+            ? Math.max(320, Math.min(430, Math.round(window.innerHeight * 0.42)))
+            : VIEWPORT_H
+        );
+      }
+    };
     update();
     const obs = new ResizeObserver(update);
     obs.observe(el);
-    return () => obs.disconnect();
+    window.addEventListener('resize', update);
+    return () => {
+      obs.disconnect();
+      window.removeEventListener('resize', update);
+    };
   }, []);
 
   const avgLevel = getAveragePartyLevel(heroes);
@@ -144,7 +164,7 @@ export const OverlandMap: React.FC<Props> = ({
   const { cx: partyCx, cy: partyCy } = hexCenter(currentHex.col, currentHex.row);
 
   const camX = Math.max(0, Math.min(worldW - viewportW, partyCx - viewportW / 2));
-  const camY = Math.max(0, Math.min(worldH - VIEWPORT_H, partyCy - VIEWPORT_H / 2));
+  const camY = Math.max(0, Math.min(worldH - viewportH, partyCy - viewportH / 2));
 
   const currentRegionId = currentHex.regionId ?? getRegionForHex(currentHex.col, currentHex.row);
   const currentRegion = WORLD_REGIONS.find((r) => r.id === currentRegionId) ?? WORLD_REGIONS[0];
@@ -364,7 +384,7 @@ export const OverlandMap: React.FC<Props> = ({
           style={{
             position: 'relative',
             width: '100%',
-            height: VIEWPORT_H,
+            height: viewportH,
             borderRadius: 12,
             overflow: 'hidden',
             border: '2px solid rgba(184, 134, 32, 0.55)',

@@ -656,6 +656,16 @@ export const ALL_PATH_IDS: PathId[] = [
   'SHADOWBLADE',
 ];
 
+/** Legacy Path Lair hexIds (pre- and post-32x26 shift) used to auto-migrate un-cleared lairs on saved campaigns */
+export const LEGACY_PATH_LAIR_HEXES: Record<string, string[]> = {
+  lair_druid: ['5,8', '9,12'],
+  lair_necromancer: ['14,13', '18,17'],
+  lair_barbarian: ['7,2', '11,6'],
+  lair_sorcerer: ['19,10', '23,14'],
+  lair_paladin: ['14,10', '18,14'],
+  lair_shadowblade: ['4,8', '8,12'],
+};
+
 export function buildInitialPathLairs(): Record<string, PathLairNode> {
   const list: PathLairNode[] = [
     {
@@ -664,8 +674,8 @@ export function buildInitialPathLairs(): Record<string, PathLairNode> {
       name: 'Grove of the Thorn-Mother',
       guardianName: 'Sylvara, Thorn-Keeper',
       guardianTitle: 'Exiled Elven Druid Guardian',
-      hexId: '5,8',
-      rumorHint: '“In the western pines near (5,8), the Thorn-Mother guards relics of the Druid Path.”',
+      hexId: '3,14',
+      rumorHint: '“Deep in the western Elven boughs of Sylvanreach near (3,14), the Thorn-Mother guards relics of the Druid Path.”',
       cleared: false,
     },
     {
@@ -674,8 +684,8 @@ export function buildInitialPathLairs(): Record<string, PathLairNode> {
       name: 'Ossuary of the Pale Bell',
       guardianName: 'Marrow-Lord Vex',
       guardianTitle: 'Grave-Bell Necromancer',
-      hexId: '14,13',
-      rumorHint: '“Deep in the southern mire around (14,13), Marrow-Lord Vex hoards relics of the Necromancer Path.”',
+      hexId: '15,22',
+      rumorHint: '“Far south in the drowned fens of The Sunken Mire around (15,22), Marrow-Lord Vex hoards relics of the Necromancer Path.”',
       cleared: false,
     },
     {
@@ -684,8 +694,8 @@ export function buildInitialPathLairs(): Record<string, PathLairNode> {
       name: 'Blood-Cairn of the Crags',
       guardianName: 'Torgrim Iron-Tusk',
       guardianTitle: 'Exiled Dwarven Crag-Berserker',
-      hexId: '7,2',
-      rumorHint: '“Up in the northern crags near (7,2), a fierce champion guards the Barbarian Path cairn.”',
+      hexId: '14,6',
+      rumorHint: '“High in the northern Frostpeak crags near (14,6), a fierce champion guards the Barbarian Path cairn.”',
       cleared: false,
     },
     {
@@ -694,8 +704,8 @@ export function buildInitialPathLairs(): Record<string, PathLairNode> {
       name: 'Spire of Shattered Aether',
       guardianName: 'Arch-Spark Zaros',
       guardianTitle: 'Tempest-Bound Sorcerer',
-      hexId: '19,10',
-      rumorHint: '“Out in the eastern badlands near (19,10), blue lightning crowns the Sorcerer Path spire.”',
+      hexId: '26,10',
+      rumorHint: '“On the volcanic rim of the Ember Caldera near (26,10), blue lightning crowns the Sorcerer Path spire.”',
       cleared: false,
     },
     {
@@ -704,8 +714,8 @@ export function buildInitialPathLairs(): Record<string, PathLairNode> {
       name: 'Sun-Crypt of the First Vow',
       guardianName: 'Ser Halric the Unyielding',
       guardianTitle: 'Spectral Dawn-Oath Champion',
-      hexId: '14,10',
-      rumorHint: '“Along the eastern lakeshore near (14,10), an undying knight tests seekers of the Paladin Path.”',
+      hexId: '23,18',
+      rumorHint: '“Out in the eastern Ashenfell Badlands near (23,18), an undying knight tests seekers of the Paladin Path.”',
       cleared: false,
     },
     {
@@ -714,8 +724,8 @@ export function buildInitialPathLairs(): Record<string, PathLairNode> {
       name: 'Mist-Hollow Hideout',
       guardianName: 'Vesper the Quiet',
       guardianTitle: 'Exiled Halfling Shadow-Captain',
-      hexId: '4,8',
-      rumorHint: '“Near the western cliffs around (4,8), Mist-Hollow hides relics of the Shadowblade Path.”',
+      hexId: '7,3',
+      rumorHint: '“In the fog-choked witch-fells of The Bleakmoor around (7,3), Mist-Hollow hides relics of the Shadowblade Path.”',
       cleared: false,
     },
   ];

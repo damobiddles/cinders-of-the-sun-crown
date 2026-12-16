@@ -7,6 +7,8 @@ import {
   BLEAKMOOR_NPCS,
   BLUE_FEATHER_GHOSTS,
   CURATED_SIGNATURE_LOOT,
+  HUB_COL,
+  HUB_ROW,
   OVERLAND_COLS,
   OVERLAND_ROWS,
   PATH_CATALOG,
@@ -53,6 +55,7 @@ import {
   getDangerRingRewardMult,
   getEffectiveAC,
   getExpeditionStreakMeta,
+  getHexDistance,
   getHeroAllAbilities,
   getHeroStat,
   getSalvageYield,
@@ -2181,5 +2184,27 @@ describe('Four Zones & ICRPG Rules Engine', () => {
     assert.ok(pickCharacterBark('LOW_SUPPLIES', makeRanger(), undefined, () => 0).length > 5);
     assert.ok(pickCharacterBark('TOMBSTONE', makeCleric(), undefined, () => 0).length > 5);
     assert.ok(pickCharacterBark('PAY_RESPECTS', makeMage(), undefined, () => 0).length > 5);
+  });
+
+  it('disperses all 6 Path Lairs into distinct frontier biomes at least 8 hexes from Wick with zero collisions', () => {
+    const overland = buildOverlandState();
+    const lairs = Object.values(overland.pathLairs ?? {});
+    assert.equal(lairs.length, 6);
+
+    const occupied = new Set<string>([
+      ...Object.values(overland.settlements).map((s) => s.hexId),
+      ...Object.values(overland.dungeons).map((d) => d.hexId),
+      ...Object.values(overland.landmarks ?? {}).map((l) => l.hexId),
+      overland.crookedRavenHexId,
+    ]);
+
+    for (const lair of lairs) {
+      const hex = overland.hexes[lair.hexId];
+      assert.ok(hex, `Path Lair ${lair.id} must sit on a valid hex (${lair.hexId})`);
+      assert.notEqual(hex.terrain, 'SEA', `Path Lair ${lair.id} must not be on SEA`);
+      assert.equal(occupied.has(lair.hexId), false, `Path Lair ${lair.id} must not overlap another site`);
+      const dist = getHexDistance(hex.col, hex.row, HUB_COL, HUB_ROW);
+      assert.ok(dist >= 8, `Path Lair ${lair.id} (${lair.hexId}) must be >= 8 hexes from Wick (got ${dist})`);
+    }
   });
 });

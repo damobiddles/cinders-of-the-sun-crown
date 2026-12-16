@@ -1,7 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { GameRoomState } from '@four-zones/shared';
+import {
+  LEGACY_PATH_LAIR_HEXES,
+  buildInitialPathLairs,
+  type GameRoomState,
+} from '@four-zones/shared';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = process.env.DATA_DIR
@@ -53,6 +57,18 @@ export function loadCampaignFromDisk(roomCode: string): GameRoomState | null {
     const hub = parsed.overland?.settlements?.alderhold;
     if (hub && hub.name.includes('Alderhold')) {
       hub.name = 'Wick (Hub Town)';
+    }
+    // Auto-migrate un-cleared legacy Path Lairs to the new frontier biome hexes
+    if (parsed.overland?.pathLairs) {
+      const freshLairs = buildInitialPathLairs();
+      for (const [lairId, legacyHexes] of Object.entries(LEGACY_PATH_LAIR_HEXES)) {
+        const existing = parsed.overland.pathLairs[lairId];
+        const target = freshLairs[lairId];
+        if (existing && target && !existing.cleared && legacyHexes.includes(existing.hexId)) {
+          existing.hexId = target.hexId;
+          existing.rumorHint = target.rumorHint;
+        }
+      }
     }
     return parsed;
   } catch {
