@@ -1314,6 +1314,56 @@ class SoundEngine {
     osc.stop(t + 0.46);
   }
 
+  playBarkCue(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    // Soft parchment-flicker noise burst (short, airy, non-intrusive)
+    const sampleCount = Math.floor(ctx.sampleRate * 0.09);
+    const buffer = ctx.createBuffer(1, sampleCount, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < sampleCount; i++) {
+      const env = Math.sin((i / sampleCount) * Math.PI);
+      data[i] = (Math.random() * 2 - 1) * env * 0.45;
+    }
+    const noise = ctx.createBufferSource();
+    noise.buffer = buffer;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(1650, t);
+    filter.Q.setValueAtTime(1.4, t);
+    const noiseGain = ctx.createGain();
+    noiseGain.gain.setValueAtTime(0.08, t);
+    noiseGain.gain.exponentialRampToValueAtTime(0.001, t + 0.095);
+    noise.connect(filter);
+    filter.connect(noiseGain);
+    noiseGain.connect(ctx.destination);
+    noise.onended = () => {
+      noise.disconnect();
+      filter.disconnect();
+      noiseGain.disconnect();
+    };
+    noise.start(t);
+
+    // Subtle warm muted chime undertone
+    const osc = ctx.createOscillator();
+    const oscGain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(523.25, t + 0.02);
+    osc.frequency.exponentialRampToValueAtTime(659.25, t + 0.14);
+    oscGain.gain.setValueAtTime(0.001, t);
+    oscGain.gain.linearRampToValueAtTime(0.045, t + 0.03);
+    oscGain.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
+    osc.connect(oscGain);
+    oscGain.connect(ctx.destination);
+    osc.onended = () => {
+      osc.disconnect();
+      oscGain.disconnect();
+    };
+    osc.start(t);
+    osc.stop(t + 0.24);
+  }
+
   playTensionGong(): void {
     const ctx = this.ensureContext();
     if (!ctx) return;

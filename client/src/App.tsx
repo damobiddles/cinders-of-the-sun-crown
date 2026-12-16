@@ -242,12 +242,14 @@ export default function App() {
       if (!banter) return;
       lastBarkAtRef.current = now;
       const id = `bark_${now}_${Math.random()}`;
+      const durationMs = banter.reply ? 8500 : 6500;
       setActiveBark({
         id,
         heroName: banter.heroName,
         classId: banter.classId,
         portraitId: banter.portraitId,
         text: banter.line,
+        durationMs,
         reply: banter.reply
           ? {
               heroName: banter.reply.heroName,
@@ -260,7 +262,7 @@ export default function App() {
       scheduleTimer(
         'characterBark',
         () => setActiveBark((cur) => (cur?.id === id ? null : cur)),
-        banter.reply ? 6000 : 4500
+        durationMs
       );
     },
     []
@@ -272,12 +274,14 @@ export default function App() {
     if (!synced || synced.id === lastSyncedBarkIdRef.current) return;
     lastSyncedBarkIdRef.current = synced.id;
     lastBarkAtRef.current = Date.now();
+    const durationMs = synced.reply ? 8500 : 6500;
     setActiveBark({
       id: synced.id,
       heroName: synced.heroName,
       classId: synced.classId,
       portraitId: synced.portraitId,
       text: synced.line,
+      durationMs,
       reply: synced.reply
         ? {
             heroName: synced.reply.heroName,
@@ -290,7 +294,7 @@ export default function App() {
     scheduleTimer(
       'characterBark',
       () => setActiveBark((cur) => (cur?.id === synced.id ? null : cur)),
-      synced.reply ? 6200 : 4600
+      durationMs
     );
   }, [room?.latestBark]);
 
@@ -2815,7 +2819,7 @@ export default function App() {
           );
         })()}
         {!(room.phase === 'TOWN' && room.overland?.inCrookedRaven) && (
-          <CharacterBarkToast bark={activeBark} />
+          <CharacterBarkToast bark={activeBark} onDismiss={() => setActiveBark(null)} />
         )}
         <CookieConsentBanner
           visible={showCookieBanner}
