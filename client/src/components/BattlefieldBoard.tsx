@@ -1,5 +1,6 @@
 import React, { useLayoutEffect, useRef, useState } from 'react';
 import {
+  BATTLEFIELD_TERRAIN_RULES,
   ENEMY_TRAIT_META,
   PATH_CATALOG,
   PLAYER_ZONE_ORDER,
@@ -18,6 +19,7 @@ import {
   type EnemyZone,
   type Hero,
   type PlayerZone,
+  type TerrainType,
 } from '@four-zones/shared';
 import { Heart, Shield, Skull, Swords, Crosshair, AlertTriangle } from 'lucide-react';
 import { UnitEmblem } from './UnitEmblem.tsx';
@@ -45,6 +47,8 @@ interface Props {
   roomIndex: number;
   roomTarget?: number;
   roundNumber?: number;
+  terrain?: TerrainType;
+  inTheDark?: boolean;
   activeHero: Hero | null;
   activeEnemyId: string | null;
   underAttackUnitId?: string | null;
@@ -71,6 +75,8 @@ export const BattlefieldBoard: React.FC<Props> = React.memo(({
   roomIndex,
   roomTarget = 12,
   roundNumber = 1,
+  terrain,
+  inTheDark = false,
   activeHero,
   activeEnemyId,
   underAttackUnitId,
@@ -152,6 +158,7 @@ export const BattlefieldBoard: React.FC<Props> = React.memo(({
       getHeroStat(activeHero, effectiveEnemyAbility.stat) +
       escalation +
       momentum +
+      (inTheDark ? -1 : 0) +
       (activeHero.classId === 'MAGE' &&
       activeHero.zone === 'RANGED' &&
       effectiveEnemyAbility.kind === 'RANGED_SPELL'
@@ -190,7 +197,7 @@ export const BattlefieldBoard: React.FC<Props> = React.memo(({
   const renderHeroToken = (h: Hero) => {
     const isActive = activeHero?.id === h.id;
     const isUnderAttack = underAttackUnitId === h.id;
-    const ac = getEffectiveAC(h, heroes);
+    const ac = getEffectiveAC(h, heroes, terrain);
     const lastStand = isLastStandActive(h, heroes);
     const isAllyTarget = isAllyTargetMode;
     const popup = popups[h.id];
@@ -749,6 +756,63 @@ export const BattlefieldBoard: React.FC<Props> = React.memo(({
           zIndex: 0,
         }}
       />
+
+      {(() => {
+        const terrainRule = terrain ? BATTLEFIELD_TERRAIN_RULES[terrain] : undefined;
+        if (!terrainRule && !inTheDark) return null;
+        return (
+          <div
+            style={{
+              position: 'relative',
+              zIndex: 2,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              flexWrap: 'wrap',
+              gap: 8,
+              padding: '6px 12px',
+              marginBottom: 8,
+              borderRadius: 9,
+              background: 'rgba(13, 17, 26, 0.86)',
+              border: `1px solid ${terrainRule ? `${terrainRule.color}66` : 'rgba(239, 68, 68, 0.55)'}`,
+              fontSize: 'var(--text-xs)',
+            }}
+          >
+            {terrainRule && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <span
+                  className="badge"
+                  style={{
+                    background: `${terrainRule.color}26`,
+                    border: `1px solid ${terrainRule.color}88`,
+                    color: terrainRule.color,
+                    fontWeight: 800,
+                    fontSize: '0.68rem',
+                  }}
+                >
+                  {terrainRule.badge} • {terrainRule.title}
+                </span>
+                <span style={{ color: '#e2e8f0', fontWeight: 600 }}>{terrainRule.summary}</span>
+              </div>
+            )}
+            {inTheDark && (
+              <span
+                className="badge"
+                title="Party Supplies reached 0! Buy a Torch & Ration Pack (20g) in Town to lift the -1 Attack penalty."
+                style={{
+                  background: 'rgba(220, 38, 38, 0.28)',
+                  border: '1px solid rgba(248, 113, 113, 0.75)',
+                  color: '#fecaca',
+                  fontWeight: 800,
+                  fontSize: '0.68rem',
+                }}
+              >
+                🕯 In the Dark (-1 Atk — Out of Supplies!)
+              </span>
+            )}
+          </div>
+        );
+      })()}
 
       <div className="battlefield-grid">
         {PLAYER_ZONE_ORDER.map((zoneId) => {

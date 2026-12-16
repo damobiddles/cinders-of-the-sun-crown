@@ -13,6 +13,7 @@ import type {
   PlayerZone,
   PotionItem,
   StatKey,
+  TerrainType,
   TradeOfferSide,
   ZoneMeta,
 } from './types.js';
@@ -94,6 +95,89 @@ export function cleanseHeroAilments(heroes: Hero[]): number {
 export type RngFn = () => number;
 
 export const defaultRng: RngFn = () => Math.random();
+
+export const BATTLEFIELD_TERRAIN_RULES: Partial<
+  Record<TerrainType, { title: string; badge: string; summary: string; color: string }>
+> = {
+  ELVEN_WOODS: {
+    title: 'Starlit Canopy',
+    badge: 'Elven Woods',
+    summary: '+1 Magic Atk • +1 AC in Ranged',
+    color: '#34d399',
+  },
+  CAVE_PEAKS: {
+    title: 'Echoing Cavern',
+    badge: 'Cave Peaks',
+    summary: '+1 Melee Effort for close-quarters strikes',
+    color: '#c084fc',
+  },
+  RIVER: {
+    title: 'Flooded Shallows',
+    badge: 'Riverbank',
+    summary: '+2 Spell Effort (water conducts arcane energy)',
+    color: '#38bdf8',
+  },
+  LAKE: {
+    title: 'Mist-Swept Shore',
+    badge: 'Lakeside',
+    summary: '+2 Spell Effort (water conducts arcane energy)',
+    color: '#38bdf8',
+  },
+  FOREST: {
+    title: 'Dense Timber',
+    badge: 'Forest',
+    summary: '+1 Ballistic Atk • +1 AC in Ranged',
+    color: '#86efac',
+  },
+  MOUNTAIN: {
+    title: 'High Pass',
+    badge: 'Mountain',
+    summary: '+1 Ballistic Atk • +1 Melee Effort',
+    color: '#cbd5e1',
+  },
+  SWAMP: {
+    title: 'Sunken Mire',
+    badge: 'Swamp',
+    summary: '+1 AC in Defensive • Poison foes deal +1 DMG',
+    color: '#a3e635',
+  },
+  WITCHMOOR: {
+    title: 'Cursed Moor-Fog',
+    badge: 'The Bleakmoor',
+    summary: '-1 Healing (min 1) • Enemy Spells +1 Atk',
+    color: '#e879f9',
+  },
+  VOLCANO: {
+    title: 'Blistering Ash',
+    badge: 'Caldera',
+    summary: '+2 Fire Effort when attacking from Forward',
+    color: '#fb923c',
+  },
+};
+
+export interface ExpeditionStreakMeta {
+  streak: number;
+  label: string;
+  rewardMult: number;
+  enemyAtkBonus: number;
+  enemyDmgBonus: number;
+  epicPityBonus: number;
+  color: string;
+}
+
+export const EXPEDITION_STREAK_META: Record<number, ExpeditionStreakMeta> = {
+  0: { streak: 0, label: 'Fresh Departure', rewardMult: 1.0, enemyAtkBonus: 0, enemyDmgBonus: 0, epicPityBonus: 0, color: '#94a3b8' },
+  1: { streak: 1, label: 'Trail-Hardened', rewardMult: 1.15, enemyAtkBonus: 0, enemyDmgBonus: 0, epicPityBonus: 0, color: '#86efac' },
+  2: { streak: 2, label: 'Deep Push', rewardMult: 1.3, enemyAtkBonus: 1, enemyDmgBonus: 0, epicPityBonus: 0, color: '#fde047' },
+  3: { streak: 3, label: 'Bloodied Vanguard', rewardMult: 1.5, enemyAtkBonus: 1, enemyDmgBonus: 0, epicPityBonus: 1, color: '#fb923c' },
+  4: { streak: 4, label: 'Sun-Crown Reckoning', rewardMult: 1.75, enemyAtkBonus: 2, enemyDmgBonus: 1, epicPityBonus: 1, color: '#f87171' },
+  5: { streak: 5, label: 'Mythic Extraction', rewardMult: 2.0, enemyAtkBonus: 2, enemyDmgBonus: 2, epicPityBonus: 2, color: '#e879f9' },
+};
+
+export function getExpeditionStreakMeta(streak = 0): ExpeditionStreakMeta {
+  const s = Math.max(0, Math.min(5, Math.floor(streak)));
+  return EXPEDITION_STREAK_META[s] ?? EXPEDITION_STREAK_META[0];
+}
 
 export const PLAYER_ZONE_ORDER: PlayerZone[] = ['RANGED', 'DEFENSIVE', 'FORWARD'];
 
@@ -307,13 +391,19 @@ export function isLastStandActive(hero: Hero, heroes: Hero[]): boolean {
   return standingCount === 1 && dyingCount >= 1;
 }
 
-export function getEffectiveAC(hero: Hero, allHeroes?: Hero[]): number {
+export function getEffectiveAC(hero: Hero, allHeroes?: Hero[], terrain?: TerrainType): number {
   const allGear = [...hero.loot, ...(hero.pathItems ?? [])];
   const lootAc = allGear.reduce((sum, item) => sum + (item.acBonus ?? 0), 0);
   const boonAc = (hero.boons ?? []).reduce((sum, b) => sum + (b.acBonus ?? 0), 0);
   const con = getHeroStat(hero, 'CON');
   const synergyAc = hero.classId === 'WARRIOR' && hero.zone === 'DEFENSIVE' ? 1 : 0;
   const lastStandAc = allHeroes && isLastStandActive(hero, allHeroes) ? 2 : 0;
+  const terrainAc =
+    (terrain === 'ELVEN_WOODS' || terrain === 'FOREST') && hero.zone === 'RANGED'
+      ? 1
+      : terrain === 'SWAMP' && hero.zone === 'DEFENSIVE'
+        ? 1
+        : 0;
   const mirePenalty = hero.ailments?.includes('MIRE_ROT') ? 1 : 0;
   const werewolfPenalty =
     hero.darkCurse?.stage === 'TRANSFORMED' && hero.darkCurse.kind === 'WEREWOLF' ? 1 : 0;
@@ -326,7 +416,8 @@ export function getEffectiveAC(hero: Hero, allHeroes?: Hero[]): number {
     hero.tempAcBonus +
     ZONE_META[hero.zone].acMod +
     synergyAc +
-    lastStandAc -
+    lastStandAc +
+    terrainAc -
     mirePenalty -
     werewolfPenalty
   );
@@ -501,9 +592,11 @@ export function resolveHeroAbility(params: {
   roomTarget: number;
   round: number;
   bonusEffort?: number;
+  terrain?: TerrainType;
+  inTheDark?: boolean;
   rng?: RngFn;
 }): { ok: true; events: CombatEvent[] } | { ok: false; reason: string } {
-  const { hero, abilityId, targetId, heroes, enemies, roomTarget, round } = params;
+  const { hero, abilityId, targetId, heroes, enemies, roomTarget, round, terrain, inTheDark } = params;
   const rng = params.rng ?? defaultRng;
   const lastStandDmg = isLastStandActive(hero, heroes) ? 2 : 0;
   const extraEffort = (params.bonusEffort ?? 0) + lastStandDmg;
@@ -518,11 +611,21 @@ export function resolveHeroAbility(params: {
   const isOffensive = ability.targetScope === 'ENEMY' || ability.targetScope === 'ENEMY_LANE';
   const escalationBonus = isOffensive ? getBattleEscalation(round) : 0;
   const momentumBonus = isOffensive && hero.momentumActive ? 1 : 0;
+  const terrainAtkBonus =
+    (terrain === 'ELVEN_WOODS' && ability.kind === 'RANGED_SPELL' ? 1 : 0) +
+    ((terrain === 'FOREST' || terrain === 'MOUNTAIN') && ability.kind === 'BALLISTIC' ? 1 : 0);
+  const darkPenalty = isOffensive && inTheDark ? -1 : 0;
+  const terrainEffortBonus =
+    ((terrain === 'CAVE_PEAKS' || terrain === 'MOUNTAIN') && ability.kind === 'MELEE' ? 1 : 0) +
+    ((terrain === 'RIVER' || terrain === 'LAKE') && ability.kind === 'RANGED_SPELL' ? 2 : 0) +
+    (terrain === 'VOLCANO' && hero.zone === 'FORWARD' && isOffensive ? 2 : 0);
   const statBonus =
     getHeroStat(hero, ability.stat) +
     getAbilityGearAttackBonus(hero, ability.kind) +
     escalationBonus +
-    momentumBonus;
+    momentumBonus +
+    terrainAtkBonus +
+    darkPenalty;
   const tn = roomTarget + ability.difficultyOffset;
 
   // SELF SUPPORT / SELF HEAL (e.g., Brace / Guard / Iron Grit)
@@ -617,7 +720,10 @@ export function resolveHeroAbility(params: {
     const effortRoll = rollDie(effDie, rng);
     const healAmount = Math.max(
       1,
-      effortRoll + getHeroStat(hero, ability.stat) + getHeroEffortBonus(hero, ability.kind)
+      effortRoll +
+        getHeroStat(hero, ability.stat) +
+        getHeroEffortBonus(hero, ability.kind) -
+        (terrain === 'WITCHMOOR' ? 1 : 0)
     );
     const wasDying = ally.hp <= 0 || Boolean(ally.isUnconscious);
     if (ally.isDead) {
@@ -847,6 +953,7 @@ export function resolveHeroAbility(params: {
       getHeroEffortBonus(hero, ability.kind) +
       (ability.bonusDamage ?? 0) +
       exposedPayoff +
+      terrainEffortBonus +
       zoneDmgMod +
       extraEffort -
       (target.affix === 'ARMORED' ? 1 : 0)
@@ -1713,9 +1820,10 @@ export function resolveEnemyAttack(params: {
   heroes: Hero[];
   allEnemies?: Enemy[];
   round: number;
+  terrain?: TerrainType;
   rng?: RngFn;
 }): { ok: true; event: CombatEvent } | { ok: false; reason: string } {
-  const { enemy, targetHero, heroes, allEnemies, round } = params;
+  const { enemy, targetHero, heroes, allEnemies, round, terrain } = params;
   const rng = params.rng ?? defaultRng;
 
   const valid = getValidHeroTargetsForEnemy(enemy.attackKind, heroes);
@@ -1734,9 +1842,10 @@ export function resolveEnemyAttack(params: {
         allEnemies?.some((e) => e.id !== enemy.id && e.hp > 0 && e.family === enemy.family)
     );
   const bossEscalation = enemy.isBoss ? getBattleEscalation(round) : 0;
-  const effectiveAtkBonus = enemy.attackBonus + (packFrenzyActive ? 2 : 0) + bossEscalation;
+  const terrainEnemyAtk = terrain === 'WITCHMOOR' && enemy.attackKind === 'RANGED_SPELL' ? 1 : 0;
+  const effectiveAtkBonus = enemy.attackBonus + (packFrenzyActive ? 2 : 0) + bossEscalation + terrainEnemyAtk;
 
-  const ac = getEffectiveAC(targetHero, heroes);
+  const ac = getEffectiveAC(targetHero, heroes, terrain);
   const d20 = rollDie(20, rng);
   const isCrit = d20 === 20;
   const total = d20 + effectiveAtkBonus;
@@ -1771,7 +1880,8 @@ export function resolveEnemyAttack(params: {
   const enragedBonus =
     enemy.affix === 'ENRAGED' && enemy.hp <= Math.floor(enemy.maxHp / 2) ? 2 : 0;
   const packDmgBonus = packFrenzyActive ? 2 : 0;
-  const dmg = Math.max(1, effortRoll + enemy.damageBonus + enragedBonus + packDmgBonus);
+  const terrainEnemyDmg = terrain === 'SWAMP' && traits.includes('POISON') ? 1 : 0;
+  const dmg = Math.max(1, effortRoll + enemy.damageBonus + enragedBonus + packDmgBonus + terrainEnemyDmg);
   targetHero.hp = Math.max(0, targetHero.hp - dmg);
   if (targetHero.hp === 0 && targetHero.dyingTimer === null) {
     targetHero.dyingTimer = rollDie(4, rng);

@@ -310,22 +310,34 @@ export function makeWildCamp(params: {
 }): { ambushed: boolean; summary: string } {
   const { overland, heroes, rng = defaultRng } = params;
   const isSecured = overland.scoutedHexId === overland.currentHexId;
+  const curSupplies = overland.supplies ?? 6;
+  const hasSupplies = curSupplies > 0;
+  const ambushChance = hasSupplies ? 0.25 : 0.45;
   const ambushRoll = rng();
 
-  if (!isSecured && ambushRoll < 0.25) {
-    const summary = 'NIGHT-WATCH AMBUSH! Shadows burst from the treeline while the party tries to make camp!';
+  if (hasSupplies) {
+    overland.supplies = Math.max(0, curSupplies - 1);
+  }
+
+  if (!isSecured && ambushRoll < ambushChance) {
+    const summary = hasSupplies
+      ? 'NIGHT-WATCH AMBUSH! Shadows burst from the treeline while the party tries to make camp! (-1 Supply)'
+      : 'COLD CAMP AMBUSH! With no torches left, predators strike your dark camp!';
     overland.overlandLog.push(summary);
     return { ambushed: true, summary };
   }
 
+  const healAmt = hasSupplies ? 5 : 2;
   for (const h of heroes) {
-    h.hp = Math.min(h.maxHp, h.hp + 5);
+    h.hp = Math.min(h.maxHp, h.hp + healAmt);
     h.dyingTimer = null;
   }
   overland.timeOfDay = 'DAWN';
   overland.scoutedHexId = null;
   const banter = CAMPFIRE_BANTER[overland.turnCount % CAMPFIRE_BANTER.length];
-  const summary = `Made Camp: ${banter} (+5 HP to all heroes, Dawn breaks!)`;
+  const summary = hasSupplies
+    ? `Made Warm Camp (-1 Supply, ${overland.supplies} left): ${banter} (+5 HP to all heroes, Dawn breaks!)`
+    : `Cold Camp (0 Supplies): Shivering in the dark without torches (+2 HP only, Dawn breaks). Restock Supplies in Town!`;
   overland.overlandLog.push(summary);
   return { ambushed: false, summary };
 }

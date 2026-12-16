@@ -6,6 +6,7 @@ import {
   canMoveToHex,
   getAveragePartyLevel,
   getDangerRingFromHub,
+  getExpeditionStreakMeta,
   getRegionForHex,
   type Hero,
   type OverlandState,
@@ -132,6 +133,9 @@ export const OverlandMap: React.FC<Props> = ({
   }, []);
 
   const avgLevel = getAveragePartyLevel(heroes);
+  const supplies = overland.supplies ?? 6;
+  const expeditionStreak = overland.expeditionStreak ?? 0;
+  const streakMeta = getExpeditionStreakMeta(expeditionStreak);
   const currentHex = overland.hexes[overland.currentHexId];
   const worldW = Math.max(2080, Math.round(OFFSET_X * 2 + overland.cols * X_STEP));
   const worldH = Math.max(1660, Math.round(OFFSET_Y * 2 + overland.rows * Y_STEP + Y_STEP * 0.5));
@@ -196,6 +200,42 @@ export const OverlandMap: React.FC<Props> = ({
             <span className="badge" style={{ background: 'rgba(16,185,129,0.2)', color: '#6ee7b7' }}>
               <Crown size={12} /> {clearedCount}/{Object.keys(overland.dungeons).length}
             </span>
+            <span
+              className="badge"
+              title={
+                supplies <= 0
+                  ? 'Out of Supplies! Combat suffers -1 Atk (In the Dark) and Cold Camp only restores +2 HP. Buy Torch & Ration Packs (20g) in Town.'
+                  : 'Party Torchlight & Rations (max 8). Consumes 1 on Make Camp (+5 HP) or every 2 turns marching in Night, Caves, Witchmoor, or Volcano.'
+              }
+              style={{
+                background:
+                  supplies <= 0
+                    ? 'rgba(220, 38, 38, 0.28)'
+                    : supplies <= 2
+                      ? 'rgba(249, 115, 22, 0.24)'
+                      : 'rgba(245, 158, 11, 0.2)',
+                border:
+                  supplies <= 0
+                    ? '1px solid rgba(248, 113, 113, 0.7)'
+                    : '1px solid rgba(245, 158, 11, 0.45)',
+                color: supplies <= 0 ? '#fecaca' : supplies <= 2 ? '#fed7aa' : '#fde68a',
+              }}
+            >
+              🕯 Supplies: {supplies}/8{supplies <= 0 ? ' (Dark!)' : ''}
+            </span>
+            {expeditionStreak > 0 && (
+              <span
+                className="badge"
+                title={`Expedition Streak ${expeditionStreak}/5 (${streakMeta.label}): ${streakMeta.rewardMult}× XP & Gold, +${streakMeta.enemyAtkBonus} Enemy Atk, +${streakMeta.enemyDmgBonus} Enemy DMG. Return to any Town to safely bank +${expeditionStreak * 15}g & +${expeditionStreak * 5} Cinder Dust!`}
+                style={{
+                  background: 'rgba(234, 88, 12, 0.24)',
+                  border: '1px solid rgba(251, 146, 60, 0.65)',
+                  color: '#fdba74',
+                }}
+              >
+                🔥 Streak {expeditionStreak}/5 ({streakMeta.rewardMult}× • Bank {expeditionStreak * 15}g)
+              </span>
+            )}
             <span
               className="badge"
               title={`${currentRegion.name} — ${currentRegion.subtitle}. Danger Ring ${currentDangerRing}: +${currentDangerMeta.atkBonus} Enemy Atk, +${currentDangerMeta.dmgBonus} Enemy DMG, ${currentDangerMeta.rewardMult}× XP & Gold!`}
@@ -1197,12 +1237,17 @@ export const OverlandMap: React.FC<Props> = ({
                   className="btn btn-gold"
                   onClick={onCamp}
                   title={
-                    overland.scoutedHexId === currentHex.id
-                      ? 'Safe camp: +5 HP all & advance to Dawn'
-                      : 'Free rest (+5 HP & Dawn), 25% Night-Watch Ambush risk unless scouted'
+                    supplies > 0
+                      ? overland.scoutedHexId === currentHex.id
+                        ? 'Warm Camp (-1 Supply): Safe +5 HP all & advance to Dawn'
+                        : 'Warm Camp (-1 Supply): +5 HP & Dawn, 25% Night-Watch Ambush risk unless scouted'
+                      : overland.scoutedHexId === currentHex.id
+                        ? 'Cold Camp (0 Supplies): +2 HP all & advance to Dawn'
+                        : 'Cold Camp (0 Supplies): +2 HP & Dawn, 45% Night-Watch Ambush risk unless scouted'
                   }
                 >
-                  <Flame size={15} /> Make Camp (+5 HP)
+                  <Flame size={15} />{' '}
+                  {supplies > 0 ? 'Make Camp (+5 HP, -1 Supply)' : 'Cold Camp (+2 HP)'}
                 </button>
               </div>
               {onUseWaystone && (

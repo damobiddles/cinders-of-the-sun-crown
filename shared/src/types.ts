@@ -301,6 +301,10 @@ export interface DungeonRoomState {
   targetNumber: number;
   round: number;
   hazard: RoomHazard | null;
+  /** Active battlefield biome terrain driving live combat modifiers */
+  terrain?: TerrainType;
+  /** True when the party entered combat with 0 Supplies/Torches (-1 Atk) */
+  inTheDark?: boolean;
 }
 
 export interface CombatEvent {
@@ -614,6 +618,10 @@ export interface OverlandState {
   safeTravelHexes?: number;
   /** Party stack of Waystones of Return (0..3): Overland-only teleport to nearest settlement */
   waystones?: number;
+  /** Consecutive combat victories without resting at a Town (0..5: Press On or Extract!) */
+  expeditionStreak?: number;
+  /** Party Torches & Rations (0..8): fuels Make Camp & dark frontier marches */
+  supplies?: number;
 }
 
 export interface ShopItem {

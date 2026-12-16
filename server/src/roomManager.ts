@@ -8,6 +8,7 @@ import {
   advanceBountiesOnKills,
   advanceQuestsOnDungeonClear,
   applyLootToHero,
+  bankExpeditionStreakAtTown,
   buildInitialLandmarks,
   buildInitialPathLairs,
   buildInitialRoamingBosses,
@@ -22,6 +23,7 @@ import {
   generateProceduralLoot,
   getDangerRingFromHub,
   getDangerRingRewardMult,
+  getExpeditionStreakMeta,
   getHeroAllAbilities,
   getSalvageYield,
   infuseMasterworkRider,
@@ -86,6 +88,7 @@ import {
   type LootCard,
   type MasterworkRider,
   type PlayerZone,
+  type TerrainType,
   type TurnActorRef,
   type VoteKind,
 } from '@four-zones/shared';
@@ -617,6 +620,7 @@ export class RoomManager {
     room.dungeon = null;
     room.room = enc.room;
     room.enemies = enc.enemies;
+    this.applyCombatEnvironment(room);
     room.phase = 'COMBAT';
     room.turnOrder = buildTurnOrder(room);
     room.activeTurnIndex = 0;
@@ -834,6 +838,37 @@ export class RoomManager {
     };
   }
 
+  private applyCombatEnvironment(room: GameRoomState, explicitTerrain?: TerrainType): void {
+    let terrain: TerrainType | undefined = explicitTerrain;
+    if (!terrain && room.dungeon) {
+      const dId = room.dungeon.dungeonId;
+      if (dId === 'starlit_sanctum') terrain = 'ELVEN_WOODS';
+      else if (dId === 'deep_delve') terrain = 'CAVE_PEAKS';
+      else if (dId === 'mirehold') terrain = 'SWAMP';
+      else if (dId === 'caldera') terrain = 'VOLCANO';
+      else if (dId === 'ashenfell') terrain = 'BARREN';
+      else if (dId === 'witch_crypt') terrain = 'WITCHMOOR';
+    }
+    if (!terrain && room.overland) {
+      terrain = room.overland.hexes[room.overland.currentHexId]?.terrain;
+    }
+    room.room.terrain = terrain;
+    const supplies = room.overland?.supplies ?? 6;
+    room.room.inTheDark = Boolean(room.overland && supplies <= 0);
+
+    // Apply Expedition Streak enemy ferocity scaling
+    const streak = room.overland?.expeditionStreak ?? 0;
+    if (streak > 0) {
+      const meta = getExpeditionStreakMeta(streak);
+      if (meta.enemyAtkBonus > 0 || meta.enemyDmgBonus > 0) {
+        for (const e of room.enemies) {
+          e.attackBonus += meta.enemyAtkBonus;
+          e.damageBonus += meta.enemyDmgBonus;
+        }
+      }
+    }
+  }
+
   private checkEncounterOutcome(room: GameRoomState): boolean {
     const routEvt = checkMinionRout(room.enemies, room.room.round);
     if (routEvt) {
@@ -858,9 +893,21 @@ export class RoomManager {
         const curHex = room.overland.hexes[room.overland.currentHexId];
         const dangerRing = curHex ? (curHex.dangerRing ?? getDangerRingFromHub(curHex.col, curHex.row)) : 1;
         const ringMult = getDangerRingRewardMult(dangerRing);
-        let xpGain = Math.round((65 + lvl * 15) * ringMult);
-        let goldGain = Math.round((25 + lvl * 8) * ringMult);
+        room.overland.expeditionStreak = Math.min(5, (room.overland.expeditionStreak ?? 0) + 1);
+        const streakMeta = getExpeditionStreakMeta(room.overland.expeditionStreak);
+        if (streakMeta.epicPityBonus > 0) {
+          if (!room.lootPity) room.lootPity = { epicDryCount: 0, goldDryCount: 0 };
+          room.lootPity.epicDryCount += streakMeta.epicPityBonus;
+        }
+        let xpGain = Math.round((65 + lvl * 15) * ringMult * streakMeta.rewardMult);
+        let goldGain = Math.round((25 + lvl * 8) * ringMult * streakMeta.rewardMult);
         const bMsgs = advanceBountiesOnKills(room.overland, room.enemies);
+        if (room.overland.expeditionStreak >= 2) {
+          const pct = Math.round((streakMeta.rewardMult - 1) * 100);
+          bMsgs.push(
+            `🔥 Expedition Streak ${room.overland.expeditionStreak}/5 (${streakMeta.label}): +${pct}% XP & Gold! Return to Town to bank ${room.overland.expeditionStreak * 15}g & ${room.overland.expeditionStreak * 5} Cinder Dust.`
+          );
+        }
 
         // Rare Waystone of Return drop from Bosses (30%) & Elites (15%) when below max stack (3)
         const hadBoss = room.enemies.some((e) => e.isBoss);
@@ -1007,8 +1054,18 @@ export class RoomManager {
           }
         }
         if (current?.kind === 'BOSS') {
-          const xpGain = 180 + lvl * 25;
-          const goldGain = 90 + lvl * 15;
+          let streakMult = 1;
+          if (room.mode === 'CAMPAIGN' && room.overland) {
+            room.overland.expeditionStreak = Math.min(5, (room.overland.expeditionStreak ?? 0) + 1);
+            const sMeta = getExpeditionStreakMeta(room.overland.expeditionStreak);
+            streakMult = sMeta.rewardMult;
+            if (sMeta.epicPityBonus > 0) {
+              if (!room.lootPity) room.lootPity = { epicDryCount: 0, goldDryCount: 0 };
+              room.lootPity.epicDryCount += sMeta.epicPityBonus;
+            }
+          }
+          const xpGain = Math.round((180 + lvl * 25) * streakMult);
+          const goldGain = Math.round((90 + lvl * 15) * streakMult);
           const heroSummaries = this.grantVictoryRewards(room, xpGain, goldGain);
           if (room.mode === 'CAMPAIGN' && room.overland) {
             const loc = room.overland.dungeons[room.dungeon.dungeonId];
@@ -1083,8 +1140,18 @@ export class RoomManager {
           return true;
         }
 
-        const xpGain = 75 + lvl * 15;
-        const goldGain = 30 + lvl * 6;
+        let dungeonStreakMult = 1;
+        if (room.mode === 'CAMPAIGN' && room.overland) {
+          room.overland.expeditionStreak = Math.min(5, (room.overland.expeditionStreak ?? 0) + 1);
+          const sMeta = getExpeditionStreakMeta(room.overland.expeditionStreak);
+          dungeonStreakMult = sMeta.rewardMult;
+          if (sMeta.epicPityBonus > 0) {
+            if (!room.lootPity) room.lootPity = { epicDryCount: 0, goldDryCount: 0 };
+            room.lootPity.epicDryCount += sMeta.epicPityBonus;
+          }
+        }
+        const xpGain = Math.round((75 + lvl * 15) * dungeonStreakMult);
+        const goldGain = Math.round((30 + lvl * 6) * dungeonStreakMult);
         const heroSummaries = this.grantVictoryRewards(room, xpGain, goldGain);
         room.lastVictorySummary = {
           id: uid('vic'),
@@ -1472,6 +1539,8 @@ export class RoomManager {
         room.overland.currentHexId = alderhold.hexId;
       }
       room.overland.safeTravelHexes = 2;
+      room.overland.expeditionStreak = 0;
+      room.overland.supplies = Math.max(room.overland.supplies ?? 0, 4);
       room.phase = 'OVERLAND';
       const note = `Dawn-Wardens dragged the fallen party back to Alderhold Temple (-${totalToll}g rescue toll). Survivors wake at 50% HP.`;
       room.overland.overlandLog.push(note);
@@ -1570,6 +1639,8 @@ export class RoomManager {
       roomTarget: room.room.targetNumber,
       round: room.room.round,
       bonusEffort: isSurge ? 2 : 0,
+      terrain: room.room.terrain,
+      inTheDark: room.room.inTheDark,
     });
     if (!res.ok) return res;
     if (isSurge) {
@@ -1808,6 +1879,7 @@ export class RoomManager {
           heroes: room.heroes,
           allEnemies: room.enemies,
           round: room.room.round,
+          terrain: room.room.terrain,
         });
         appendLog(room, ...events);
         this.processZeroHpHeroes(room, enemy.name);
@@ -1837,6 +1909,8 @@ export class RoomManager {
         enemies: room.enemies,
         roomTarget: room.room.targetNumber,
         round: room.room.round,
+        terrain: room.room.terrain,
+        inTheDark: room.room.inTheDark,
       });
       appendLog(room, ...events);
       const hasClash = events.some(
@@ -2053,6 +2127,7 @@ export class RoomManager {
       room.room = enc.room;
       room.enemies = enc.enemies;
       if (room.overland) room.overland.pendingCombatReturnPhase = 'EXPLORE';
+      this.applyCombatEnvironment(room);
       room.phase = 'COMBAT';
       room.turnOrder = buildTurnOrder(room);
       room.activeTurnIndex = 0;
@@ -2185,6 +2260,7 @@ export class RoomManager {
         hazard: null,
       };
       room.enemies = res.ambush.enemies;
+      this.applyCombatEnvironment(room, targetHex.terrain);
       room.phase = 'COMBAT';
       room.turnOrder = buildTurnOrder(room);
       room.activeTurnIndex = 0;
@@ -2215,6 +2291,19 @@ export class RoomManager {
       return { ok: false, reason: 'Only the Party Leader (Crown) can lead the party into town.' };
     }
     room.activeVote = null;
+    const banked = bankExpeditionStreakAtTown(room.overland, room.heroes);
+    if (banked) {
+      room.partyGold = syncPartyGoldTotal(room.heroes);
+      room.overland.overlandLog.push(banked.summary);
+      appendLog(room, {
+        id: uid('evt'),
+        timestamp: Date.now(),
+        round: 1,
+        actorName: 'Safe Extraction',
+        actorSide: 'GM',
+        summary: banked.summary,
+      });
+    }
     if (isRaven) {
       room.overland.crookedRavenDiscovered = true;
       room.overland.inCrookedRaven = true;
@@ -2223,11 +2312,13 @@ export class RoomManager {
       unlockCodex(room.overland, 'ghost_stefan');
       unlockCodex(room.overland, 'ghost_banjo_liblo');
       room.phase = 'TOWN';
+      saveCampaignToDisk(room);
       return { ok: true, room };
     }
     room.overland.inCrookedRaven = false;
     room.overland.activeSettlementId = hex.settlementId!;
     room.phase = 'TOWN';
+    saveCampaignToDisk(room);
     return { ok: true, room };
   }
 
@@ -2334,6 +2425,7 @@ export class RoomManager {
         hazard: null,
       };
       room.enemies = ambush.enemies;
+      this.applyCombatEnvironment(room, terrain);
       room.phase = 'COMBAT';
       room.combatLog.push({
         id: uid('evt'),
@@ -2506,6 +2598,7 @@ export class RoomManager {
         hazard: null,
       };
       room.enemies = ambush.enemies;
+      this.applyCombatEnvironment(room, hex.terrain);
       room.phase = 'COMBAT';
       room.turnOrder = buildTurnOrder(room);
       room.activeTurnIndex = 0;
@@ -2694,6 +2787,28 @@ export class RoomManager {
     if (!hero || !itemId) return { ok: false, reason: 'Select a hero and item.' };
     if (!this.canControlHero(room, playerId, hero.id)) {
       return { ok: false, reason: 'You can only shop for your own hero (or AI companions as Leader).' };
+    }
+    if (itemId === 'shop_supplies_pack') {
+      const curSupplies = room.overland.supplies ?? 6;
+      if (curSupplies >= 8) {
+        return { ok: false, reason: 'Your party already carries the maximum of 8 Supplies.' };
+      }
+      if ((hero.gold ?? 0) < 20) {
+        return { ok: false, reason: `Torch & Ration Pack costs 20g (${hero.name} has ${hero.gold ?? 0}g).` };
+      }
+      hero.gold = (hero.gold ?? 0) - 20;
+      room.overland.supplies = Math.min(8, curSupplies + 4);
+      room.partyGold = syncPartyGoldTotal(room.heroes);
+      appendLog(room, {
+        id: uid('evt'),
+        timestamp: Date.now(),
+        round: 1,
+        actorName: hero.name,
+        actorSide: 'HERO',
+        summary: `🕯 ${hero.name} stocked a Torch & Ration Pack (-20g)! Party Supplies: ${room.overland.supplies}/8.`,
+      });
+      saveCampaignToDisk(room);
+      return { ok: true, room };
     }
     if (itemId === 'shop_waystone_return') {
       const curWaystones = room.overland.waystones ?? 0;
@@ -3730,6 +3845,7 @@ export class RoomManager {
       hazard: null,
     };
     room.enemies = enc.enemies;
+    this.applyCombatEnvironment(room);
     room.phase = 'COMBAT';
     room.turnOrder = buildTurnOrder(room);
     room.activeTurnIndex = 0;

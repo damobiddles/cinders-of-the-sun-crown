@@ -1841,6 +1841,8 @@ export default function App() {
             roomIndex={room.room.roomIndex}
             roomTarget={room.room.targetNumber}
             roundNumber={room.room.round}
+            terrain={room.room.terrain}
+            inTheDark={room.room.inTheDark}
             activeHero={activeHero}
             activeEnemyId={activeEnemyId}
             underAttackUnitId={underAttackUnitId}

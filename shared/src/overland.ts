@@ -603,7 +603,39 @@ export function buildOverlandState(): OverlandState {
     timeOfDay: 'DAWN',
     weather: 'CLEAR',
     waystones: 0,
+    expeditionStreak: 0,
+    supplies: 6,
   };
+}
+
+/**
+ * Bank an active Expedition Streak safely upon arriving at a Town!
+ * Awards Safe Extraction Bonus: streak * 15g (split across party) + streak * 5 Cinder Dust per hero.
+ */
+export function bankExpeditionStreakAtTown(
+  overland: OverlandState,
+  heroes: Hero[]
+): { goldBonus: number; dustPerHero: number; summary: string } | null {
+  const streak = overland.expeditionStreak ?? 0;
+  if (streak <= 0) return null;
+  overland.expeditionStreak = 0;
+
+  const goldBonus = streak * 15;
+  const dustPerHero = streak * 5;
+  const living = heroes.filter((h) => !h.isDead);
+  const targets = living.length > 0 ? living : heroes;
+  if (targets.length > 0) {
+    const share = Math.floor(goldBonus / targets.length);
+    const rem = goldBonus - share * targets.length;
+    targets.forEach((h, idx) => {
+      h.gold = (h.gold ?? 0) + share + (idx === 0 ? rem : 0);
+      h.cinderDust = (h.cinderDust ?? 0) + dustPerHero;
+    });
+  }
+  const summary = `🔥 Safe Extraction! Banked Streak ${streak}/5 at Town: +${goldBonus}g & +${dustPerHero} Cinder Dust per hero!`;
+  overland.overlandLog.push(summary);
+  if (overland.overlandLog.length > 30) overland.overlandLog.shift();
+  return { goldBonus, dustPerHero, summary };
 }
 
 /**
@@ -751,6 +783,21 @@ export function movePartyToHex(params: {
     overland.weather = 'STORM';
   } else {
     overland.weather = 'CLEAR';
+  }
+
+  // Burn 1 Supply/Torchlight every 2 turns when marching at NIGHT or into harsh dark frontiers
+  const isHarshMarch =
+    overland.timeOfDay === 'NIGHT' ||
+    target.terrain === 'CAVE_PEAKS' ||
+    target.terrain === 'WITCHMOOR' ||
+    target.terrain === 'VOLCANO';
+  if (isHarshMarch && overland.turnCount % 2 === 0 && (overland.supplies ?? 0) > 0) {
+    overland.supplies = Math.max(0, (overland.supplies ?? 0) - 1);
+    if (overland.supplies === 0) {
+      overland.overlandLog.push('🕯 Your last torch gutters out! Out of Supplies (-1 Atk in combat until restocked in Town).');
+    } else if (overland.supplies === 1) {
+      overland.overlandLog.push('🕯 Low Supplies: only 1 Torch & Ration Pack left!');
+    }
   }
 
   // Patrol Roaming Mini-Bosses every 2 turns

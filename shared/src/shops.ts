@@ -35,6 +35,14 @@ export const SHOP_ITEMS: ShopItem[] = [
     healAmount: 6,
   },
   {
+    id: 'shop_supplies_pack',
+    name: 'Torch & Ration Pack',
+    category: 'POTION',
+    cost: 20,
+    minLevel: 1,
+    description: 'Party Expedition Supplies (+4 Torches & Rations, max 8) — fuels Warm Camps & dark frontier marches!',
+  },
+  {
     id: 'shop_waystone_return',
     name: 'Waystone of Return',
     category: 'TRINKET',

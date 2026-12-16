@@ -1,4 +1,4 @@
-import type { CombatEvent, Enemy, Hero, PlayerZone } from './types.js';
+import type { CombatEvent, Enemy, Hero, PlayerZone, TerrainType } from './types.js';
 import {
   PLAYER_ZONE_ORDER,
   defaultRng,
@@ -19,9 +19,10 @@ export function runEnemyAiTurn(params: {
   heroes: Hero[];
   allEnemies?: Enemy[];
   round: number;
+  terrain?: TerrainType;
   rng?: RngFn;
 }): CombatEvent[] {
-  const { enemy, heroes, allEnemies, round } = params;
+  const { enemy, heroes, allEnemies, round, terrain } = params;
   const rng = params.rng ?? defaultRng;
   if (enemy.hp <= 0) return [];
 
@@ -70,7 +71,7 @@ export function runEnemyAiTurn(params: {
     chosen = sorted[0];
   }
 
-  const res = resolveEnemyAttack({ enemy, targetHero: chosen, heroes, allEnemies, round, rng });
+  const res = resolveEnemyAttack({ enemy, targetHero: chosen, heroes, allEnemies, round, terrain, rng });
   if (res.ok) events.push(res.event);
   return events;
 }
@@ -81,9 +82,11 @@ export function runCompanionAiTurn(params: {
   enemies: Enemy[];
   roomTarget: number;
   round: number;
+  terrain?: TerrainType;
+  inTheDark?: boolean;
   rng?: RngFn;
 }): CombatEvent[] {
-  const { hero, heroes, enemies, roomTarget, round } = params;
+  const { hero, heroes, enemies, roomTarget, round, terrain, inTheDark } = params;
   const rng = params.rng ?? defaultRng;
   const events: CombatEvent[] = [];
 
@@ -168,6 +171,8 @@ export function runCompanionAiTurn(params: {
         enemies,
         roomTarget,
         round,
+        terrain,
+        inTheDark,
         rng,
       });
       if (res.ok) events.push(...res.events);
@@ -204,6 +209,8 @@ export function runCompanionAiTurn(params: {
           enemies,
           roomTarget,
           round,
+          terrain,
+          inTheDark,
           rng,
         });
         if (res.ok) {
@@ -241,6 +248,8 @@ export function runCompanionAiTurn(params: {
       enemies,
       roomTarget,
       round,
+      terrain,
+      inTheDark,
       rng,
     });
     if (res.ok) {

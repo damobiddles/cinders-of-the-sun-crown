@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   ALL_PATH_IDS,
+  BATTLEFIELD_TERRAIN_RULES,
   BESTIARY,
   BLEAKMOOR_NPCS,
   BLUE_FEATHER_GHOSTS,
@@ -19,6 +20,7 @@ import {
   attemptFleeCombat,
   autoOptimizeLoadout,
   awardHeroXp,
+  bankExpeditionStreakAtTown,
   buildBloodAltarEncounter,
   buildCrackedPitEncounter,
   buildDungeonFloorplan,
@@ -49,6 +51,7 @@ import {
   getDangerRingFromHub,
   getDangerRingRewardMult,
   getEffectiveAC,
+  getExpeditionStreakMeta,
   getHeroAllAbilities,
   getHeroStat,
   getSalvageYield,
@@ -2025,5 +2028,77 @@ describe('Four Zones & ICRPG Rules Engine', () => {
       assert.equal(overland.currentHexId, warpRes.settlement.hexId);
       assert.equal(overland.safeTravelHexes, 2);
     }
+  });
+
+  it('applies Terrain-Driven Combat Modifiers, In the Dark penalty, Expedition Streak banking, and Supply-aware Make Camp', () => {
+    // 1. Terrain AC modifiers: FOREST gives RANGED +1 AC; MOUNTAIN gives DEFENSIVE +1 AC; ELVEN_WOODS gives MAGE +1 AC
+    const ranger = makeRanger();
+    ranger.zone = 'RANGED';
+    assert.equal(getEffectiveAC(ranger, [ranger], 'FOREST'), getEffectiveAC(ranger, [ranger]) + 1);
+
+    const warrior = makeWarrior();
+    warrior.zone = 'DEFENSIVE';
+    assert.equal(getEffectiveAC(warrior, [warrior], 'SWAMP'), getEffectiveAC(warrior, [warrior]) + 1);
+
+    const mage = makeMage();
+    mage.zone = 'RANGED';
+    assert.equal(getEffectiveAC(mage, [mage], 'ELVEN_WOODS'), getEffectiveAC(mage, [mage]) + 1);
+    assert.ok(BATTLEFIELD_TERRAIN_RULES.VOLCANO);
+
+    // 2. Terrain attack & In the Dark modifiers
+    const enemy = createEnemyFromBestiary('goblin_raider');
+    enemy.zone = 'ENEMY_FRONTLINE';
+    const baseHp = enemy.hp;
+    // VOLCANO boosts FORWARD melee damage by +2; In the Dark penalizes Atk by -1
+    warrior.zone = 'FORWARD';
+    warrior.actionRemaining = 1;
+    const volcRes = resolveHeroAbility({
+      hero: warrior,
+      abilityId: warrior.abilities[0].id,
+      targetId: enemy.id,
+      heroes: [warrior],
+      enemies: [enemy],
+      roomTarget: 10,
+      round: 1,
+      terrain: 'VOLCANO',
+      inTheDark: true,
+      rng: seqRng([0.7, 0.5]), // d20 = 15, effort mid roll
+    });
+    assert.equal(volcRes.ok, true);
+    assert.ok(enemy.hp < baseHp, 'Warrior strike in Volcano deals damage');
+
+    // 3. Expedition Streak metadata & Town Safe Extraction banking
+    const overland = buildOverlandState();
+    assert.equal(overland.supplies, 6);
+    assert.equal(overland.expeditionStreak, 0);
+    assert.equal(getExpeditionStreakMeta(5).rewardMult, 2);
+
+    overland.expeditionStreak = 3;
+    const party = [warrior, mage];
+    const startGold = (warrior.gold ?? 0) + (mage.gold ?? 0);
+    const startDust = (warrior.cinderDust ?? 0) + (mage.cinderDust ?? 0);
+    const banked = bankExpeditionStreakAtTown(overland, party);
+    assert.ok(banked, 'Streak 3 should bank rewards at Town');
+    assert.equal(banked.goldBonus, 45);
+    assert.equal(banked.dustPerHero, 15);
+    assert.equal(overland.expeditionStreak, 0);
+    assert.equal((warrior.gold ?? 0) + (mage.gold ?? 0), startGold + 45);
+    assert.equal((warrior.cinderDust ?? 0) + (mage.cinderDust ?? 0), startDust + 30);
+
+    // 4. Make Camp: Warm Camp (-1 Supply, +5 HP) vs Cold Camp (0 Supplies, +2 HP)
+    warrior.hp = 4;
+    overland.scoutedHexId = overland.currentHexId;
+    overland.supplies = 2;
+    const warm = makeWildCamp({ overland, heroes: [warrior], rng: () => 0.9 });
+    assert.equal(warm.ambushed, false);
+    assert.equal(overland.supplies, 1);
+    assert.equal(warrior.hp, 9);
+
+    warrior.hp = 4;
+    overland.supplies = 0;
+    const cold = makeWildCamp({ overland, heroes: [warrior], rng: () => 0.9 });
+    assert.equal(cold.ambushed, false);
+    assert.equal(overland.supplies, 0);
+    assert.equal(warrior.hp, 6);
   });
 });
