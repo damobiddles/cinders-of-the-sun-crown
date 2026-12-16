@@ -881,7 +881,7 @@ export function resolveHeroAbility(params: {
         vfxKind: ability.kind,
         summary: `${hero.name} unleashes ${ability.name}, but misses (${total} vs TN ${tn}).`,
         d20Roll: d20,
-        statBonus,
+        statBonus: laneStatBonus,
         targetNumber: tn,
         isCrit: false,
         isHit: false,
@@ -897,6 +897,8 @@ export function resolveHeroAbility(params: {
       effortRoll +
         getHeroEffortBonus(hero, ability.kind) +
         (ability.bonusDamage ?? 0) +
+        terrainEffortBonus +
+        (laneMastery?.dmgBonus ?? 0) +
         zoneDmgMod +
         extraEffort
     );

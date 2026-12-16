@@ -14,7 +14,7 @@ interface Props {
   bark: ActiveBark | null;
 }
 
-export const CharacterBarkToast: React.FC<Props> = ({ bark }) => {
+export const CharacterBarkToast: React.FC<Props> = React.memo(({ bark }) => {
   if (!bark) return null;
 
   return (
@@ -29,10 +29,11 @@ export const CharacterBarkToast: React.FC<Props> = ({ bark }) => {
         gap: 11,
         padding: '10px 14px',
         borderRadius: 12,
-        background: 'linear-gradient(135deg, rgba(16, 19, 28, 0.95), rgba(28, 22, 18, 0.94))',
-        border: '1px solid rgba(212, 168, 75, 0.55)',
-        boxShadow: '0 12px 32px rgba(0, 0, 0, 0.65), 0 0 18px rgba(212, 168, 75, 0.14)',
-        animation: 'fadeIn 0.28s ease-out',
+        background: 'linear-gradient(135deg, rgba(14, 17, 26, 0.96), rgba(26, 20, 16, 0.96))',
+        border: '1px solid rgba(250, 204, 21, 0.52)',
+        boxShadow: '0 14px 34px rgba(0, 0, 0, 0.68), 0 0 18px rgba(250, 204, 21, 0.14)',
+        backdropFilter: 'blur(8px)',
+        animation: 'barkSlideUp 0.28s cubic-bezier(0.22, 1, 0.36, 1) both',
       }}
     >
       <img
@@ -45,7 +46,7 @@ export const CharacterBarkToast: React.FC<Props> = ({ bark }) => {
           height: 44,
           borderRadius: 9,
           objectFit: 'cover',
-          border: '1.5px solid rgba(250, 204, 21, 0.6)',
+          border: '1.5px solid rgba(250, 204, 21, 0.65)',
           flexShrink: 0,
         }}
       />
@@ -53,9 +54,9 @@ export const CharacterBarkToast: React.FC<Props> = ({ bark }) => {
         <div
           className="font-display"
           style={{
-            fontSize: '0.76rem',
+            fontSize: '0.78rem',
             fontWeight: 700,
-            color: '#fde68a',
+            color: '#fef08a',
             letterSpacing: '0.03em',
             marginBottom: 2,
           }}
@@ -66,9 +67,9 @@ export const CharacterBarkToast: React.FC<Props> = ({ bark }) => {
           style={{
             fontFamily: 'var(--font-serif, Georgia, serif)',
             fontStyle: 'italic',
-            fontSize: '0.88rem',
-            lineHeight: 1.32,
-            color: '#f1f5f9',
+            fontSize: '0.9rem',
+            lineHeight: 1.34,
+            color: '#f8fafc',
           }}
         >
           “{bark.text}”
@@ -76,4 +77,4 @@ export const CharacterBarkToast: React.FC<Props> = ({ bark }) => {
       </div>
     </div>
   );
-};
+});

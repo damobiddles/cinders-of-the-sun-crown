@@ -18,8 +18,20 @@ export default defineConfig({
         termsAndConditions: resolve(__dirname, 'terms-and-conditions/index.html'),
       },
       output: {
-        manualChunks: {
-          vendor: ['react', 'react-dom', 'socket.io-client', 'lucide-react'],
+        manualChunks(id) {
+          if (id.includes('node_modules/react') || id.includes('node_modules/react-dom')) {
+            return 'vendor-react';
+          }
+          if (id.includes('node_modules/socket.io-client') || id.includes('node_modules/engine.io-client')) {
+            return 'vendor-socket';
+          }
+          if (id.includes('node_modules/lucide-react')) {
+            return 'vendor-icons';
+          }
+          if (id.includes('/shared/dist/')) {
+            return 'shared-engine';
+          }
+          return undefined;
         },
       },
     },

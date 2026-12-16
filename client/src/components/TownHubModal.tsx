@@ -97,8 +97,10 @@ export const TownHubModal: React.FC<Props> = ({
   // Play warm ambient tavern music & natural patron voicelines inside Wick (The Gilded Tankard)
   useEffect(() => {
     if (!isHub || inCrookedRaven) return;
+    soundEngine.setTavernChatterMuted(false);
     soundEngine.startTavernLounge(0.42);
     return () => {
+      soundEngine.setTavernChatterMuted(false);
       soundEngine.stopTavernLounge();
     };
   }, [isHub, inCrookedRaven]);
