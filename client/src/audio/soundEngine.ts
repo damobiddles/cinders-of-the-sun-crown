@@ -49,12 +49,10 @@ export const TAVERN_PLAYLIST = [
   { url: '/assets/audio/music-tavern-4.mp3', title: 'Omfamnad' },
 ] as const;
 
-const TAVERN_VOICE_CLIPS: string[] = [
-  '/assets/audio/voices/voice-benjamin.mp3',
+const CROOKED_RAVEN_VOICE_CLIPS: string[] = [
   '/assets/audio/voices/voice-diana-1.mp3',
   '/assets/audio/voices/voice-diana-2.mp3',
   '/assets/audio/voices/voice-dwight.mp3',
-  '/assets/audio/voices/voice-helen-1.mp3',
   '/assets/audio/voices/voice-helen-2.mp3',
   '/assets/audio/voices/voice-jeremy.mp3',
   '/assets/audio/voices/voice-marie-1.mp3',
@@ -63,6 +61,13 @@ const TAVERN_VOICE_CLIPS: string[] = [
   '/assets/audio/voices/voice-sean-1.mp3',
   '/assets/audio/voices/voice-sean-2.mp3',
 ];
+
+const WICK_VOICE_CLIPS: string[] = [
+  '/assets/audio/voices/wick/wick-benjamin.mp3',
+  '/assets/audio/voices/wick/wick-helen.mp3',
+];
+
+export type TavernVoicePool = 'CROOKED_RAVEN' | 'WICK' | 'NONE';
 
 class SoundEngine {
   private ctx: AudioContext | null = null;
@@ -691,23 +696,32 @@ class SoundEngine {
     void audio.play().catch(() => {});
   }
 
+  private tavernVoicePool: TavernVoicePool = 'CROOKED_RAVEN';
+
   private scheduleNextTavernVoice(initial = false): void {
-    if (!this.tavernActive) return;
+    if (!this.tavernActive || this.tavernVoicePool === 'NONE') return;
+    const pool = this.tavernVoicePool === 'WICK' ? WICK_VOICE_CLIPS : CROOKED_RAVEN_VOICE_CLIPS;
+    if (pool.length === 0) return;
     if (this.tavernVoiceTimer) clearTimeout(this.tavernVoiceTimer);
-    // Relaxed pub rhythm: first chatter in 4-8s, then every 12-22s
-    const delayMs = initial
-      ? 4000 + Math.floor(Math.random() * 4000)
-      : 12000 + Math.floor(Math.random() * 10000);
+    // Wick: quick warm greeting (~1.2s) then relaxed 18-30s chatter; Crooked Raven: 4-8s then 12-22s
+    const delayMs =
+      this.tavernVoicePool === 'WICK'
+        ? initial
+          ? 1200
+          : 18000 + Math.floor(Math.random() * 12000)
+        : initial
+          ? 4000 + Math.floor(Math.random() * 4000)
+          : 12000 + Math.floor(Math.random() * 10000);
     this.tavernVoiceTimer = setTimeout(() => {
       this.tavernVoiceTimer = null;
-      if (!this.tavernActive) return;
+      if (!this.tavernActive || this.tavernVoicePool === 'NONE') return;
       if (!this.muted && !this.tavernChatterMuted && this.unlocked) {
-        let idx = Math.floor(Math.random() * TAVERN_VOICE_CLIPS.length);
-        if (idx === this.lastTavernVoiceIdx) {
-          idx = (idx + 1) % TAVERN_VOICE_CLIPS.length;
+        let idx = Math.floor(Math.random() * pool.length);
+        if (pool.length > 1 && idx === this.lastTavernVoiceIdx) {
+          idx = (idx + 1) % pool.length;
         }
         this.lastTavernVoiceIdx = idx;
-        const audio = new Audio(TAVERN_VOICE_CLIPS[idx]);
+        const audio = new Audio(pool[idx]);
         audio.volume = Math.min(1, this.tavernVolume * 0.78);
         audio.onended = () => {
           if (this.tavernVoiceAudio === audio) this.tavernVoiceAudio = null;
@@ -727,10 +741,12 @@ class SoundEngine {
     }, delayMs);
   }
 
-  startTavernLounge(volume = 0.55, enableVoices = true): void {
+  startTavernLounge(volume = 0.55, voicePool: TavernVoicePool = 'CROOKED_RAVEN'): void {
     if (this.tavernActive) return;
     this.tavernActive = true;
     this.tavernVolume = volume;
+    this.tavernVoicePool = voicePool;
+    this.lastTavernVoiceIdx = -1;
     this.unlocked = true;
     // Pause regular overland/dungeon audio cleanly
     if (this.musicAudio) this.musicAudio.pause();
@@ -749,8 +765,8 @@ class SoundEngine {
     this.tavernWallaAudio = walla;
     void walla.play().catch(() => {});
 
-    // Only play Crooked Raven patron voicelines when enableVoices is true
-    if (enableVoices) {
+    // Start the selected tavern's exclusive voiceline rotation
+    if (voicePool !== 'NONE') {
       this.scheduleNextTavernVoice(true);
     }
   }

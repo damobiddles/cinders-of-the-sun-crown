@@ -24,7 +24,7 @@ export const BLUE_FEATHER_GHOSTS: GhostPatron[] = [
     name: 'Xian',
     title: 'Enigmatic, Beneficent Dungeon Master',
     bio: 'Seated beside the hearth behind a weathered oak screen, smiling softly as the dice tumble. Forever guiding weary adventurers toward wonder, courage, and one more roll at the table.',
-    voiceClips: ['/assets/audio/voices/voice-sean-1.mp3', '/assets/audio/voices/voice-benjamin.mp3'],
+    voiceClips: ['/assets/audio/voices/voice-sean-1.mp3', '/assets/audio/voices/voice-dwight.mp3'],
     quotes: [
       '“Every road looks dark until your friends raise their lanterns beside you. Roll well, traveler.”',
       '“The dice decide the twist, never the heart. Pull up a chair—there is always room at this table.”',
@@ -48,7 +48,7 @@ export const BLUE_FEATHER_GHOSTS: GhostPatron[] = [
     name: 'Stink Tabooger',
     title: 'Foolish Warrior',
     bio: 'Charges headfirst into every closed door before checking for hinges, traps, or dragons. Somehow still grinning with a bent helm.',
-    voiceClips: ['/assets/audio/voices/voice-benjamin.mp3'],
+    voiceClips: ['/assets/audio/voices/voice-sean-2.mp3'],
     quotes: [
       '“Plans are just fancy words for waiting around! Hit it till it stops moving!”',
       '“Who needs a shield when your forehead’s already dented?”',
@@ -114,7 +114,7 @@ export const BLUE_FEATHER_GHOSTS: GhostPatron[] = [
     name: 'Merad Rogmoth',
     title: 'Hairy Northern Warrior',
     bio: 'Half beard, half fur cloak, and all thunder. Laughs off blizzards in Frostpeak like a light spring drizzle.',
-    voiceClips: ['/assets/audio/voices/voice-sean-2.mp3', '/assets/audio/voices/voice-benjamin.mp3'],
+    voiceClips: ['/assets/audio/voices/voice-sean-2.mp3', '/assets/audio/voices/voice-sean-1.mp3'],
     quotes: [
       '“Call this cold? Up north the ale freezes before it hits your moustache!”',
       '“Step into the Forward zone and swing with both shoulders—that’s the northern way!”',
@@ -136,7 +136,7 @@ export const BLUE_FEATHER_GHOSTS: GhostPatron[] = [
     name: 'Nowhere Jones',
     title: 'Friendly Paladin',
     bio: 'Warm-hearted oath-knight who always has a spare bandage, a bright smile, and a hearty toast for every stranger who wanders in from the storm.',
-    voiceClips: ['/assets/audio/voices/voice-helen-1.mp3', '/assets/audio/voices/voice-helen-2.mp3'],
+    voiceClips: ['/assets/audio/voices/voice-helen-2.mp3', '/assets/audio/voices/voice-diana-1.mp3'],
     quotes: [
       '“Pull up a stool, friend! No oath is too heavy when shared over a warm hearth.”',
       '“Keep your chin up and your prayers ready—brighter dawns are always ahead!”',
