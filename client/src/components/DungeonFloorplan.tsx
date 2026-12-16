@@ -248,13 +248,13 @@ export const DungeonFloorplan: React.FC<Props> = React.memo(({
           style={{
             position: 'relative',
             minHeight: 500,
-            borderRadius: 12,
-            border: '2px solid #e2e8f0',
-            background:
-              'radial-gradient(circle at 50% 45%, rgba(44, 38, 30, 0.92) 0%, rgba(18, 19, 25, 0.98) 100%)',
+            borderRadius: 4,
+            border: '2px solid #4a3d2b',
+            backgroundColor: '#07050b',
             backgroundImage:
-              'linear-gradient(rgba(212,168,75,0.05) 1px, transparent 1px), linear-gradient(90deg, rgba(212,168,75,0.05) 1px, transparent 1px)',
+              'linear-gradient(rgba(184,147,72,0.04) 1px, transparent 1px), linear-gradient(90deg, rgba(184,147,72,0.04) 1px, transparent 1px)',
             backgroundSize: '32px 32px',
+            boxShadow: 'inset 0 0 64px rgba(0, 0, 0, 0.85)',
             overflow: 'hidden',
           }}
         >
@@ -289,6 +289,7 @@ export const DungeonFloorplan: React.FC<Props> = React.memo(({
             const isCurrent = r.id === dungeon.currentRoomId;
             const moveCheck = canMoveToDungeonRoom(dungeon, r.id);
             const isAdjacent = currentRoom.connections.includes(r.id);
+            const isShrouded = !r.visited && !isCurrent;
 
             return (
               <button
@@ -307,41 +308,54 @@ export const DungeonFloorplan: React.FC<Props> = React.memo(({
                   padding: '8px 10px',
                   textAlign: 'left',
                   cursor: moveCheck.ok ? 'pointer' : 'default',
+                  backgroundColor: isShrouded ? '#0b0812' : undefined,
                   border: isCurrent
-                    ? '2px solid #facc15'
-                    : moveCheck.ok
-                      ? '2px solid var(--gold)'
-                      : '1px solid var(--stone-border)',
-                  boxShadow: moveCheck.ok ? '0 0 18px rgba(212,168,75,0.35)' : undefined,
-                  opacity: !isCurrent && !isAdjacent && !r.visited ? 0.72 : 1,
+                    ? '2px solid #b89348'
+                    : isShrouded && moveCheck.ok
+                      ? '1.5px dashed rgba(184, 147, 72, 0.65)'
+                      : moveCheck.ok
+                        ? '2px solid var(--gold)'
+                        : isShrouded
+                          ? '1px dashed #2e263b'
+                          : '1px solid var(--stone-border)',
+                  boxShadow: isShrouded ? '0 0 24px rgba(0, 0, 0, 0.9)' : undefined,
+                  opacity: !isCurrent && !isAdjacent && !r.visited ? 0.68 : 1,
                 }}
-                title={moveCheck.ok ? `Move party to ${r.name}` : r.subtitle}
+                title={
+                  isShrouded
+                    ? moveCheck.ok
+                      ? 'Enter shadowed chamber'
+                      : 'Unexplored chamber'
+                    : moveCheck.ok
+                      ? `Move party to ${r.name}`
+                      : r.subtitle
+                }
               >
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 4 }}>
-                  <span style={{ fontSize: '0.78rem', fontWeight: 800, color: isCurrent ? '#f8fafc' : '#f8fafc' }}>
-                    {r.name}
+                  <span style={{ fontSize: '0.78rem', fontWeight: 800, color: isShrouded ? '#9e92b0' : '#f8fafc' }}>
+                    {isShrouded && !r.lockedBySeal && r.kind !== 'BOSS' ? '? Uncharted Chamber' : r.name}
                   </span>
                   {r.lockedBySeal ? (
                     <Lock size={13} color="#f87171" />
                   ) : r.kind === 'BOSS' ? (
                     <Crown size={14} color="#fbbf24" />
-                  ) : r.kind === 'COMBAT' && !r.cleared ? (
+                  ) : !isShrouded && r.kind === 'COMBAT' && !r.cleared ? (
                     <Swords size={13} color="#f87171" />
                   ) : r.cleared ? (
                     <CheckCircle2 size={13} color={isCurrent ? '#15803d' : '#34d399'} />
                   ) : null}
                 </div>
 
-                <div style={{ fontSize: '0.67rem', color: isCurrent ? '#cbd5e1' : '#94a3b8', marginTop: 2 }}>
+                <div style={{ fontSize: '0.67rem', color: isShrouded ? '#7a6f8c' : isCurrent ? '#cbd5e1' : '#94a3b8', marginTop: 2 }}>
                   {r.lockedBySeal
                     ? 'Sealed — Needs Sun-Key'
-                    : r.kind === 'COMBAT' && !r.cleared
-                      ? `Hostile Encounter (TN ${r.targetNumber})`
-                      : r.kind === 'BOSS'
-                        ? `Boss Encounter (TN ${r.targetNumber})`
-                        : r.visited
-                          ? r.subtitle
-                          : 'Unexplored Chamber'}
+                    : r.kind === 'BOSS'
+                      ? `Boss Encounter (TN ${r.targetNumber})`
+                      : isShrouded
+                        ? 'Shrouded in Darkness'
+                        : r.kind === 'COMBAT' && !r.cleared
+                          ? `Hostile Encounter (TN ${r.targetNumber})`
+                          : r.subtitle}
                 </div>
 
                 {isCurrent && (

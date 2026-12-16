@@ -17,16 +17,15 @@ import {
 } from '@four-zones/shared';
 import { getHeroPortrait } from '../assets/artMap.ts';
 import {
+  FOG_OBSIDIAN,
   INK_BLACK,
   INK_CRIMSON,
   INK_CRIMSON_BRIGHT,
   INK_SEPIA,
   PARCHMENT_BG,
-  PARCHMENT_VEIL,
   ParchmentCompassRose,
   ParchmentDefs,
   TerrainInkSketch,
-  UnchartedVeilSketch,
 } from './ParchmentCartography.tsx';
 import {
   Castle,
@@ -596,75 +595,82 @@ export const OverlandMap: React.FC<Props> = React.memo(({
                   arr.push(tr);
                   traceByHex.set(tr.hexId, arr);
                 }
-                return Object.values(overland.hexes).map((h) => {
-                  const { cx, cy } = hexCenter(h.col, h.row);
-                  const isCurrent = h.id === overland.currentHexId;
-                  const moveCheck = canMoveToHex(overland, h.id);
-                  const dNode = h.dungeonId ? overland.dungeons[h.dungeonId] : null;
-                  const sNode = h.settlementId ? overland.settlements[h.settlementId] : null;
-                  const isTreasure = treasureSet.has(h.id);
-                  const roamingBoss = bossByHex.get(h.id) ?? null;
-                  const pathLair = lairByHex.get(h.id) ?? null;
-                  const hexTraces = traceByHex.get(h.id) ?? [];
-                  const hasTombstone = hexTraces.some((t) => t.kind === 'TOMBSTONE');
-                  const hasBossScar = hexTraces.some((t) => t.kind === 'BOSS_SCAR');
-                  const hasMajorSite = Boolean(
-                    sNode ||
-                      dNode ||
-                      pathLair ||
-                      roamingBoss ||
-                      isTreasure ||
-                      (h.landmarkId && overland.landmarks?.[h.landmarkId]) ||
-                      (overland.crookedRavenDiscovered && h.id === overland.crookedRavenHexId)
-                  );
+                const hexValues = Object.values(overland.hexes);
+                const visitedHexList = hexValues.filter((h) => h.visited);
+                const unvisitedHexList = hexValues.filter((h) => !h.visited);
 
-                  return (
-                    <g
-                      key={h.id}
-                      onMouseEnter={moveCheck.ok ? () => setHoveredHexId(h.id) : undefined}
-                      onMouseLeave={moveCheck.ok ? () => setHoveredHexId((cur) => (cur === h.id ? null : cur)) : undefined}
-                      onClick={moveCheck.ok ? () => onMoveHexRef.current(h.id) : undefined}
-                      style={{ cursor: moveCheck.ok ? 'pointer' : 'default' }}
-                    >
-                      {/* Hex Fill & Subtle Thin Gold Grid Lines */}
-                      <polygon
-                        points={hexPoints(cx, cy)}
-                        fill={
-                          !h.visited
-                            ? PARCHMENT_VEIL
-                            : isCurrent
-                              ? 'rgba(163, 27, 27, 0.08)'
-                              : moveCheck.ok
-                                ? 'rgba(212, 162, 42, 0.06)'
-                                : h.terrain === 'SEA'
-                                  ? 'rgba(148, 170, 178, 0.14)'
-                                  : 'transparent'
-                        }
-                        stroke={
-                          isCurrent
-                            ? INK_CRIMSON
-                            : moveCheck.ok
-                              ? 'rgba(184, 134, 32, 0.65)'
-                              : h.visited
-                                ? 'rgba(176, 134, 48, 0.34)'
-                                : 'rgba(176, 134, 48, 0.18)'
-                      }
-                      strokeWidth={isCurrent ? 2 : moveCheck.ok ? 1.35 : 0.85}
-                    />
+                // Find unvisited hexes bordering at least one visited hex for the soft smoky edge bleed
+                const frontierFogHexes = unvisitedHexList.filter((h) => {
+                  const offsets = h.col % 2 === 1
+                    ? [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [0, -1]]
+                    : [[1, -1], [1, 0], [0, 1], [-1, 0], [-1, -1], [0, -1]];
+                  return offsets.some(([dc, dr]) => overland.hexes[`${h.col + dc},${h.row + dr}`]?.visited);
+                });
 
-                    {/* Aged Parchment Veil vs Hand-Drawn Ink Terrain Sketches */}
-                    {!h.visited ? (
-                      <UnchartedVeilSketch cx={cx} cy={cy} col={h.col} row={h.row} />
-                    ) : (
-                      <TerrainInkSketch
-                        terrain={h.terrain}
-                        cx={cx}
-                        cy={cy}
-                        col={h.col}
-                        row={h.row}
-                        hasMajorSite={hasMajorSite}
-                      />
-                    )}
+                return (
+                  <>
+                    {/* Layer 1: Explored Parchment Hexes */}
+                    {visitedHexList.map((h) => {
+                      const { cx, cy } = hexCenter(h.col, h.row);
+                      const isCurrent = h.id === overland.currentHexId;
+                      const moveCheck = canMoveToHex(overland, h.id);
+                      const dNode = h.dungeonId ? overland.dungeons[h.dungeonId] : null;
+                      const sNode = h.settlementId ? overland.settlements[h.settlementId] : null;
+                      const isTreasure = treasureSet.has(h.id);
+                      const roamingBoss = bossByHex.get(h.id) ?? null;
+                      const pathLair = lairByHex.get(h.id) ?? null;
+                      const hexTraces = traceByHex.get(h.id) ?? [];
+                      const hasTombstone = hexTraces.some((t) => t.kind === 'TOMBSTONE');
+                      const hasBossScar = hexTraces.some((t) => t.kind === 'BOSS_SCAR');
+                      const hasMajorSite = Boolean(
+                        sNode ||
+                          dNode ||
+                          pathLair ||
+                          roamingBoss ||
+                          isTreasure ||
+                          (h.landmarkId && overland.landmarks?.[h.landmarkId]) ||
+                          (overland.crookedRavenDiscovered && h.id === overland.crookedRavenHexId)
+                      );
+
+                      return (
+                        <g
+                          key={h.id}
+                          onMouseEnter={moveCheck.ok ? () => setHoveredHexId(h.id) : undefined}
+                          onMouseLeave={moveCheck.ok ? () => setHoveredHexId((cur) => (cur === h.id ? null : cur)) : undefined}
+                          onClick={moveCheck.ok ? () => onMoveHexRef.current(h.id) : undefined}
+                          style={{ cursor: moveCheck.ok ? 'pointer' : 'default' }}
+                        >
+                          {/* Hex Fill & Subtle Thin Gold Grid Lines */}
+                          <polygon
+                            points={hexPoints(cx, cy)}
+                            fill={
+                              isCurrent
+                                ? 'rgba(163, 27, 27, 0.08)'
+                                : moveCheck.ok
+                                  ? 'rgba(212, 162, 42, 0.06)'
+                                  : h.terrain === 'SEA'
+                                    ? 'rgba(148, 170, 178, 0.14)'
+                                    : 'transparent'
+                            }
+                            stroke={
+                              isCurrent
+                                ? INK_CRIMSON
+                                : moveCheck.ok
+                                  ? 'rgba(184, 134, 32, 0.65)'
+                                  : 'rgba(176, 134, 48, 0.34)'
+                            }
+                            strokeWidth={isCurrent ? 2 : moveCheck.ok ? 1.35 : 0.85}
+                          />
+
+                          {/* Hand-Drawn Ink Terrain Sketches */}
+                          <TerrainInkSketch
+                            terrain={h.terrain}
+                            cx={cx}
+                            cy={cy}
+                            col={h.col}
+                            row={h.row}
+                            hasMajorSite={hasMajorSite}
+                          />
 
                     {/* Subtle Terrain Label on Visited Empty Hexes */}
                     {h.visited && !hasMajorSite && h.terrain !== 'SEA' && (
@@ -1156,11 +1162,129 @@ export const OverlandMap: React.FC<Props> = React.memo(({
                         </g>
                       )}
                     </g>
-                  );
-                });
+                      );
+                    })}
+
+                    {/* Layer 2A: Soft Tattered Smoky Edge Bleed on Fog Frontier */}
+                    <g filter="url(#fog-edge-blur)" opacity={0.65} style={{ pointerEvents: 'none' }}>
+                      {frontierFogHexes.map((h) => {
+                        const { cx, cy } = hexCenter(h.col, h.row);
+                        return (
+                          <polygon
+                            key={`fog-edge-${h.id}`}
+                            points={hexPoints(cx, cy, HEX_R + 5)}
+                            fill={FOG_OBSIDIAN}
+                          />
+                        );
+                      })}
+                    </g>
+
+                    {/* Layer 2B: Seamless Obsidian Shadow-Mist Fog of War (Zero Marks, Zero Seam Bleed) */}
+                    <g style={{ pointerEvents: 'none' }}>
+                      {unvisitedHexList.map((h) => {
+                        const { cx, cy } = hexCenter(h.col, h.row);
+                        return (
+                          <polygon
+                            key={`fog-${h.id}`}
+                            points={hexPoints(cx, cy, HEX_R + 2)}
+                            fill="url(#fog-shadow-mist)"
+                            stroke="none"
+                          />
+                        );
+                      })}
+                    </g>
+
+                    {/* Layer 2C: Clickable Adjacent Frontier Fog Hexes Only (Dim Tarnished-Gold Outline) */}
+                    {unvisitedHexList.map((h) => {
+                      const moveCheck = canMoveToHex(overland, h.id);
+                      const hasPing = Boolean(overland.mapPing && overland.mapPing.hexId === h.id);
+                      const hasVote =
+                        activeVote?.kind === 'OVERLAND_HEX' &&
+                        Object.values(activeVote.votesByPlayerId).includes(h.id);
+                      if (!moveCheck.ok && !hasPing && !hasVote) return null;
+                      const { cx, cy } = hexCenter(h.col, h.row);
+                      return (
+                        <g
+                          key={`fog-act-${h.id}`}
+                          onMouseEnter={moveCheck.ok ? () => setHoveredHexId(h.id) : undefined}
+                          onMouseLeave={moveCheck.ok ? () => setHoveredHexId((cur) => (cur === h.id ? null : cur)) : undefined}
+                          onClick={moveCheck.ok ? () => onMoveHexRef.current(h.id) : undefined}
+                          style={{ cursor: moveCheck.ok ? 'pointer' : 'default' }}
+                        >
+                          {moveCheck.ok && (
+                            <polygon
+                              points={hexPoints(cx, cy, HEX_R - 1.5)}
+                              fill="rgba(70, 39, 104, 0.14)"
+                              stroke="rgba(184, 147, 72, 0.56)"
+                              strokeWidth="1.5"
+                              strokeDasharray="6 4"
+                            />
+                          )}
+                          {hasPing && overland.mapPing && (
+                            <g style={{ pointerEvents: 'none' }}>
+                              <circle
+                                cx={cx}
+                                cy={cy}
+                                r="26"
+                                fill="rgba(250, 204, 21, 0.16)"
+                                stroke="#f59e0b"
+                                strokeWidth="2.5"
+                                strokeDasharray="6 4"
+                              />
+                              <rect
+                                x={cx - 56}
+                                y={cy - 44}
+                                width="112"
+                                height="18"
+                                rx="4"
+                                fill="#110f19"
+                                stroke="#b89348"
+                                strokeWidth="1.2"
+                              />
+                              <text
+                                x={cx}
+                                y={cy - 32}
+                                textAnchor="middle"
+                                fontSize="9.5"
+                                fill="#e3cea3"
+                                fontWeight="bold"
+                              >
+                                ✦ {overland.mapPing.playerName} suggests
+                              </text>
+                            </g>
+                          )}
+                          {hasVote && activeVote && (
+                            <g style={{ pointerEvents: 'none' }}>
+                              <rect
+                                x={cx - 28}
+                                y={cy - 40}
+                                width="56"
+                                height="18"
+                                rx="4"
+                                fill={INK_CRIMSON}
+                                stroke="#e3cea3"
+                                strokeWidth="1.3"
+                              />
+                              <text
+                                x={cx}
+                                y={cy - 27}
+                                textAnchor="middle"
+                                fontSize="9.5"
+                                fill="#fdf6e7"
+                                fontWeight="800"
+                              >
+                                VOTE {Object.values(activeVote.votesByPlayerId).filter((v) => v === h.id).length}
+                              </text>
+                            </g>
+                          )}
+                        </g>
+                      );
+                    })}
+                  </>
+                );
               }, [overland, activeVote])}
 
-              {/* Dashed Crimson Hover March Arrow + Hovered Hex Glow + Floating Parchment Callout */}
+              {/* Dashed Crimson Hover March Arrow + Hovered Hex Highlight + Floating Callout (No Spoilers on Unvisited) */}
               {hoveredHexId && (() => {
                 const hHex = overland.hexes[hoveredHexId];
                 if (!hHex || !canMoveToHex(overland, hoveredHexId).ok) return null;
@@ -1173,21 +1297,24 @@ export const OverlandMap: React.FC<Props> = React.memo(({
                 const endX = hx - (dx / dist) * 16;
                 const endY = hy - (dy / dist) * 16;
 
-                const sName = hHex.settlementId ? overland.settlements[hHex.settlementId]?.name.replace(' (Hub Town)', '') : null;
-                const dName = hHex.dungeonId ? overland.dungeons[hHex.dungeonId]?.name : null;
-                const lName = Object.values(overland.pathLairs ?? {}).find((l) => l.hexId === hHex.id)?.name ?? null;
-                const bName = Object.values(overland.roamingBosses ?? {}).find((b) => !b.defeated && b.hexId === hHex.id)?.name ?? null;
-                const tLabel = (overland.treasureHexIds ?? []).includes(hHex.id) ? 'Buried Treasure ✕' : null;
-                const destLabel = sName ?? dName ?? bName ?? lName ?? tLabel ?? `${hHex.terrain} Wilds`;
-                const calloutText = `March to ${destLabel} →`;
-                const boxW = Math.max(124, calloutText.length * 6.4 + 20);
+                let calloutText = 'March into the Uncharted →';
+                if (hHex.visited) {
+                  const sName = hHex.settlementId ? overland.settlements[hHex.settlementId]?.name.replace(' (Hub Town)', '') : null;
+                  const dName = hHex.dungeonId ? overland.dungeons[hHex.dungeonId]?.name : null;
+                  const lName = Object.values(overland.pathLairs ?? {}).find((l) => l.hexId === hHex.id)?.name ?? null;
+                  const bName = Object.values(overland.roamingBosses ?? {}).find((b) => !b.defeated && b.hexId === hHex.id)?.name ?? null;
+                  const tLabel = (overland.treasureHexIds ?? []).includes(hHex.id) ? 'Buried Treasure ✕' : null;
+                  const destLabel = sName ?? dName ?? bName ?? lName ?? tLabel ?? `${hHex.terrain} Wilds`;
+                  calloutText = `March to ${destLabel} →`;
+                }
+                const boxW = Math.max(134, calloutText.length * 6.4 + 22);
 
                 return (
                   <g style={{ pointerEvents: 'none' }}>
                     <polygon
-                      points={hexPoints(hx, hy)}
-                      fill="url(#parchment-hover-glow)"
-                      stroke="#b57f14"
+                      points={hexPoints(hx, hy, HEX_R - 1.5)}
+                      fill={hHex.visited ? 'url(#parchment-hover-glow)' : 'rgba(184, 147, 72, 0.16)'}
+                      stroke={hHex.visited ? '#b57f14' : '#e3cea3'}
                       strokeWidth="2.2"
                     />
                     <line
@@ -1205,9 +1332,9 @@ export const OverlandMap: React.FC<Props> = React.memo(({
                       y={hy - 46}
                       width={boxW}
                       height="22"
-                      rx="6"
-                      fill="#fbf6e8"
-                      stroke={INK_CRIMSON_BRIGHT}
+                      rx="3"
+                      fill={hHex.visited ? '#fbf6e8' : '#110f19'}
+                      stroke={hHex.visited ? INK_CRIMSON_BRIGHT : '#b89348'}
                       strokeWidth="1.5"
                     />
                     <text
@@ -1217,7 +1344,7 @@ export const OverlandMap: React.FC<Props> = React.memo(({
                       fontSize="10.5"
                       fontFamily="var(--font-serif)"
                       fontWeight="700"
-                      fill={INK_CRIMSON}
+                      fill={hHex.visited ? INK_CRIMSON : '#e3cea3'}
                     >
                       {calloutText}
                     </text>
@@ -1226,7 +1353,7 @@ export const OverlandMap: React.FC<Props> = React.memo(({
               })()}
             </svg>
 
-          {/* Corner Discovered Minimap — Matching Pale Parchment */}
+          {/* Corner Discovered Minimap — Explored Parchment Carving Out of Obsidian Void */}
           {showMinimap && (
             <div
               style={{
@@ -1235,11 +1362,11 @@ export const OverlandMap: React.FC<Props> = React.memo(({
                 bottom: 10,
                 width: 208,
                 height: 166,
-                borderRadius: 8,
-                background: 'rgba(244, 236, 214, 0.94)',
-                border: '1.5px solid #9a7428',
+                borderRadius: 4,
+                background: 'rgba(9, 7, 14, 0.96)',
+                border: '1.5px solid #4a3d2b',
                 padding: 4,
-                boxShadow: '0 8px 24px rgba(0,0,0,0.45)',
+                boxShadow: '0 8px 24px rgba(0,0,0,0.65)',
               }}
             >
               <svg viewBox={`0 0 ${worldW} ${worldH}`} style={{ width: '100%', height: '100%' }}>
@@ -1254,13 +1381,13 @@ export const OverlandMap: React.FC<Props> = React.memo(({
                     ? Object.values(overland.pathLairs).some((l) => !l.cleared && l.hexId === h.id)
                     : false;
                   const fill = h.id === overland.currentHexId
-                    ? INK_CRIMSON_BRIGHT
+                    ? '#facc15'
                     : hasBoss || h.dungeonId || hasLair || hasTreasure
-                      ? INK_CRIMSON
+                      ? INK_CRIMSON_BRIGHT
                       : h.settlementId || (overland.crookedRavenDiscovered && h.id === overland.crookedRavenHexId)
-                        ? INK_BLACK
+                        ? '#f0e7d8'
                         : h.terrain === 'SEA' || h.terrain === 'LAKE'
-                          ? '#9db3bc'
+                          ? '#648394'
                           : '#cbb892';
                   return <circle key={h.id} cx={cx} cy={cy} r={28} fill={fill} />;
                 })}

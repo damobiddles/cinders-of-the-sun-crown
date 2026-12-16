@@ -6,7 +6,8 @@ export const INK_SEPIA = '#5c4b37';
 export const INK_CRIMSON = '#a31b1b';
 export const INK_CRIMSON_BRIGHT = '#c81e1e';
 export const PARCHMENT_BG = '#f4ecd6';
-export const PARCHMENT_VEIL = '#e8dcc0';
+export const PARCHMENT_VEIL = '#09070e';
+export const FOG_OBSIDIAN = '#09070e';
 
 /** Shared SVG <defs> for warm pale parchment paper, subtle vignette, and crimson hover arrowhead */
 export const ParchmentDefs: React.FC = () => (
@@ -31,6 +32,23 @@ export const ParchmentDefs: React.FC = () => (
       <path d="M 10 64 Q 24 61 36 65" stroke="#8b7355" strokeWidth="0.6" fill="none" opacity="0.12" />
       <path d="M 66 42 Q 82 45 96 40" stroke="#8b7355" strokeWidth="0.55" fill="none" opacity="0.11" />
     </pattern>
+
+    {/* Layered Obsidian Shadow-Mist pattern for dark, brooding Fog of War */}
+    <pattern id="fog-shadow-mist" width="240" height="240" patternUnits="userSpaceOnUse">
+      <rect width="240" height="240" fill="#08060c" />
+      <ellipse cx="48" cy="56" rx="74" ry="44" fill="#130e1e" opacity="0.72" />
+      <ellipse cx="176" cy="40" rx="68" ry="38" fill="#161024" opacity="0.62" />
+      <ellipse cx="122" cy="134" rx="88" ry="50" fill="#100c1a" opacity="0.78" />
+      <ellipse cx="212" cy="176" rx="66" ry="42" fill="#171126" opacity="0.58" />
+      <ellipse cx="42" cy="196" rx="72" ry="40" fill="#120d1d" opacity="0.66" />
+      <ellipse cx="110" cy="78" rx="46" ry="26" fill="#06040a" opacity="0.68" />
+      <ellipse cx="188" cy="120" rx="52" ry="28" fill="#050408" opacity="0.72" />
+    </pattern>
+
+    {/* Soft tattered smoky edge filter for the Fog of War boundary */}
+    <filter id="fog-edge-blur" x="-25%" y="-25%" width="150%" height="150%">
+      <feGaussianBlur stdDeviation="7" />
+    </filter>
 
     <marker
       id="crimson-march-arrow"
