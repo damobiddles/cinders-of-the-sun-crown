@@ -42,6 +42,7 @@ import { TableChatDrawer } from './components/TableChatDrawer.tsx';
 import { TradeOfferModal } from './components/TradeOfferModal.tsx';
 import { CookieConsentBanner } from './components/CookieConsentBanner.tsx';
 import { SiteHeader } from './components/SiteHeader.tsx';
+import { useGameAudioSync } from './hooks/useGameAudioSync.ts';
 import { TableLoadingOverlay } from './components/TableLoadingOverlay.tsx';
 import { CharacterBarkToast, type ActiveBark } from './components/CharacterBarkToast.tsx';
 import {
@@ -96,7 +97,7 @@ import {
   type OutcomeSplashData,
 } from './components/DmStoryStage.tsx';
 import { REALM_CODEX } from '@four-zones/shared';
-import { soundEngine, type AmbienceState } from './audio/soundEngine.ts';
+import { soundEngine } from './audio/soundEngine.ts';
 import { getHeroPortrait, preloadCombatPortraits } from './assets/artMap.ts';
 import {
   BookMarked,
@@ -379,87 +380,17 @@ export default function App() {
     });
   }, []);
 
-  useEffect(() => {
-    if (!room || room.phase === 'LOBBY') {
-      soundEngine.setMusicState('NONE');
-      soundEngine.setAmbienceState('NONE');
-      return;
-    }
-
-    // Hold ALL background music silent while the Victory Horn is ringing or Victory Summary is open
-    if (fanfareActive) {
-      soundEngine.setMusicState('NONE');
-      soundEngine.setAmbienceState('NONE');
-      return;
-    }
-
-    const inMorKael = room.dungeon?.dungeonId === 'mor_kael';
-
-    // Still showing a combat clash (before Final Blow horn fires) or in active COMBAT: play battle music
-    if (duelQueue.length > 0 || room.phase === 'COMBAT') {
-      soundEngine.setMusicState(
-        inMorKael ? 'MORKAEL_COMBAT' : hasLivingBoss ? 'BOSS' : 'COMBAT'
-      );
-      soundEngine.setAmbienceState(inMorKael ? 'MORKAEL' : 'SANCTUM');
-      return;
-    }
-
-    // Fallback: if Victory Summary opened without a Final Blow clash (e.g. Bleed/Poison kill), play horn now
-    if (pendingVictory) {
-      triggerVictoryHornOnce(pendingVictory.id);
-      soundEngine.setMusicState('NONE');
-      soundEngine.setAmbienceState('NONE');
-      return;
-    }
-
-    if (room.phase === 'OVERLAND' || room.phase === 'TOWN') {
-      const isDark = overlandTime === 'NIGHT' || currentTerrain === 'WITCHMOOR';
-      soundEngine.setExploreMood(isDark);
-      soundEngine.setMusicState('EXPLORE');
-      let overlandAmbience: AmbienceState = 'MEADOW';
-      if (overlandWeather === 'STORM') {
-        overlandAmbience = 'STORM';
-      } else if (
-        currentTerrain === 'WITCHMOOR' ||
-        overlandWeather === 'MIST' ||
-        overlandTime === 'NIGHT'
-      ) {
-        overlandAmbience = 'BLEAKMOOR';
-      } else if (currentTerrain === 'SWAMP') {
-        overlandAmbience = 'SWAMP';
-      } else if (currentTerrain === 'FOREST') {
-        overlandAmbience = 'FOREST';
-      } else if (currentTerrain === 'RIVER' || currentTerrain === 'LAKE') {
-        overlandAmbience = 'RIVER';
-      } else if (currentTerrain === 'SEA') {
-        overlandAmbience = 'SEA';
-      } else if (
-        currentTerrain === 'MOUNTAIN' ||
-        currentTerrain === 'BARREN' ||
-        currentTerrain === 'VOLCANO'
-      ) {
-        overlandAmbience = 'MOUNTAIN';
-      }
-      soundEngine.setAmbienceState(overlandAmbience);
-    } else if (room.phase === 'EXPLORE' || room.phase === 'LOOT_DRAFT') {
-      soundEngine.setExploreMood(false);
-      soundEngine.setMusicState(inMorKael ? 'MORKAEL_EXPLORE' : 'EXPLORE');
-      soundEngine.setAmbienceState(inMorKael ? 'MORKAEL' : 'DUNGEON');
-    } else if (room.phase === 'VICTORY') {
-      soundEngine.setMusicState('NONE');
-      soundEngine.setAmbienceState('NONE');
-    }
-  }, [
-    room?.phase,
+  useGameAudioSync({
+    room,
     hasLivingBoss,
-    duelQueue.length,
+    duelQueueLength: duelQueue.length,
     pendingVictory,
     fanfareActive,
     triggerVictoryHornOnce,
     currentTerrain,
     overlandWeather,
     overlandTime,
-  ]);
+  });
 
   // Contextual stingers for special Overland Events, Path Mastery, and Curse Transformations
   useEffect(() => {

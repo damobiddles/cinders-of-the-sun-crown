@@ -61,25 +61,23 @@ h1, h2, h3, .font-display {
 }
 
 .parchment-card {
-  background: linear-gradient(155deg, rgba(26, 30, 46, 0.95) 0%, rgba(14, 17, 28, 0.98) 100%);
+  background-color: #141824;
   color: var(--parchment-ink);
-  border: 1px solid rgba(250, 204, 21, 0.34);
+  border: 1px solid rgba(200, 162, 83, 0.36);
   box-shadow:
-    0 12px 32px rgba(0, 0, 0, 0.62),
-    inset 0 1px 0 rgba(254, 240, 138, 0.24),
-    inset 0 0 0 1px rgba(250, 204, 21, 0.08);
-  border-radius: 14px;
-  transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
+    0 10px 26px rgba(0, 0, 0, 0.56),
+    inset 0 1px 0 rgba(254, 240, 138, 0.14);
+  border-radius: 4px;
+  transition: border-color var(--transition-fast);
 }
 
 .stone-panel {
-  background: linear-gradient(180deg, rgba(20, 24, 38, 0.95) 0%, rgba(11, 14, 23, 0.98) 100%);
-  border: 1px solid rgba(250, 204, 21, 0.22);
+  background-color: #10141f;
+  border: 1px solid #2b3246;
   box-shadow:
-    0 14px 36px rgba(0, 0, 0, 0.64),
-    inset 0 1px 0 rgba(254, 240, 138, 0.16),
-    inset 0 0 0 1px rgba(196, 181, 253, 0.06);
-  border-radius: 14px;
+    0 12px 30px rgba(0, 0, 0, 0.58),
+    inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  border-radius: 4px;
 }
 
 .btn {
@@ -157,8 +155,8 @@ select:focus-visible {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 2px 8px;
-  border-radius: 999px;
+  padding: 2px 7px;
+  border-radius: 2px;
   font-size: 0.72rem;
   font-weight: 700;
   text-transform: uppercase;
@@ -166,7 +164,7 @@ select:focus-visible {
 }
 
 .zone-lane {
-  border-radius: 12px;
+  border-radius: 4px;
   padding: 10px;
   min-height: 220px;
   min-width: 0;
@@ -174,9 +172,9 @@ select:focus-visible {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  background: rgba(14, 18, 28, 0.92);
-  border: 1.5px solid var(--glass-border);
-  transition: border-color 0.2s, box-shadow 0.2s, transform 0.15s;
+  background-color: #0f131e;
+  border: 1.5px solid #2b3246;
+  transition: border-color 0.15s ease;
 }
 
 .zone-lane.zone-ranged { border-color: rgba(139, 92, 246, 0.55); box-shadow: inset 0 0 22px rgba(139, 92, 246, 0.12); }
@@ -278,13 +276,13 @@ select:focus-visible {
 }
 
 .token-card {
-  border-radius: 11px;
+  border-radius: 3px;
   padding: 9px 11px;
   min-width: 0;
   max-width: 100%;
   overflow-wrap: anywhere;
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.08);
-  transition: transform 0.12s ease, box-shadow 0.14s ease, border-color 0.14s ease;
+  box-shadow: 0 5px 14px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  transition: transform 0.1s ease, border-color 0.12s ease;
 }
 
 .token-card .badge {
@@ -315,9 +313,9 @@ select:focus-visible {
 }
 
 .dice-banner {
-  background: linear-gradient(90deg, rgba(212, 168, 75, 0.15), rgba(30, 35, 48, 0.95), rgba(212, 168, 75, 0.15));
-  border: 1px solid rgba(212, 168, 75, 0.55);
-  border-radius: 10px;
+  background-color: #171c2a;
+  border: 1px solid #c8a253;
+  border-radius: 3px;
   padding: 10px 16px;
 }
 
@@ -333,11 +331,10 @@ select:focus-visible {
 
 .arcade-banner {
   padding: 14px 36px;
-  border-radius: 12px;
+  border-radius: 3px;
   text-align: center;
-  backdrop-filter: blur(8px);
   animation: bannerPop 2.1s ease forwards;
-  box-shadow: 0 16px 42px rgba(0, 0, 0, 0.75);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.72);
 }
 
 .banner-gold {
@@ -565,7 +562,7 @@ select:focus-visible {
 .duel-clash-stage {
   width: min(980px, 92vw);
   padding: 24px 26px;
-  border-radius: 18px;
+  border-radius: 4px;
   animation: duelStagePop 0.34s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
@@ -906,26 +903,26 @@ a:focus-visible {
 }
 
 .combat-action-bar {
-  background: linear-gradient(180deg, rgba(20, 24, 34, 0.97), rgba(12, 15, 22, 0.99));
-  border-color: rgba(159, 132, 212, 0.45);
+  background-color: #111521;
+  border-color: rgba(200, 162, 83, 0.42);
   box-shadow:
-    0 12px 28px rgba(0, 0, 0, 0.45),
-    inset 0 1px 0 rgba(196, 181, 253, 0.14);
-  transition: box-shadow 0.2s ease, border-color 0.2s ease;
+    0 10px 24px rgba(0, 0, 0, 0.48),
+    inset 0 1px 0 rgba(254, 240, 138, 0.10);
+  transition: border-color 0.15s ease;
 }
 
 input:focus-visible,
 textarea:focus-visible,
 select:focus-visible {
-  outline: 2px solid #c4b5fd;
+  outline: 2px solid #fde68a;
   outline-offset: 2px;
-  border-color: rgba(196, 181, 253, 0.7) !important;
+  border-color: #d4a650 !important;
 }
 
 @media (max-width: 640px) {
   .combat-action-bar {
     padding: 8px 10px !important;
-    border-radius: 10px;
+    border-radius: 3px;
   }
 }
 

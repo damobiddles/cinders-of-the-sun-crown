@@ -36,7 +36,7 @@ interface Props {
   onDescendMegaFloor?: () => void;
 }
 
-export const DungeonFloorplan: React.FC<Props> = ({
+export const DungeonFloorplan: React.FC<Props> = React.memo(({
   dungeon,
   heroes,
   playerId,
@@ -445,4 +445,4 @@ export const DungeonFloorplan: React.FC<Props> = ({
       </div>
     </div>
   );
-};
+});

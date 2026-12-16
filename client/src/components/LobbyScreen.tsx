@@ -45,7 +45,7 @@ interface Props {
   onOpenBugReport: () => void;
 }
 
-export const LobbyScreen: React.FC<Props> = ({
+export const LobbyScreen: React.FC<Props> = React.memo(({
   room,
   playerId,
   error,
@@ -1236,4 +1236,4 @@ export const LobbyScreen: React.FC<Props> = ({
       {renderDeleteModal()}
     </div>
   );
-};
+});

@@ -129,12 +129,12 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--gold-bright); o
 }
 
 .glass-card {
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: 13px;
+  background-color: #121622;
+  border: 1px solid #2b3246;
+  border-radius: 4px;
   padding: 24px;
   margin-bottom: 20px;
-  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.52);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.52);
 }
 
 .grid-2 {
@@ -144,9 +144,9 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--gold-bright); o
 }
 
 .sub-card {
-  background: rgba(11, 14, 24, 0.72);
-  border: 1px solid rgba(250, 204, 21, 0.22);
-  border-radius: 10px;
+  background-color: #0d1019;
+  border: 1px solid rgba(200, 162, 83, 0.28);
+  border-radius: 3px;
   padding: 14px 16px;
 }
 
@@ -188,9 +188,9 @@ th { color: var(--gold-bright); background: rgba(255, 255, 255, 0.05); }
 .site-footer {
   margin-top: 32px;
   padding: 20px 22px;
-  border-radius: 13px;
-  background: rgba(11, 14, 24, 0.86);
-  border: 1px solid var(--border);
+  border-radius: 4px;
+  background-color: #0d1019;
+  border: 1px solid #2b3246;
   color: var(--muted);
   font-size: 0.8rem;
   display: flex;
@@ -215,7 +215,7 @@ th { color: var(--gold-bright); background: rgba(255, 255, 255, 0.05); }
 .release-date {
   font-size: 0.8rem;
   font-weight: 600;
-  color: #c4b5fd;
+  color: #d4a650;
   letter-spacing: 0.03em;
 }
 .changelog-list {
@@ -239,7 +239,7 @@ th { color: var(--gold-bright); background: rgba(255, 255, 255, 0.05); }
   text-align: center;
   padding: 2px 8px;
   margin-top: 2px;
-  border-radius: 999px;
+  border-radius: 2px;
   font-size: 0.68rem;
   font-weight: 800;
   text-transform: uppercase;

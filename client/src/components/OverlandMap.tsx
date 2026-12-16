@@ -99,7 +99,7 @@ function compassDirection(dx: number, dy: number): string {
   return 'W';
 }
 
-export const OverlandMap: React.FC<Props> = ({
+export const OverlandMap: React.FC<Props> = React.memo(({
   overland,
   heroes,
   partyGold,
@@ -1576,4 +1576,4 @@ export const OverlandMap: React.FC<Props> = ({
       )}
     </div>
   );
-};
+});

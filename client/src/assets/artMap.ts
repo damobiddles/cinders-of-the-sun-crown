@@ -80,13 +80,13 @@ export function getEnemyPortrait(
     return '/assets/art/boss-valkor.webp';
   }
   if (n.includes('thorn-crown') || n.includes('dryad')) {
-    return '/assets/art/enemy-thorn-crown-dryad.jpg';
+    return '/assets/art/enemy-thorn-crown-dryad.webp';
   }
   if (n.includes('cavern stalker')) {
-    return '/assets/art/enemy-cavern-stalker.jpg';
+    return '/assets/art/enemy-cavern-stalker.webp';
   }
   if (n.includes('deepstone ettin') || n.includes('ettin')) {
-    return '/assets/art/enemy-deepstone-ettin.jpg';
+    return '/assets/art/enemy-deepstone-ettin.webp';
   }
   if (n.includes('sylvan shade')) {
     return '/assets/art/enemy-wraith.webp';
@@ -167,7 +167,7 @@ export function getEnemyPortrait(
     return '/assets/art/enemy-wraith.webp';
   }
   if (n.includes('dread stalker')) {
-    return '/assets/art/enemy-cavern-stalker.jpg';
+    return '/assets/art/enemy-cavern-stalker.webp';
   }
   if (n.includes('bone') || n.includes('grave') || n.includes('risen') || n.includes('skeleton')) {
     return '/assets/art/enemy-skeleton.webp';
