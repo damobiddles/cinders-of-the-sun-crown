@@ -117,10 +117,10 @@ const UI_GUIDE_ENTRIES: UiGuideEntry[] = [
   {
     id: 'roll-to-cast',
     icon: '🔮',
-    title: 'Roll-to-Cast Spells, Prayers & Path Magic',
-    badge: 'T1–T4 • Fail = Lost',
+    title: 'Prepared Magic & 10+10 Inventory Slots',
+    badge: '10 Equipped • EASY Retry',
     summary:
-      'Spells, Prayers, and Path Magic have no spell slots or turn cooldowns — instead, you roll to cast! Succeed and it stays ready; fail and you lose access to that spell until you Rest (Town Inn, Temple, or Make Camp — Dungeon Shrines & Mega-Dungeon Checkpoints restore 1–2). Higher Tiers (T2 +1 TN, T3 +2 TN, T4 +3 TN) hit harder but risk burnout. Spend a Hero Coin to Reroll and SAVE a failed cast!',
+      'Every equipped weapon, armor piece, utility relic, potion pouch, and prepared Spell/Prayer occupies 1 of your 10 Equipped Slots (swap freely with your 10 Carried Slots outside combat). Roll INT or WIS vs Room TN to cast — missing never burns out a spell and makes your next retry automatically EASY (-3 TN)!',
   },
   {
     id: 'bounded-ac',

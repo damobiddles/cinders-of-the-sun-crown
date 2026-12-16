@@ -232,7 +232,7 @@ export const CLASS_TEMPLATES: Record<HeroClassId, ClassTemplate> = {
         cooldownMax: 0,
         cooldownRemaining: 0,
         isFallback: true,
-        description: 'Reliable holy melee smite (d6+1 WIS) that Exposes foe (-3 TN). Never lost on failure.',
+        description: 'Reliable holy melee smite (d6+1 WIS) that Exposes foe (-3 TN).',
       },
     ],
   },

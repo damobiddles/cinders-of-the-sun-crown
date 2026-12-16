@@ -331,13 +331,11 @@ export const ActionBar: React.FC<Props> = React.memo(({
           opacity: isLostToday ? 0.58 : undefined,
         }}
         title={
-          isLostToday
-            ? `${ab.name} fizzled and is LOST until you Rest (Town, Camp, Shrine, or Checkpoint).`
-            : spellTier
-              ? `Roll-to-Cast Tier ${spellTier}${spellTier > 1 ? ` (+${spellTier - 1} TN)` : ''}: Succeed to keep, Fail to lose until Rest. ${ab.description}`
-              : check.ok
-                ? ab.description
-                : check.reason
+          spellTier
+            ? `Prepared Tier ${spellTier} Magic${spellTier > 1 ? ` (+${spellTier - 1} TN)` : ''} (1 Equipped Slot): Roll ${ab.stat} vs Room TN — missing primes EASY Retry (-3 TN) next turn! ${ab.description}`
+            : check.ok
+              ? ab.description
+              : check.reason
         }
       >
         {/* Row 1: Hotkey + Icon + Name (never competes horizontally with badges) */}
