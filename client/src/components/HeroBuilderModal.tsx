@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   CLASS_TEMPLATES,
   STARTING_LOOT,
@@ -62,22 +63,22 @@ export const HeroBuilderModal: React.FC<Props> = ({
     }
   };
 
-  return (
+  const modal = (
     <div
       style={{
         position: 'fixed',
         inset: 0,
-        background: 'rgba(6, 8, 12, 0.82)',
+        background: 'rgba(6, 5, 10, 0.86)',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        zIndex: 50,
+        zIndex: 100,
         padding: 16,
       }}
     >
-      <div className="parchment-card" style={{ maxWidth: 780, width: '100%', maxHeight: '92vh', overflowY: 'auto', padding: 24 }}>
+      <div className="parchment-card" style={{ maxWidth: 780, width: '100%', maxHeight: '92dvh', overflowY: 'auto', padding: 24 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
-          <h2 style={{ margin: 0, fontSize: '1.35rem', color: '#fde68a' }}>Create Your Character</h2>
+          <h2 style={{ margin: 0, fontSize: '1.35rem', color: '#ece6dc' }}>Create Your Character</h2>
           <button className="btn" onClick={onClose}>
             Cancel
           </button>
@@ -385,4 +386,6 @@ export const HeroBuilderModal: React.FC<Props> = ({
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(modal, document.body) : modal;
 };
