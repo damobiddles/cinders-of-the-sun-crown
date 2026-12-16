@@ -2318,9 +2318,10 @@ export class RoomManager {
     if ((target.kind === 'COMBAT' || target.kind === 'BOSS') && !target.cleared) {
       const partyLevel = getAveragePartyLevel(room.heroes);
       const gearScore = getAverageGearScore(room.heroes);
+      const livingSize = Math.max(1, room.heroes.filter((h) => !h.isDead).length);
       const enc = buildEncounterForDungeonRoom(
         targetRoomId,
-        room.heroes.length,
+        livingSize,
         room.dungeon,
         partyLevel,
         gearScore
@@ -2610,7 +2611,7 @@ export class RoomManager {
       const ambush = buildOverlandAmbush(
         terrain,
         getAveragePartyLevel(room.heroes),
-        room.heroes.length,
+        Math.max(1, room.heroes.filter((h) => !h.isDead).length),
         getAverageGearScore(room.heroes),
         room.overland.timeOfDay
       );
@@ -2785,7 +2786,7 @@ export class RoomManager {
       const ambush = buildOverlandAmbush(
         hex.terrain,
         partyLevel,
-        room.heroes.length,
+        Math.max(1, room.heroes.filter((h) => !h.isDead).length),
         getAverageGearScore(room.heroes)
       );
       room.overland.pendingCombatReturnPhase = 'OVERLAND';
@@ -4278,7 +4279,11 @@ export class RoomManager {
     }
 
     const partyLevel = getAveragePartyLevel(room.heroes);
-    const enc = buildPathLairEncounter(lair, partyLevel, room.heroes.length);
+    const enc = buildPathLairEncounter(
+      lair,
+      partyLevel,
+      Math.max(1, room.heroes.filter((h) => !h.isDead).length)
+    );
     room.overland.activePathLairId = lair.id;
     room.overland.pendingCombatReturnPhase = 'OVERLAND';
     room.room = {

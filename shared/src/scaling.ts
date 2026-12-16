@@ -9,15 +9,22 @@ const RARITY_SCORE: Record<LootRarity, number> = {
   GOLD: 4,
 };
 
+export function getLivingPartySize(heroes: Hero[]): number {
+  const living = heroes.filter((h) => !h.isDead).length;
+  return Math.max(1, Math.min(4, living || heroes.length || 1));
+}
+
 export function getAverageGearScore(heroes: Hero[]): number {
-  if (heroes.length === 0) return 0;
+  const living = heroes.filter((h) => !h.isDead);
+  const pool = living.length > 0 ? living : heroes;
+  if (pool.length === 0) return 0;
   let total = 0;
-  for (const h of heroes) {
+  for (const h of pool) {
     if (h.loot.length === 0) continue;
     const avg = h.loot.reduce((s, item) => s + RARITY_SCORE[item.rarity ?? 'WHITE'], 0) / h.loot.length;
     total += avg;
   }
-  return total / heroes.length;
+  return total / pool.length;
 }
 
 const PRIMARY_STAT_BY_CLASS: Record<HeroClassId, StatKey> = {
@@ -35,9 +42,11 @@ const SECONDARY_STAT_BY_CLASS: Record<HeroClassId, StatKey> = {
 };
 
 export function getAveragePartyLevel(heroes: Hero[]): number {
-  if (heroes.length === 0) return 1;
-  const sum = heroes.reduce((acc, h) => acc + (h.level ?? 1), 0);
-  return Math.max(1, Math.min(20, Math.round(sum / heroes.length)));
+  const living = heroes.filter((h) => !h.isDead);
+  const pool = living.length > 0 ? living : heroes;
+  if (pool.length === 0) return 1;
+  const sum = pool.reduce((acc, h) => acc + (h.level ?? 1), 0);
+  return Math.max(1, Math.min(20, Math.round(sum / pool.length)));
 }
 
 export function awardHeroXp(

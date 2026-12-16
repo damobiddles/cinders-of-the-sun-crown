@@ -1165,7 +1165,7 @@ export function movePartyToHex(params: {
     ? buildOverlandAmbush(
         target.terrain,
         partyLevel,
-        heroes.length,
+        Math.max(1, heroes.filter((h) => !h.isDead).length),
         getAverageGearScore(heroes),
         overland.timeOfDay,
         rng,
