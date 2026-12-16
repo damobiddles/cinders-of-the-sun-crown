@@ -1,6 +1,18 @@
 import type { GameRoomState, Hero, SavedHeroRecord } from '@four-zones/shared';
 
-const ROSTER_STORAGE_KEY = 'csc_my_heroes_v1';
+const LEGACY_ROSTER_KEY = 'csc_my_heroes_v1';
+const LEGACY_CAMPAIGNS_KEY = 'csc_my_campaigns_v1';
+const ROSTER_STORAGE_KEY = 'csc_my_heroes_v2_me';
+
+// One-time Master Edition (1.7) clean-slate wipe of legacy browser-saved characters & tables
+try {
+  if (typeof localStorage !== 'undefined') {
+    localStorage.removeItem(LEGACY_ROSTER_KEY);
+    localStorage.removeItem(LEGACY_CAMPAIGNS_KEY);
+  }
+} catch {
+  // ignore storage errors
+}
 
 function heroIdentityKey(h: Hero): string {
   return `${(h.name ?? '').trim().toLowerCase()}::${h.classId}`;
@@ -126,7 +138,7 @@ export interface PrivateSavedCampaign {
   snapshot?: GameRoomState;
 }
 
-const CAMPAIGNS_STORAGE_KEY = 'csc_my_campaigns_v1';
+const CAMPAIGNS_STORAGE_KEY = 'csc_my_campaigns_v2_me';
 
 export function buildCompactCampaignSnapshot(room: GameRoomState): GameRoomState {
   return {

@@ -26,10 +26,29 @@ export interface SavedCampaignMeta {
   savedAt: string;
 }
 
+const MASTER_EDITION_SCHEMA_VERSION = 2;
+
 let dirEnsured = false;
 function ensureDir(): void {
   if (dirEnsured) return;
   fs.mkdirSync(DATA_DIR, { recursive: true });
+  // One-time Master Edition (1.7) clean-slate wipe: remove any legacy pre-v2 tables on server boot
+  try {
+    for (const file of fs.readdirSync(DATA_DIR)) {
+      if (!file.endsWith('.json')) continue;
+      const fullPath = path.join(DATA_DIR, file);
+      try {
+        const parsed = JSON.parse(fs.readFileSync(fullPath, 'utf8')) as { _schemaVersion?: number };
+        if (parsed._schemaVersion !== MASTER_EDITION_SCHEMA_VERSION) {
+          fs.unlinkSync(fullPath);
+        }
+      } catch {
+        fs.unlinkSync(fullPath);
+      }
+    }
+  } catch {
+    // ignore cleanup errors
+  }
   dirEnsured = true;
 }
 
@@ -45,7 +64,7 @@ export function saveCampaignToDisk(room: GameRoomState): void {
     pendingSaveTimers.delete(code);
     ensureDir();
     const filePath = path.join(DATA_DIR, `${code}.json`);
-    const payload = JSON.stringify(room);
+    const payload = JSON.stringify({ ...room, _schemaVersion: MASTER_EDITION_SCHEMA_VERSION });
     void fs.promises.writeFile(filePath, payload, 'utf8').catch(() => {});
   }, 450);
   pendingSaveTimers.set(code, timer);
@@ -128,7 +147,7 @@ export function listSavedCampaigns(): SavedCampaignMeta[] {
       const stat = fs.statSync(path.join(DATA_DIR, file));
       out.push({
         roomCode: state.roomCode,
-        partySummary: state.heroes.map((h) => `${h.name} (Lv${h.level ?? 1})`).join(', '),
+        partySummary: state.heroes.map((h) => `${h.name} (Tier ${h.milestonesEarned ?? 0})`).join(', '),
         avgLevel,
         gold: state.partyGold ?? 0,
         clearedDungeons,
