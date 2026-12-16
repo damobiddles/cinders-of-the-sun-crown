@@ -187,12 +187,12 @@ select:focus-visible {
   transform: translateY(-2px);
 }
 
-/* Responsive Battlefield Grid (Desktop side-by-side -> iPad Portrait 2-row -> Phone stacked) */
+/* Responsive 3-Zone Battlefield Grid (Desktop side-by-side -> iPad Portrait 2-row -> Phone stacked) */
 .battlefield-grid {
   position: relative;
   z-index: 1;
   display: grid;
-  grid-template-columns: repeat(4, minmax(150px, 1fr)) 14px minmax(250px, 1.4fr);
+  grid-template-columns: repeat(3, minmax(185px, 1fr)) 14px minmax(280px, 1.4fr);
   gap: 10px;
   align-items: stretch;
 }
@@ -225,7 +225,7 @@ select:focus-visible {
 
 @media (max-width: 1080px) {
   .battlefield-grid {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 8px;
   }
 

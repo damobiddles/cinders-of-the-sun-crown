@@ -50,8 +50,8 @@ export function runEnemyAiTurn(params: {
 
   let chosen: Hero;
   if (enemy.attackKind === 'MELEE') {
-    // Melee enemies prioritize Forward -> Open -> Defensive -> (Ranged only if Defensive fell)
-    const priority: PlayerZone[] = ['FORWARD', 'OPEN', 'DEFENSIVE', 'RANGED'];
+    // Melee enemies prioritize Forward -> Defensive -> (Ranged only if Defensive fell)
+    const priority: PlayerZone[] = ['FORWARD', 'DEFENSIVE', 'RANGED'];
     const sorted = [...validTargets].sort((a, b) => {
       const pa = priority.indexOf(a.zone);
       const pb = priority.indexOf(b.zone);
@@ -102,7 +102,7 @@ export function runCompanionAiTurn(params: {
     );
     const safeZone =
       adjacent.find((z) =>
-        hero.classId === 'MAGE' || hero.classId === 'RANGER' ? z === 'RANGED' || z === 'DEFENSIVE' : z === 'OPEN' || z === 'DEFENSIVE'
+        hero.classId === 'MAGE' || hero.classId === 'RANGER' ? z === 'RANGED' || z === 'DEFENSIVE' : z === 'DEFENSIVE' || z === 'FORWARD'
       ) ?? adjacent[0];
     if (safeZone) {
       const mv = moveHeroToZone(hero, safeZone, round, rng);
@@ -120,9 +120,6 @@ export function runCompanionAiTurn(params: {
 
   if (hero.classId === 'MAGE' || hero.classId === 'RANGER') {
     if (hero.zone === 'FORWARD' && hero.moveRemaining > 0) {
-      const mv = moveHeroToZone(hero, 'OPEN', round, rng);
-      if (mv.ok) events.push(mv.event);
-    } else if (hero.zone === 'OPEN' && hero.moveRemaining > 0) {
       const mv = moveHeroToZone(hero, 'DEFENSIVE', round, rng);
       if (mv.ok) events.push(mv.event);
     } else if (hero.zone === 'DEFENSIVE' && !rangedNeedsGuard && hero.moveRemaining > 0) {
@@ -135,17 +132,11 @@ export function runCompanionAiTurn(params: {
       if (mv.ok) events.push(mv.event);
     } else if (isWounded || rangedNeedsGuard) {
       if (hero.zone === 'FORWARD') {
-        const mv = moveHeroToZone(hero, 'OPEN', round, rng);
-        if (mv.ok) events.push(mv.event);
-      } else if (hero.zone === 'OPEN') {
         const mv = moveHeroToZone(hero, 'DEFENSIVE', round, rng);
         if (mv.ok) events.push(mv.event);
       }
     } else if (isHealthy && (!hasRangedAlly || otherDefenders)) {
       if (hero.zone === 'DEFENSIVE') {
-        const mv = moveHeroToZone(hero, 'OPEN', round, rng);
-        if (mv.ok) events.push(mv.event);
-      } else if (hero.zone === 'OPEN') {
         const mv = moveHeroToZone(hero, 'FORWARD', round, rng);
         if (mv.ok) events.push(mv.event);
       }
@@ -154,11 +145,8 @@ export function runCompanionAiTurn(params: {
     if (hero.zone === 'RANGED') {
       const mv = moveHeroToZone(hero, 'DEFENSIVE', round, rng);
       if (mv.ok) events.push(mv.event);
-    } else if ((rangedNeedsGuard || isWounded) && hero.zone === 'OPEN') {
-      const mv = moveHeroToZone(hero, 'DEFENSIVE', round, rng);
-      if (mv.ok) events.push(mv.event);
     } else if (isWounded && hero.zone === 'FORWARD') {
-      const mv = moveHeroToZone(hero, 'OPEN', round, rng);
+      const mv = moveHeroToZone(hero, 'DEFENSIVE', round, rng);
       if (mv.ok) events.push(mv.event);
     }
   }

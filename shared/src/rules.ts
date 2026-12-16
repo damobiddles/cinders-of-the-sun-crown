@@ -95,7 +95,7 @@ export type RngFn = () => number;
 
 export const defaultRng: RngFn = () => Math.random();
 
-export const PLAYER_ZONE_ORDER: PlayerZone[] = ['RANGED', 'DEFENSIVE', 'OPEN', 'FORWARD'];
+export const PLAYER_ZONE_ORDER: PlayerZone[] = ['RANGED', 'DEFENSIVE', 'FORWARD'];
 
 export const ZONE_META: Record<PlayerZone, ZoneMeta> = {
   RANGED: {
@@ -115,20 +115,12 @@ export const ZONE_META: Record<PlayerZone, ZoneMeta> = {
     description: '+2 to Armour Class / -2 to Damage. Shields heroes in the Ranged zone from enemy melee.',
     allowedKinds: 'ALL',
   },
-  OPEN: {
-    id: 'OPEN',
-    label: 'Open',
-    acMod: 0,
-    dmgMod: 0,
-    description: 'No bonus or penalty. Flexible skirmish ground.',
-    allowedKinds: 'ALL',
-  },
   FORWARD: {
     id: 'FORWARD',
     label: 'Forward',
     acMod: -2,
     dmgMod: 2,
-    description: '-2 to Armour Class / +2 to Damage. High-risk vanguard.',
+    description: '-2 to Armour Class / +2 to Damage. High-risk vanguard (+1 Atk Momentum when charging in!).',
     allowedKinds: 'ALL',
   },
 };
@@ -437,11 +429,11 @@ export function moveHeroToZone(
   const toLabel = ZONE_META[targetZone].label;
   hero.zone = targetZone;
   hero.moveRemaining -= 1;
-  hero.momentumActive = targetZone === 'OPEN';
+  hero.momentumActive = targetZone === 'FORWARD';
   if (check.isSprint) {
     hero.actionRemaining -= 1;
   }
-  const momentumNote = targetZone === 'OPEN' ? ' — gains Momentum (+1 Atk this turn)!' : '';
+  const momentumNote = targetZone === 'FORWARD' ? ' — gains Momentum (+1 Atk this turn)!' : '';
   return {
     ok: true,
     event: {
@@ -2316,10 +2308,10 @@ export function tryWindUpTelegraphedStrike(params: {
   const standing = heroes.filter((h) => h.hp > 0 && !h.isUnconscious && !h.isDead);
   if (standing.length === 0) return null;
 
-  // Target the zone with the most standing heroes (tie-break: Defensive -> Ranged -> Forward -> Open)
-  const counts: Record<PlayerZone, number> = { RANGED: 0, DEFENSIVE: 0, OPEN: 0, FORWARD: 0 };
+  // Target the zone with the most standing heroes (tie-break: Defensive -> Ranged -> Forward)
+  const counts: Record<PlayerZone, number> = { RANGED: 0, DEFENSIVE: 0, FORWARD: 0 };
   for (const h of standing) counts[h.zone] += 1;
-  const tieOrder: PlayerZone[] = ['DEFENSIVE', 'RANGED', 'FORWARD', 'OPEN'];
+  const tieOrder: PlayerZone[] = ['DEFENSIVE', 'RANGED', 'FORWARD'];
   const targetZone = tieOrder.reduce((best, z) => (counts[z] > counts[best] ? z : best), tieOrder[0]);
   if (counts[targetZone] === 0) return null;
 

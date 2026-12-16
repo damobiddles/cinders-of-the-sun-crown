@@ -1,4 +1,4 @@
-export type PlayerZone = 'RANGED' | 'DEFENSIVE' | 'OPEN' | 'FORWARD';
+export type PlayerZone = 'RANGED' | 'DEFENSIVE' | 'FORWARD';
 export type EnemyZone = 'ENEMY_FRONTLINE' | 'ENEMY_BACKLINE';
 export type ZoneId = PlayerZone | EnemyZone;
 
@@ -217,7 +217,7 @@ export interface Hero {
   boons?: DeathBoon[];
   moveRemaining: number;
   actionRemaining: number;
-  /** True when the hero moved into OPEN this turn (+1 Atk on next attack this turn) */
+  /** True when the hero charged into FORWARD this turn (+1 Atk on next attack this turn) */
   momentumActive?: boolean;
   abilities: Ability[];
   loot: LootCard[]; // Equipped loadout: max 1 WEAPON, 1 ARMOR, 2 TRINKET

@@ -205,7 +205,7 @@ describe('Four Zones & ICRPG Rules Engine', () => {
     );
   });
 
-  it('applies exact AC modifiers across Ranged (0), Defensive (+2), Open (0), Forward (-2)', () => {
+  it('applies exact AC modifiers across Ranged (0), Defensive (+2), Forward (-2)', () => {
     const ranger = makeRanger(); // CON 1 + Armor 1 = base AC 12
     ranger.zone = 'RANGED';
     const rangedAc = getEffectiveAC(ranger);
@@ -214,14 +214,11 @@ describe('Four Zones & ICRPG Rules Engine', () => {
     ranger.zone = 'DEFENSIVE';
     assert.equal(getEffectiveAC(ranger), 14);
 
-    ranger.zone = 'OPEN';
-    assert.equal(getEffectiveAC(ranger), 12);
-
     ranger.zone = 'FORWARD';
     assert.equal(getEffectiveAC(ranger), 10);
   });
 
-  it('applies exact Damage modifiers: Defensive (-2, min 1), Open (0), Forward (+2)', () => {
+  it('applies exact Damage modifiers: Defensive (-2, min 1), Forward (+2)', () => {
     const warrior = makeWarrior();
     const enemyBase: Enemy = {
       id: 'e1',
@@ -253,23 +250,6 @@ describe('Four Zones & ICRPG Rules Engine', () => {
     });
     assert.equal(res.ok, true);
     if (res.ok) assert.equal(res.events[0].finalValue, 3);
-
-    // In OPEN: 4 + 1 + 0 = 5 dmg
-    warrior.actionRemaining = 1;
-    warrior.zone = 'OPEN';
-    enemy = { ...enemyBase };
-    res = resolveHeroAbility({
-      hero: warrior,
-      abilityId: 'broadblade',
-      targetId: enemy.id,
-      heroes: [warrior],
-      enemies: [enemy],
-      roomTarget: 12,
-      round: 1,
-      rng: seqRng([0.7, 0.5]),
-    });
-    assert.equal(res.ok, true);
-    if (res.ok) assert.equal(res.events[0].finalValue, 5);
 
     // In FORWARD: 4 + 1 + 2 = 7 dmg
     warrior.actionRemaining = 1;
@@ -316,26 +296,23 @@ describe('Four Zones & ICRPG Rules Engine', () => {
     );
   });
 
-  it('enforces movement rules: 1 zone free move, 2 zones Sprint (Move + Action), 3 zones rejected', () => {
+  it('enforces movement rules: 1 zone free move, 2 zones Sprint (Move + Action)', () => {
     const warrior = makeWarrior();
     warrior.zone = 'RANGED';
 
-    // 3 zones at once -> rejected
-    assert.equal(moveHeroToZone(warrior, 'FORWARD', 1).ok, false);
-
-    // 2 zones Sprint -> uses Move + Action
-    const sprint = moveHeroToZone(warrior, 'OPEN', 1);
+    // 2 zones Sprint (RANGED -> FORWARD) -> uses Move + Action
+    const sprint = moveHeroToZone(warrior, 'FORWARD', 1);
     assert.equal(sprint.ok, true);
-    assert.equal(warrior.zone, 'OPEN');
+    assert.equal(warrior.zone, 'FORWARD');
     assert.equal(warrior.moveRemaining, 0);
     assert.equal(warrior.actionRemaining, 0);
 
-    // Reset turn and test 1-zone move
+    // Reset turn and test 1-zone move (FORWARD -> DEFENSIVE)
     warrior.moveRemaining = 1;
     warrior.actionRemaining = 1;
-    const step = moveHeroToZone(warrior, 'FORWARD', 2);
+    const step = moveHeroToZone(warrior, 'DEFENSIVE', 2);
     assert.equal(step.ok, true);
-    assert.equal(warrior.zone, 'FORWARD');
+    assert.equal(warrior.zone, 'DEFENSIVE');
     assert.equal(warrior.moveRemaining, 0);
     assert.equal(warrior.actionRemaining, 1);
   });
@@ -722,7 +699,7 @@ describe('Four Zones & ICRPG Rules Engine', () => {
     // Last Stand (+2 AC / +2 DMG when lone standing hero with dying allies)
     const dyingMage = makeMage();
     dyingMage.hp = 0;
-    warrior.zone = 'OPEN';
+    warrior.zone = 'FORWARD';
     assert.equal(isLastStandActive(warrior, [warrior, dyingMage]), true);
     assert.equal(getEffectiveAC(warrior, [warrior, dyingMage]), getEffectiveAC(warrior) + 2);
 
@@ -1177,11 +1154,11 @@ describe('Four Zones & ICRPG Rules Engine', () => {
 
     // Pack Frenzy + Bleed on Dire Wolves
     const h1 = makeWarrior();
-    h1.zone = 'OPEN';
+    h1.zone = 'DEFENSIVE';
     h1.maxHp = 30;
     h1.hp = 30;
     const h2 = makeMage();
-    h2.zone = 'OPEN';
+    h2.zone = 'DEFENSIVE';
     h2.maxHp = 25;
     h2.hp = 25;
 
@@ -1621,9 +1598,9 @@ describe('Four Zones & ICRPG Rules Engine', () => {
       },
       'p3'
     );
-    h1.zone = 'OPEN';
-    h2.zone = 'OPEN';
-    h3.zone = 'OPEN';
+    h1.zone = 'DEFENSIVE';
+    h2.zone = 'DEFENSIVE';
+    h3.zone = 'DEFENSIVE';
     h1.hp = 20;
     h1.maxHp = 20;
     h2.hp = 20;
@@ -1645,7 +1622,7 @@ describe('Four Zones & ICRPG Rules Engine', () => {
     assert.ok(h2.hp < 20 && h3.hp < 20, 'Zone Sweep + Splash Blast should damage every other hero in the zone');
     assert.ok(sweepRes.ok && (sweepRes.event.targetIds?.length ?? 0) === 3);
 
-    // 2) KNOCKBACK (Thunder Ogre) pushes a FORWARD hero back to OPEN
+    // 2) KNOCKBACK (Thunder Ogre) pushes a FORWARD hero back to DEFENSIVE
     h1.hp = 30;
     h1.maxHp = 30;
     h1.zone = 'FORWARD';
@@ -1658,7 +1635,7 @@ describe('Four Zones & ICRPG Rules Engine', () => {
       round: 1,
       rng: () => 0.85,
     });
-    assert.equal(h1.zone, 'OPEN', 'Knockback should push hero 1 zone backward');
+    assert.equal(h1.zone, 'DEFENSIVE', 'Knockback should push hero 1 zone backward');
 
     // 3) PULL_IN (Chain-Wraith) yanks a RANGED hero forward to DEFENSIVE
     h2.zone = 'RANGED';
@@ -1832,18 +1809,18 @@ describe('Four Zones & ICRPG Rules Engine', () => {
     assert.equal(hBoon.boons?.length, 1);
   });
 
-  it('supports Tactical Combat Loop Overhaul: OPEN Momentum, EXPOSED combos & interrupts, Telegraphed Wind-Ups, Battle Escalation, and Minion Rout', () => {
+  it('supports Tactical Combat Loop Overhaul: FORWARD Charge Momentum, EXPOSED combos & interrupts, Telegraphed Wind-Ups, Battle Escalation, and Minion Rout', () => {
     // 1) Battle Escalation scales 0 -> +1 -> +2 -> +3 -> +4 (capped)
     assert.equal(getBattleEscalation(1), 0);
     assert.equal(getBattleEscalation(2), 1);
     assert.equal(getBattleEscalation(5), 4);
     assert.equal(getBattleEscalation(9), 4);
 
-    // 2) Moving into OPEN grants Momentum (+1 Atk)
+    // 2) Charging into FORWARD grants Momentum (+1 Atk)
     const warrior = makeWarrior();
     warrior.zone = 'DEFENSIVE';
     warrior.moveRemaining = 1;
-    const mv = moveHeroToZone(warrior, 'OPEN', 2, () => 0.5);
+    const mv = moveHeroToZone(warrior, 'FORWARD', 2, () => 0.5);
     assert.equal(mv.ok, true);
     assert.equal(warrior.momentumActive, true);
 
@@ -1858,7 +1835,7 @@ describe('Four Zones & ICRPG Rules Engine', () => {
       rng: () => 0.1, // triggers (< 0.45)
     });
     assert.ok(windup, 'Cinder Drake should wind up a Telegraphed Strike on Round 2');
-    assert.equal(drake.telegraphedStrike?.targetZone, 'OPEN');
+    assert.equal(drake.telegraphedStrike?.targetZone, 'FORWARD');
 
     // Warrior uses Vanguard Bash (appliesExposed) -> INTERRUPTS wind-up & tags EXPOSED!
     warrior.actionRemaining = 1;

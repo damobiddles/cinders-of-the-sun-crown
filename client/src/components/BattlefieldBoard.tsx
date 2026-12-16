@@ -62,7 +62,6 @@ interface Props {
 const ZONE_CLASS: Record<PlayerZone, string> = {
   RANGED: 'zone-ranged',
   DEFENSIVE: 'zone-defensive',
-  OPEN: 'zone-open',
   FORWARD: 'zone-forward',
 };
 
@@ -775,8 +774,8 @@ export const BattlefieldBoard: React.FC<Props> = React.memo(({
                 moveCheck.ok
                   ? moveCheck.isSprint
                     ? `Sprint to ${meta.label} (uses Move + Action)`
-                    : zoneId === 'OPEN'
-                      ? `Move to Open (Free Move + Momentum: +1 Atk this turn!)`
+                    : zoneId === 'FORWARD'
+                      ? `Charge into Forward (Free Move + Momentum: +1 Atk this turn!)`
                       : `Move to ${meta.label} (Free Move)`
                   : meta.description
               }
@@ -805,11 +804,7 @@ export const BattlefieldBoard: React.FC<Props> = React.memo(({
                   </span>
                   {moveCheck.ok ? (
                     <span className="badge" style={{ background: 'rgba(250,204,21,0.2)', color: '#fde68a', fontSize: 'var(--text-xs)' }}>
-                      {moveCheck.isSprint ? 'Sprint' : zoneId === 'OPEN' ? 'Move (+1 Atk)' : 'Move'}
-                    </span>
-                  ) : zoneId === 'OPEN' ? (
-                    <span className="badge" style={{ background: 'rgba(139,92,246,0.2)', color: '#ddd6fe', fontSize: 'var(--text-xs)' }}>
-                      Momentum +1
+                      {moveCheck.isSprint ? 'Sprint' : zoneId === 'FORWARD' ? 'Charge (+1 Atk)' : 'Move'}
                     </span>
                   ) : zoneId === 'DEFENSIVE' ? (
                     <span className="badge" style={{ background: 'rgba(16,185,129,0.22)', color: '#6ee7b7', fontSize: 'var(--text-xs)' }}>

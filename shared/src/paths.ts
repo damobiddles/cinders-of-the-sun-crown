@@ -905,7 +905,7 @@ export function switchHeroPathAndShatter(
 }
 
 const VALID_CLASSES: HeroClassId[] = ['WARRIOR', 'RANGER', 'MAGE', 'CLERIC'];
-const VALID_ZONES: PlayerZone[] = ['RANGED', 'DEFENSIVE', 'OPEN', 'FORWARD'];
+const VALID_ZONES: PlayerZone[] = ['RANGED', 'DEFENSIVE', 'FORWARD'];
 
 function clampInt(n: unknown, min: number, max: number, fallback: number): number {
   const num = typeof n === 'number' && Number.isFinite(n) ? Math.floor(n) : fallback;

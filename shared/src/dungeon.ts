@@ -575,10 +575,10 @@ export function buildEncounterForDungeonRoom(
     const enemies: Enemy[] = packIds.map((id) => createEnemyFromBestiary(id));
     return finalize(enemies, node.targetNumber, node.backdropIndex, {
       name: 'Crumbling Archway',
-      description: 'Every 3 rounds, falling masonry strikes the Open zone for 2 damage.',
+      description: 'Every 3 rounds, falling masonry strikes the Defensive zone for 2 damage.',
       everyNRounds: 3,
       nextTriggerRound: 3,
-      targetZone: 'OPEN',
+      targetZone: 'DEFENSIVE',
       damage: 2,
     });
   }

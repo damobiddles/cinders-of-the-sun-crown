@@ -48,18 +48,10 @@ export const RulesGuideModal: React.FC<Props> = ({ onClose }) => {
           </div>
 
           <div className="parchment-card" style={{ padding: 12 }}>
-            <strong style={{ color: '#334155' }}>3. OPEN Zone</strong>
-            <div style={{ fontSize: '0.82rem', marginTop: 4 }}>
-              • <strong>Modifiers:</strong> No bonus or penalty (0 AC / 0 Damage).<br />
-              • <strong>Reach:</strong> Melee strikes Enemy Frontline.
-            </div>
-          </div>
-
-          <div className="parchment-card" style={{ padding: 12 }}>
-            <strong style={{ color: '#fca5a5' }}>4. FORWARD Zone</strong>
+            <strong style={{ color: '#fca5a5' }}>3. FORWARD Zone</strong>
             <div style={{ fontSize: '0.82rem', marginTop: 4 }}>
               • <strong>Modifiers:</strong> <strong>-2 Armour Class</strong> / <strong>+2 Damage</strong>.<br />
-              • High-risk vanguard for maximum melee & spell burst.
+              • High-risk vanguard (+1 Atk Momentum on the turn you charge in!).
             </div>
           </div>
         </div>

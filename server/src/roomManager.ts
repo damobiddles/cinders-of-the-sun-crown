@@ -398,6 +398,13 @@ export class RoomManager {
         };
       }
 
+      // Auto-migrate legacy heroes in removed 'OPEN' zone cleanly to 'DEFENSIVE'
+      for (const h of room.heroes) {
+        if ((h.zone as string) === 'OPEN') {
+          h.zone = 'DEFENSIVE';
+        }
+      }
+
       // Auto-migrate older 24x20 overland saves cleanly into the expanded 32x26 Vast Realm
       if (room.overland && room.overland.cols !== OVERLAND_COLS) {
         const old = room.overland;

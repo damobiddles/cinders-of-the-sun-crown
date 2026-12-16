@@ -455,10 +455,10 @@ export function buildRoomEncounter(
         round: 1,
         hazard: {
           name: 'Crumbling Archway',
-          description: 'Every 3 rounds, falling masonry strikes the Open zone for 2 damage.',
+          description: 'Every 3 rounds, falling masonry strikes the Defensive zone for 2 damage.',
           everyNRounds: 3,
           nextTriggerRound: 3,
-          targetZone: 'OPEN',
+          targetZone: 'DEFENSIVE',
           damage: 2,
         },
       },
