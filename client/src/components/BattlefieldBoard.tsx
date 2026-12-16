@@ -751,7 +751,7 @@ export const BattlefieldBoard: React.FC<Props> = React.memo(({
         }}
       />
 
-      <div style={{ position: 'relative', zIndex: 1, display: 'grid', gridTemplateColumns: 'repeat(4, minmax(160px, 1fr)) 14px minmax(240px, 1.35fr)', gap: 10, alignItems: 'stretch' }}>
+      <div className="battlefield-grid">
         {PLAYER_ZONE_ORDER.map((zoneId) => {
           const meta = ZONE_META[zoneId];
           const zoneHeroes = heroes.filter((h) => h.zone === zoneId);
@@ -843,14 +843,14 @@ export const BattlefieldBoard: React.FC<Props> = React.memo(({
         })}
 
         {/* Clash Divider */}
-        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', opacity: 0.6 }}>
-          <div style={{ width: 2, flex: 1, background: 'linear-gradient(to bottom, transparent, var(--gold), transparent)' }} />
-          <Swords size={16} color="var(--gold)" style={{ margin: '6px 0' }} />
-          <div style={{ width: 2, flex: 1, background: 'linear-gradient(to bottom, transparent, var(--gold), transparent)' }} />
+        <div className="battlefield-divider" aria-hidden="true">
+          <div className="battlefield-divider-line" />
+          <Swords size={16} color="var(--gold)" className="battlefield-divider-icon" />
+          <div className="battlefield-divider-line" />
         </div>
 
-        {/* Stacked Enemy Frontline & Backline inside one wider panel */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 10, minWidth: 0 }}>
+        {/* Enemy Frontline & Backline (stacked on wide desktop, side-by-side below heroes on iPad portrait) */}
+        <div className="battlefield-enemies">
           {renderEnemyLane('ENEMY_FRONTLINE', 'Enemy Frontline', 'Blocks Melee from reaching Backline')}
           {renderEnemyLane('ENEMY_BACKLINE', 'Enemy Backline', 'Ranged & Spellcasters')}
         </div>
