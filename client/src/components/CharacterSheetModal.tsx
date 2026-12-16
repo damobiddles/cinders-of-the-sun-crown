@@ -1,11 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import {
+  MAX_HERO_HP_CAP,
+  MAX_STAT_CAP,
   PATH_CATALOG,
   RARITY_META,
   getAbilitySpellTier,
   getActiveZoneSynergy,
   getHeroACBreakdown,
   getHeroAllAbilities,
+  getHeroMasteryInfo,
   getHeroStat,
   getPendingMilestoneLevel,
   getSalvageYield,
@@ -16,6 +19,7 @@ import {
   type UtilityRelicId,
 } from '@four-zones/shared';
 import { HERO_PORTRAIT_GALLERY, getHeroPortrait } from '../assets/artMap.ts';
+import { HeartMeter } from './HeartMeter.tsx';
 import { downloadHeroJson } from '../utils/heroRoster.ts';
 import { ArrowRightLeft, Backpack, Download, Flame, FlaskConical, Pencil, Shield, Sparkles, Swords, Wand2, X } from 'lucide-react';
 
@@ -182,19 +186,46 @@ export const CharacterSheetModal: React.FC<Props> = ({
                   </button>
                 )}
               </h2>
-              <div style={{ fontSize: '0.82rem', color: '#cbd5e1', marginTop: 2 }}>
+              <div style={{ fontSize: '0.82rem', color: '#cbd5e1', marginTop: 4, display: 'flex', flexDirection: 'column', gap: 4 }}>
                 {(() => {
                   const acInfo = getHeroACBreakdown(hero);
+                  const mastery = getHeroMasteryInfo(hero);
                   return (
                     <>
-                      HP: <strong>{hero.hp}/{hero.maxHp}</strong> • AC:{' '}
-                      <strong>{acInfo.effectiveAc}</strong>
-                      {acInfo.overflowAc > 0 && (
-                        <span style={{ color: '#e3cea3', fontSize: '0.75rem' }}>
-                          {' '}(Cap 20 • +{acInfo.overflowHpBonus} Overflow HP)
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                        <HeartMeter hp={hero.hp} maxHp={hero.maxHp} variant="HERO" size={14} />
+                        {hero.maxHp >= MAX_HERO_HP_CAP && (
+                          <span className="badge" style={{ background: '#261f12', border: '1px solid #b89348', color: '#fef08a', fontSize: '0.64rem' }}>
+                            4 Hearts MAX
+                          </span>
+                        )}
+                        <span>
+                          AC: <strong>{acInfo.effectiveAc}</strong>
+                          {acInfo.overflowAc > 0 && (
+                            <span style={{ color: '#e3cea3', fontSize: '0.74rem' }}>
+                              {' '}(Cap 20 • +{acInfo.overflowHpBonus} Overflow HP)
+                            </span>
+                          )}
                         </span>
-                      )}
-                      {' '}• Zone: <strong>{hero.zone}</strong> • XP: <strong>{hero.xp ?? 0}/{hero.xpToNext ?? 100}</strong> • Gold: <strong style={{ color: '#fde047' }}>{hero.gold ?? 0}g</strong>
+                        {hero.crackedArmor && (
+                          <span className="badge" style={{ background: '#731a22', border: '1px solid #f87171', color: '#fecaca', fontSize: '0.66rem' }}>
+                            🛡 Armor Cracked (-3 AC — Repair at Town/Camp)
+                          </span>
+                        )}
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', fontSize: '0.78rem' }}>
+                        <span>Zone: <strong>{hero.zone}</strong></span>
+                        <span>• XP: <strong>{hero.xp ?? 0}/{hero.xpToNext ?? 100}</strong></span>
+                        <span>• Gold: <strong style={{ color: '#fde047' }}>{hero.gold ?? 0}g</strong></span>
+                        <span
+                          className="badge"
+                          style={{ background: '#1f1730', border: '1px solid #9268c7', color: '#e9d5ff', fontSize: '0.68rem' }}
+                          title={`ICRPG Nat 20 Mastery Track (Stat Cap +${MAX_STAT_CAP}, Passive Effort Cap +8): Roll Natural 20s to unlock 3 permanent Mastery Tiers!`}
+                        >
+                          ★ {mastery.label} • Nat 20s: {mastery.nat20Count}
+                          {mastery.nextTierAt ? `/${mastery.nextTierAt}` : ' (MAX)'}
+                        </span>
+                      </div>
                     </>
                   );
                 })()}

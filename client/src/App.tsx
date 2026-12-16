@@ -2077,6 +2077,7 @@ export default function App() {
             roundNumber={room.room.round}
             terrain={room.room.terrain}
             inTheDark={room.room.inTheDark}
+            roomTimer={room.room.roomTimer}
             bestiaryKills={room.overland?.bestiaryKills}
             activeHero={activeHero}
             activeEnemyId={activeEnemyId}
@@ -2113,6 +2114,12 @@ export default function App() {
                 { abilityId: abId, targetId: heroId },
                 (r: { ok: boolean; error?: string }) => showError(r?.error)
               );
+            }}
+            onUseRoomTreat={() => {
+              getSocket().emit('combat:useRoomTreat', (r: { ok: boolean; error?: string }) => {
+                if (r?.ok) soundEngine.playChoir();
+                showError(r?.error);
+              });
             }}
           />
           </div>

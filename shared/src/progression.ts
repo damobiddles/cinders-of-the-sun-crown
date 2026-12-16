@@ -699,7 +699,7 @@ export function applyClassPerkToHero(
   if (!hero.chosenPerks) hero.chosenPerks = [];
   hero.chosenPerks.push(perk.id);
   if (perk.maxHpBonus) {
-    hero.maxHp += perk.maxHpBonus;
+    hero.maxHp = Math.min(40, hero.maxHp + perk.maxHpBonus);
     hero.hp = Math.min(hero.maxHp, hero.hp + perk.maxHpBonus);
   }
   return { ok: true, perk };

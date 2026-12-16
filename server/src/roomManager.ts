@@ -71,6 +71,10 @@ import {
   pickSyncedBanter,
   playGhostDiceGame,
   rechargeHeroUtilityRelics,
+  repairHeroCrackedArmor,
+  buildRoomTimerForEncounter,
+  tickRoomTimerEndOfRound,
+  triggerRoomTreat,
   resolveHeroAbility,
   resolveRoomChoice,
   restoreHeroSpells,
@@ -120,6 +124,12 @@ function generateRoomCode(): string {
 }
 
 function buildTurnOrder(room: GameRoomState): TurnActorRef[] {
+  if (room.phase === 'COMBAT' && !room.room.roomTimer) {
+    room.room.roomTimer = buildRoomTimerForEncounter(
+      room.room.terrain,
+      room.enemies.some((e) => e.isBoss)
+    );
+  }
   const heroActors: TurnActorRef[] = room.heroes.map((h) => ({ side: 'HERO', id: h.id }));
   const enemyActors: TurnActorRef[] = room.enemies
     .filter((e) => e.hp > 0)
@@ -2124,6 +2134,16 @@ export class RoomManager {
   }
 
   private applyRoomHazard(room: GameRoomState): void {
+    // Tick ICRPG Master Edition visible d4 Room Timer (AC-bypassing Room Target Save on 0)
+    const timerEvt = tickRoomTimerEndOfRound({
+      room: room.room,
+      heroes: room.heroes,
+      round: room.room.round,
+    });
+    if (timerEvt) {
+      appendLog(room, timerEvt);
+    }
+
     const hz = room.room.hazard;
     if (!hz) return;
     if (room.room.round < hz.nextTriggerRound) return;
@@ -3061,6 +3081,7 @@ export class RoomManager {
       normalizeHeroVitals(room.heroes);
       const restoredSpells = restoreHeroSpells(room.heroes);
       const rechargedRelics = rechargeHeroUtilityRelics(room.heroes);
+      repairHeroCrackedArmor(room.heroes);
       const sName =
         room.overland.settlements[room.overland.activeSettlementId ?? '']?.name ?? 'Local Tavern';
       appendLog(room, {
@@ -3090,6 +3111,7 @@ export class RoomManager {
       const cleansed = cleanseHeroAilments(room.heroes);
       const restoredSpells = restoreHeroSpells(room.heroes);
       const rechargedRelics = rechargeHeroUtilityRelics(room.heroes);
+      repairHeroCrackedArmor(room.heroes);
       appendLog(room, {
         id: uid('evt'),
         timestamp: Date.now(),
@@ -4695,6 +4717,33 @@ export class RoomManager {
       targetId,
       enemies: room.enemies,
       room: room.room,
+      round: room.room.round,
+    });
+    if (!res.ok) return res;
+    appendLog(room, res.event);
+    this.checkEncounterOutcome(room);
+    saveCampaignToDisk(room);
+    return { ok: true, room, summary: res.event.summary };
+  }
+
+  useRoomTreat(
+    roomCode: string,
+    playerId: string
+  ): { ok: true; room: GameRoomState; summary: string } | { ok: false; reason: string } {
+    const room = this.getRoom(roomCode);
+    if (!room || room.phase !== 'COMBAT') return { ok: false, reason: 'Room Treats are used during combat.' };
+    const actor = room.turnOrder[room.activeTurnIndex];
+    if (!actor || actor.side !== 'HERO') return { ok: false, reason: 'Not a hero turn.' };
+    const hero = room.heroes.find((h) => h.id === actor.id);
+    if (!hero) return { ok: false, reason: 'Hero not found.' };
+    if (!this.canControlHero(room, playerId, hero.id)) {
+      return { ok: false, reason: 'You can only trigger Room Treats on your own character turn.' };
+    }
+    const res = triggerRoomTreat({
+      hero,
+      room: room.room,
+      heroes: room.heroes,
+      enemies: room.enemies,
       round: room.room.round,
     });
     if (!res.ok) return res;

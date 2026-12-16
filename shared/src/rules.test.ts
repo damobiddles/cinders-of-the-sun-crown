@@ -112,9 +112,17 @@ import {
   moveHeroToZone,
   movePartyToHex,
   playGhostDiceGame,
+  MAX_HERO_HP_CAP,
+  MAX_STAT_CAP,
   PARTY_DUO_PERKS,
+  buildRoomTimerForEncounter,
   evaluateDuoPerkModifiers,
   getActivePartyDuoPerks,
+  getHeroCritThreshold,
+  getHeroMasteryInfo,
+  repairHeroCrackedArmor,
+  tickRoomTimerEndOfRound,
+  triggerRoomTreat,
   resolveEnemyAttack,
   resolveHeroAbility,
   tickEnemyStartOfTurn,
@@ -2834,5 +2842,111 @@ describe('Four Zones & ICRPG Rules Engine', () => {
       assert.ok(res.events[0].summary.includes('Cinder-Tempered Steel'), 'Combat summary reports Duo Boon');
       assert.ok(res.events[0].summary.includes('OIL IGNITED'), 'Cinder-Tempered Steel detonates Oil on melee hit');
     }
+  });
+
+  it('enforces ICRPG Master Edition Option C: Bounded Math caps, Nat 20 Mastery, Splinter Shield, Heavy Stun & Three Ts Room Timers', () => {
+    const tank = createHeroFromDraft({ name: 'Bram', classId: 'WARRIOR', bonusStat1: 'STR', bonusStat2: 'CON', isAiCompanion: false, startingLootId: 'bulwark_buckler' }, 'p1');
+    tank.stats.STR = 14;
+    assert.equal(getHeroStat(tank, 'STR'), MAX_STAT_CAP, 'Stats cap strictly at +10');
+
+    // 4-Heart (40 HP) ceiling
+    tank.maxHp = 48;
+    tank.hp = 48;
+    syncHeroAcOverflowHp(tank);
+    assert.equal(tank.maxHp, MAX_HERO_HP_CAP, 'Hero Max HP caps at 40 HP (4 Hearts)');
+    assert.equal(tank.hp, MAX_HERO_HP_CAP);
+
+    // Nat 20 Mastery Track (5 / 10 / 15)
+    tank.nat20Count = 10;
+    const mastery = getHeroMasteryInfo(tank);
+    assert.equal(mastery.tier, 2);
+    assert.equal(mastery.effortBonus, 1);
+    assert.equal(mastery.crit19, true);
+    assert.equal(getHeroCritThreshold(tank), 19, 'Mastery Tier II unlocks Crit 19+');
+
+    // Splinter Shield / Crack Armor clutch save on lethal blow
+    tank.hp = 3;
+    tank.armorBonus = 3;
+    const ogre: Enemy = {
+      id: 'ogre_1',
+      name: 'Crypt Ogre',
+      family: 'GREENSKIN',
+      zone: 'ENEMY_FRONTLINE',
+      hp: 30,
+      maxHp: 30,
+      hearts: 3,
+      attackBonus: 8,
+      damageBonus: 6,
+      effortDie: 8,
+      attackKind: 'MELEE',
+      intent: 'Greatclub',
+    };
+    const acBefore = getEffectiveAC(tank);
+    const hitRes = resolveEnemyAttack({
+      enemy: ogre,
+      targetHero: tank,
+      heroes: [tank],
+      round: 1,
+      rng: () => 0.9,
+    });
+    assert.equal(hitRes.ok, true);
+    assert.equal(tank.crackedArmor, true, 'Lethal hit cracks intact armor instead of downing hero');
+    assert.equal(tank.hp, 1, 'Hero survives lethal blow at 1 HP');
+    assert.equal(getEffectiveAC(tank), acBefore - 3, 'Cracked armor reduces AC by 3 until repaired');
+    assert.equal(repairHeroCrackedArmor([tank]), 1);
+    assert.equal(tank.crackedArmor, false);
+
+    // Heavy Effort (10+) Stun + enemy turn skip + 2-round stun immunity
+    tank.hp = 30;
+    tank.zone = 'FORWARD';
+    tank.actionRemaining = 1;
+    const melee = tank.abilities.find((a) => a.kind === 'MELEE')!;
+    const stunAtk = resolveHeroAbility({
+      hero: tank,
+      abilityId: melee.id,
+      targetId: ogre.id,
+      heroes: [tank],
+      enemies: [ogre],
+      roomTarget: 10,
+      round: 1,
+      rng: () => 0.99, // Nat 20 + high d12 effort -> 10+ DMG -> STUN!
+    });
+    assert.equal(stunAtk.ok, true);
+    assert.equal(ogre.stunnedRounds, 1, 'Heavy 10+ Effort stuns non-boss enemy for 1 round');
+    assert.equal(ogre.stunImmuneRounds, 2, 'Sets 2-round stun immunity');
+    const aiEvts = runEnemyAiTurn({ enemy: ogre, heroes: [tank], allEnemies: [ogre], round: 2 });
+    assert.ok(aiEvts.some((e) => e.summary.includes('STUNNED')), 'Stunned enemy skips its turn');
+    assert.equal(ogre.stunnedRounds, 0);
+
+    // The Three T's: Visible d4 Room Timer, AC-Bypassing Room Save & Interactive Treat
+    const timer = buildRoomTimerForEncounter('CAVE_PEAKS', false, () => 0.5);
+    const combatRoom = {
+      roomIndex: 0,
+      totalRooms: 3,
+      name: 'Sunken Vault',
+      subtitle: 'Test',
+      targetNumber: 15,
+      round: 1,
+      hazard: null,
+      roomTimer: timer,
+    };
+    timer.roundsLeft = 1;
+    const hpBeforeSave = tank.hp;
+    const timerEvt = tickRoomTimerEndOfRound({ room: combatRoom, heroes: [tank], round: 2, rng: () => 0.05 });
+    assert.ok(timerEvt && timerEvt.summary.includes('ROOM TIMER HIT 0'), 'Timer fires AC-bypassing Room Target Save at 0');
+    assert.ok(tank.hp < hpBeforeSave, 'Failed Room Save damages even high-AC tank');
+    assert.equal(timer.roundsLeft, timer.maxRounds, 'Timer resets after firing');
+
+    tank.actionRemaining = 1;
+    const treatRes = triggerRoomTreat({
+      hero: tank,
+      room: combatRoom,
+      heroes: [tank],
+      enemies: [ogre],
+      round: 2,
+      rng: () => 0.95,
+    });
+    assert.equal(treatRes.ok, true);
+    assert.equal(timer.treat.used, true, 'Room Treat marks as used on success');
   });
 });

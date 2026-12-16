@@ -1100,6 +1100,17 @@ io.on('connection', (socket) => {
   );
 
   socket.on(
+    'combat:useRoomTreat',
+    (cb?: (r: { ok: boolean; summary?: string; error?: string }) => void) => {
+      if (!boundRoom || !boundPlayerId) return;
+      const res = rooms.useRoomTreat(boundRoom, boundPlayerId);
+      if (!res.ok) return cb?.({ ok: false, error: res.reason });
+      cb?.({ ok: true, summary: res.summary });
+      broadcastAndScheduleAi(res.room.roomCode);
+    }
+  );
+
+  socket.on(
     'hero:equipRelic',
     (
       payload: { heroId: string; relicId: string },

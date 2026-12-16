@@ -435,7 +435,16 @@ export function makeWildCamp(params: {
   }
   if (sharpeners > 0) {
     overland.campSharpenedFights = Math.max(overland.campSharpenedFights ?? 0, 2);
-    roleNotes.push(`🔨 Sharpen & Mend (+1 Effort for next 2 fights)`);
+    let mendedCount = 0;
+    for (const h of heroes) {
+      if (h.crackedArmor) {
+        h.crackedArmor = false;
+        mendedCount += 1;
+      }
+    }
+    roleNotes.push(
+      `🔨 Sharpen & Mend (+1 Effort for next 2 fights${mendedCount > 0 ? ` • Repaired ${mendedCount} Cracked Armor` : ''})`
+    );
   }
 
   let bonusXp = 0;

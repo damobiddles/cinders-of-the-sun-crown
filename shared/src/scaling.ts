@@ -63,7 +63,7 @@ export function awardHeroXp(
     hero.xp -= hero.xpToNext;
     hero.level += 1;
     hero.xpToNext = hero.level * 100;
-    hero.maxHp += 2;
+    hero.maxHp = Math.min(40, hero.maxHp + 2);
     hero.hp = Math.min(hero.maxHp, hero.hp + 2);
 
     // +1 Stat every even level (alternating primary & secondary, capped cleanly)

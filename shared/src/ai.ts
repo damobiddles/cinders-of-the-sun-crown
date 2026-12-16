@@ -50,6 +50,26 @@ export function runEnemyAiTurn(params: {
     return events;
   }
 
+  // 0b. Stunned by ICRPG Heavy Effort (10+): enemy recovers and loses its turn!
+  if ((enemy.stunnedRounds ?? 0) > 0) {
+    enemy.stunnedRounds = Math.max(0, (enemy.stunnedRounds ?? 1) - 1);
+    enemy.telegraphedStrike = undefined;
+    events.push({
+      id: `evt_stun_${round}_${enemy.id}`,
+      timestamp: Date.now(),
+      round,
+      actorId: enemy.id,
+      actorName: enemy.name,
+      actorSide: 'ENEMY',
+      vfxKind: 'SUPPORT',
+      summary: `💫 ${enemy.name} is STUNNED from a heavy blow and loses its turn!`,
+    });
+    return events;
+  }
+  if ((enemy.stunImmuneRounds ?? 0) > 0) {
+    enemy.stunImmuneRounds = Math.max(0, (enemy.stunImmuneRounds ?? 1) - 1);
+  }
+
   // 1. If this enemy wound up a Telegraphed Zone Strike last turn, unleash it now!
   if (enemy.telegraphedStrike) {
     const unleashed = resolveTelegraphedStrike({ enemy, heroes, round, rng });

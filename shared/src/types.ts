@@ -262,6 +262,10 @@ export interface Hero {
   webbedRounds?: number;
   /** Guard-Broken by a heavy foe (-2 AC for remaining rounds) */
   armorBreakRounds?: number;
+  /** ICRPG Gear Vulnerability / Splinter Shield: Armor cracked (-3 AC) until repaired at Town or Camp */
+  crackedArmor?: boolean;
+  /** ICRPG Master Edition Nat 20 Mastery Track (every 5 Nat 20s unlocks 1 Mastery Tier, max 3 Tiers) */
+  nat20Count?: number;
   /** Hexed by an enemy caster (-2 on d20 rolls for remaining rounds) */
   hexedPenaltyRounds?: number;
   /** Tracked bonus Max HP currently applied from AC overflow above the permanent cap (20) */
@@ -329,6 +333,10 @@ export interface Enemy {
   oiledRounds?: number;
   /** Frozen by Frost Salt: skips next attack OR shatters on next hit for +5 bonus DMG & EXPOSED */
   frozenRounds?: number;
+  /** ICRPG Heavy Effort (10+) Stun: skips next turn */
+  stunnedRounds?: number;
+  /** Remaining rounds of stun immunity after being stunned */
+  stunImmuneRounds?: number;
   /** Telegraphed heavy zone attack winding up for the enemy's next turn (dodge out or Stagger to interrupt!) */
   telegraphedStrike?: {
     targetZone: PlayerZone;
@@ -346,6 +354,28 @@ export interface RoomHazard {
   damage: number;
 }
 
+export interface RoomTreatState {
+  id: string;
+  name: string;
+  icon: string;
+  stat: StatKey;
+  description: string;
+  effectKind: 'OIL_FRONTLINE' | 'DAMAGE_ALL_FOES' | 'HEAL_PARTY' | 'EXPOSE_ALL_FOES';
+  used: boolean;
+}
+
+export interface RoomTimerState {
+  /** Visible ICRPG d4 countdown die (ticks down at end of each round; fires Threat at 0 then resets) */
+  roundsLeft: number;
+  maxRounds: number;
+  threatName: string;
+  threatIcon: string;
+  threatSaveStat: StatKey;
+  threatDamage: number;
+  threatDescription: string;
+  treat: RoomTreatState;
+}
+
 export interface DungeonRoomState {
   roomIndex: number; // 0, 1, 2
   totalRooms: number;
@@ -354,6 +384,8 @@ export interface DungeonRoomState {
   targetNumber: number;
   round: number;
   hazard: RoomHazard | null;
+  /** ICRPG Master Edition "Three T's": Visible d4 Room Timer, AC-bypassing Room Save Threat & Interactive Treat */
+  roomTimer?: RoomTimerState;
   /** Active battlefield biome terrain driving live combat modifiers */
   terrain?: TerrainType;
   /** True when the party entered combat with 0 Supplies/Torches (-1 Atk) */

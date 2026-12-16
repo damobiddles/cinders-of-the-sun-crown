@@ -21,10 +21,12 @@ import {
   type EnemyZone,
   type Hero,
   type PlayerZone,
+  type RoomTimerState,
   type TerrainType,
 } from '@four-zones/shared';
 import { Heart, Shield, Skull, Swords, Crosshair, AlertTriangle } from 'lucide-react';
 import { UnitEmblem } from './UnitEmblem.tsx';
+import { HeartMeter } from './HeartMeter.tsx';
 import { getEnemyPortrait, getHeroPortrait, getRoomBackdrop } from '../assets/artMap.ts';
 
 export interface FloatingPopup {
@@ -51,6 +53,7 @@ interface Props {
   roundNumber?: number;
   terrain?: TerrainType;
   inTheDark?: boolean;
+  roomTimer?: RoomTimerState;
   bestiaryKills?: Record<string, number>;
   activeHero: Hero | null;
   activeEnemyId: string | null;
@@ -64,6 +67,7 @@ interface Props {
   onMoveToZone: (zone: PlayerZone) => void;
   onTargetEnemy: (enemyId: string) => void;
   onTargetAlly: (heroId: string) => void;
+  onUseRoomTreat?: () => void;
 }
 
 const ZONE_CLASS: Record<PlayerZone, string> = {
@@ -80,6 +84,7 @@ export const BattlefieldBoard: React.FC<Props> = React.memo(({
   roundNumber = 1,
   terrain,
   inTheDark = false,
+  roomTimer,
   bestiaryKills,
   activeHero,
   activeEnemyId,
@@ -93,6 +98,7 @@ export const BattlefieldBoard: React.FC<Props> = React.memo(({
   onMoveToZone,
   onTargetEnemy,
   onTargetAlly,
+  onUseRoomTreat,
 }) => {
   const boardRef = useRef<HTMLDivElement | null>(null);
   const [hoveredEnemyId, setHoveredEnemyId] = useState<string | null>(null);
@@ -320,6 +326,18 @@ export const BattlefieldBoard: React.FC<Props> = React.memo(({
           </span>
         </div>
 
+        <div style={{ marginBottom: 4, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, flexWrap: 'wrap' }}>
+          <HeartMeter hp={h.hp} maxHp={h.maxHp} variant="HERO" size={12} showNumbers={false} />
+          {h.crackedArmor && (
+            <span
+              className="badge"
+              style={{ background: '#731a22', border: '1px solid #f87171', color: '#fecaca', fontSize: '0.6rem', padding: '1px 5px' }}
+              title="Armor Cracked (-3 AC from surviving a lethal blow — repair at Town or Camp)"
+            >
+              🛡 Cracked -3 AC
+            </span>
+          )}
+        </div>
         <div className="hp-bar-track" aria-hidden="true">
           <div
             className="hp-bar-fill hero"
@@ -715,6 +733,18 @@ export const BattlefieldBoard: React.FC<Props> = React.memo(({
                     })()}
                   </div>
                 )}
+                <div style={{ marginBottom: 4, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, flexWrap: 'wrap' }}>
+                  <HeartMeter hp={e.hp} maxHp={e.maxHp} variant="ENEMY" size={12} showNumbers={false} />
+                  {(e.stunnedRounds ?? 0) > 0 && (
+                    <span
+                      className="badge"
+                      style={{ background: '#3a2b12', border: '1px solid #b89348', color: '#fef08a', fontSize: '0.6rem', padding: '1px 5px' }}
+                      title="Stunned by a heavy 10+ Effort blow — loses next turn!"
+                    >
+                      💫 STUNNED
+                    </span>
+                  )}
+                </div>
                 <div className="hp-bar-track" aria-hidden="true">
                   <div
                     className="hp-bar-fill enemy"
@@ -902,6 +932,77 @@ export const BattlefieldBoard: React.FC<Props> = React.memo(({
           </div>
         );
       })()}
+
+      {roomTimer && (
+        <div
+          style={{
+            position: 'relative',
+            zIndex: 2,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: 8,
+            padding: '6px 10px',
+            marginBottom: 8,
+            borderRadius: 4,
+            backgroundColor: roomTimer.roundsLeft <= 1 ? '#291015' : 'rgba(17, 15, 25, 0.94)',
+            border: `1px solid ${roomTimer.roundsLeft <= 1 ? '#e36872' : '#4a3d2b'}`,
+            fontSize: '0.73rem',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <span
+              className="badge"
+              style={{
+                backgroundColor: roomTimer.roundsLeft <= 1 ? '#731a22' : '#2a1d3d',
+                border: `1px solid ${roomTimer.roundsLeft <= 1 ? '#f87171' : '#b89348'}`,
+                color: roomTimer.roundsLeft <= 1 ? '#fecaca' : '#fef08a',
+                fontWeight: 800,
+                fontSize: '0.7rem',
+                padding: '2px 8px',
+                borderRadius: 2,
+              }}
+              title={`ICRPG d4 Room Timer: ticks down every round. At 0, triggers ${roomTimer.threatName}!`}
+            >
+              ⏱ d4 Timer: {roomTimer.roundsLeft}/{roomTimer.maxRounds}
+            </span>
+            <span style={{ color: '#e3cea3', fontWeight: 700 }}>
+              {roomTimer.threatIcon} {roomTimer.threatName}
+            </span>
+            <span style={{ color: '#cbd5e1' }}>
+              ({roomTimer.threatSaveStat} Save vs TN {roomTarget} — ignores AC)
+            </span>
+          </div>
+
+          {onUseRoomTreat && (
+            <button
+              type="button"
+              className={`btn ${roomTimer.treat.used ? '' : 'btn-gold'}`}
+              disabled={
+                roomTimer.treat.used ||
+                !canControlActive ||
+                !activeHero ||
+                activeHero.actionRemaining <= 0 ||
+                activeHero.hp <= 0
+              }
+              onClick={onUseRoomTreat}
+              style={{
+                padding: '4px 10px',
+                minHeight: 28,
+                fontSize: '0.72rem',
+                opacity: roomTimer.treat.used ? 0.55 : 1,
+              }}
+              title={roomTimer.treat.description}
+            >
+              {roomTimer.treat.icon}{' '}
+              {roomTimer.treat.used
+                ? `${roomTimer.treat.name} (Used)`
+                : `${roomTimer.treat.name} [${roomTimer.treat.stat}]`}
+            </button>
+          )}
+        </div>
+      )}
 
       {(() => {
         const activeDuos = getActivePartyDuoPerks(heroes);

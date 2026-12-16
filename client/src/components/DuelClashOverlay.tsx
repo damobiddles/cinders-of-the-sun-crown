@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { CombatEvent, Enemy, Hero } from '@four-zones/shared';
 import { getEnemyPortrait, getHeroPortrait } from '../assets/artMap.ts';
 import { Dice3DOverlay } from './Dice3DOverlay.tsx';
+import { HeartMeter } from './HeartMeter.tsx';
 import { soundEngine } from '../audio/soundEngine.ts';
 import { getServerNow } from '../socket.ts';
 import { ArrowRight, Dices, Shield, Skull, Sparkles, Swords } from 'lucide-react';
@@ -436,8 +437,8 @@ export const DuelClashOverlay: React.FC<Props> = ({
                   {leftZoneLabel}
                 </div>
               )}
-              <div style={{ fontSize: 'var(--text-sm)', color: '#cbd5e1', marginTop: 2 }}>
-                HP {Math.max(0, shownLeftHp)}/{leftMaxHp}
+              <div style={{ marginTop: 4, marginBottom: 4, display: 'flex', justifyContent: 'center' }}>
+                <HeartMeter hp={shownLeftHp} maxHp={leftMaxHp} variant={isHeroAttack ? 'HERO' : 'ENEMY'} size={13} />
               </div>
               <div className="hp-bar-track" aria-hidden="true">
                 <div
@@ -815,8 +816,8 @@ export const DuelClashOverlay: React.FC<Props> = ({
                   {rightZoneLabel}
                 </div>
               )}
-              <div style={{ fontSize: 'var(--text-sm)', color: targetDown ? '#fca5a5' : '#cbd5e1', marginTop: 2 }}>
-                HP {Math.max(0, rightDisplayHp)}/{rightMaxHp}
+              <div style={{ marginTop: 4, marginBottom: 4, display: 'flex', justifyContent: 'center' }}>
+                <HeartMeter hp={rightDisplayHp} maxHp={rightMaxHp} variant={isHeroAttack ? 'ENEMY' : 'HERO'} size={13} />
               </div>
               <div className="hp-bar-track" aria-hidden="true">
                 <div

@@ -353,12 +353,68 @@ export function getHeroAllAbilities(hero: Hero): Ability[] {
   ];
 }
 
+/** ICRPG Master Edition Bounded Math Ceilings */
+export const MAX_STAT_CAP = 10;
+export const MAX_ATTEMPT_BONUS_CAP = 10;
+export const MAX_PASSIVE_EFFORT_CAP = 8;
+export const MAX_TACTICAL_COMBO_DMG_CAP = 6;
+export const MAX_HERO_HP_CAP = 40; // 4 ICRPG Hearts (1 Heart = 10 HP)
+export const NAT20_PER_MASTERY_TIER = 5;
+
+export interface HeroMasteryInfo {
+  nat20Count: number;
+  tier: 0 | 1 | 2 | 3;
+  nextTierAt: number | null;
+  progressInTier: number;
+  effortBonus: number;
+  crit19: boolean;
+  saveBonus: number;
+  label: string;
+}
+
+export function getHeroMasteryInfo(hero: Hero): HeroMasteryInfo {
+  const nat20Count = Math.max(0, hero.nat20Count ?? 0);
+  const tier = Math.min(3, Math.floor(nat20Count / NAT20_PER_MASTERY_TIER)) as 0 | 1 | 2 | 3;
+  const nextTierAt = tier < 3 ? (tier + 1) * NAT20_PER_MASTERY_TIER : null;
+  const progressInTier = tier < 3 ? nat20Count % NAT20_PER_MASTERY_TIER : NAT20_PER_MASTERY_TIER;
+  const label =
+    tier === 3
+      ? 'Master III (Legend)'
+      : tier === 2
+        ? 'Master II (Keen 19+)'
+        : tier === 1
+          ? 'Master I (+1 Effort)'
+          : 'Initiate';
+  return {
+    nat20Count,
+    tier,
+    nextTierAt,
+    progressInTier,
+    effortBonus: tier >= 1 ? 1 : 0,
+    crit19: tier >= 2,
+    saveBonus: tier >= 3 ? 2 : 0,
+    label,
+  };
+}
+
+export function repairHeroCrackedArmor(heroes: Hero[]): number {
+  let repaired = 0;
+  for (const h of heroes) {
+    if (h.crackedArmor) {
+      h.crackedArmor = false;
+      repaired += 1;
+    }
+  }
+  return repaired;
+}
+
 export function getHeroCritThreshold(hero: Hero, realmBlessings?: ActiveRealmBlessings): number {
   const allGear = [...hero.loot, ...(hero.pathItems ?? [])];
   const gearMin = allGear.reduce((min, item) => Math.min(min, item.critThreshold ?? 20), 20);
   const perkMin = getHeroPerks(hero).reduce((min, p) => Math.min(min, p.critThreshold ?? 20), 20);
   const realmMin = realmBlessings?.crit19 ? 19 : 20;
-  return Math.min(gearMin, perkMin, realmMin);
+  const masteryMin = getHeroMasteryInfo(hero).crit19 ? 19 : 20;
+  return Math.min(gearMin, perkMin, realmMin, masteryMin);
 }
 
 export function getHeroLifesteal(hero: Hero): number {
@@ -380,7 +436,8 @@ export function getHeroStat(hero: Hero, stat: StatKey): number {
         (hero.darkCurse.kind === 'VAMPIRE' && stat === 'DEX' ? 2 : 0)
       : 0;
   const boonBonus = (hero.boons ?? []).reduce((sum, b) => sum + (b.statBonuses?.[stat] ?? 0), 0);
-  return hero.stats[stat] + lootBonus + perkBonus + curseBonus + boonBonus;
+  const raw = hero.stats[stat] + lootBonus + perkBonus + curseBonus + boonBonus;
+  return Math.min(MAX_STAT_CAP, raw);
 }
 
 export function getActiveZoneSynergy(hero: Hero): string | null {
@@ -459,7 +516,8 @@ export function getHeroACBreakdown(
   const overflowHpBonus = overflowAc * 2;
   const withTemp = Math.min(TEMP_AC_CAP, cappedPermanentAc + (hero.tempAcBonus ?? 0));
   const armorBreakPenalty = (hero.armorBreakRounds ?? 0) > 0 ? 2 : 0;
-  const effectiveAc = Math.max(5, withTemp - armorBreakPenalty);
+  const crackedArmorPenalty = hero.crackedArmor ? 3 : 0;
+  const effectiveAc = Math.max(5, withTemp - armorBreakPenalty - crackedArmorPenalty);
 
   return {
     rawPermanentAc,
@@ -479,13 +537,16 @@ export function syncHeroAcOverflowHp(hero: Hero, realmBlessings?: ActiveRealmBle
   const prev = hero.appliedAcOverflowHp ?? 0;
   const delta = overflowHpBonus - prev;
   if (delta !== 0) {
-    hero.maxHp = Math.max(6, hero.maxHp + delta);
+    hero.maxHp = Math.min(MAX_HERO_HP_CAP, Math.max(6, hero.maxHp + delta));
     if (delta > 0 && !hero.isDead && hero.hp > 0) {
       hero.hp = Math.min(hero.maxHp, hero.hp + delta);
     } else if (hero.hp > hero.maxHp) {
       hero.hp = hero.maxHp;
     }
     hero.appliedAcOverflowHp = overflowHpBonus;
+  } else if (hero.maxHp > MAX_HERO_HP_CAP) {
+    hero.maxHp = MAX_HERO_HP_CAP;
+    hero.hp = Math.min(hero.hp, hero.maxHp);
   }
   return overflowHpBonus;
 }
@@ -679,7 +740,20 @@ function getHeroEffortBonus(
       ? 1
       : 0;
   const frostPenalty = hero.ailments?.includes('FROST_CHILL') ? 1 : 0;
-  return lootSum + perkSum + realmEffort + pathMastery + boonEffort + werewolfMelee + (hero.effortBonusLevel ?? 0) + rangerSynergy + clericSynergy - frostPenalty;
+  const masteryEffort = getHeroMasteryInfo(hero).effortBonus;
+  const raw =
+    lootSum +
+    perkSum +
+    realmEffort +
+    pathMastery +
+    boonEffort +
+    werewolfMelee +
+    (hero.effortBonusLevel ?? 0) +
+    rangerSynergy +
+    clericSynergy +
+    masteryEffort -
+    frostPenalty;
+  return Math.min(MAX_PASSIVE_EFFORT_CAP, raw);
 }
 
 export interface BestiaryMasteryInfo {
@@ -1340,14 +1414,17 @@ export function resolveHeroAbility(params: {
   const clericVsUndead = hero.classId === 'CLERIC' && target.family === 'UNDEAD';
   const huntedPayoff = (target.huntedRounds ?? 0) > 0 && hero.classId !== 'RANGER';
   const duoMods = evaluateDuoPerkModifiers(hero, ability, target, heroes);
+  const cappedPassiveAtk = Math.min(MAX_ATTEMPT_BONUS_CAP, statBonus + (targetMastery?.atkBonus ?? 0));
   const effectiveStatBonus =
-    statBonus +
-    (targetMastery?.atkBonus ?? 0) +
+    cappedPassiveAtk +
     (clericVsUndead ? 2 : 0) +
     (huntedPayoff ? 2 : 0) +
     duoMods.atkBonus;
 
   const d20 = rollDie(20, rng);
+  if (d20 === 20) {
+    hero.nat20Count = (hero.nat20Count ?? 0) + 1;
+  }
   const baseCritThresh = getHeroCritThreshold(hero, realmBlessings);
   const effectiveCritThresh = duoMods.critThresholdOverride
     ? Math.min(baseCritThresh, duoMods.critThresholdOverride)
@@ -1410,20 +1487,26 @@ export function resolveHeroAbility(params: {
   const hexConsecrate = (target.hexedRounds ?? 0) > 0 && hero.classId === 'CLERIC';
   const comboBonusDmg = (sunderShatter ? 4 : 0) + (hexConsecrate ? 4 : 0);
 
+  // Two-Bucket ICRPG Effort Cap: Passive <= +8, Active Tactical Combos <= +6
+  const passiveEffortTotal = Math.min(
+    MAX_PASSIVE_EFFORT_CAP,
+    getHeroEffortBonus(hero, ability.kind, realmBlessings) +
+      (ability.bonusDamage ?? 0) +
+      perkZoneDmg +
+      terrainEffortBonus +
+      (targetMastery?.dmgBonus ?? 0) +
+      zoneDmgMod
+  );
+  const tacticalComboTotal = Math.min(
+    MAX_TACTICAL_COMBO_DMG_CAP,
+    exposedPayoff + perkExecDmg + comboBonusDmg + duoMods.dmgBonus + (clericVsUndead ? 3 : 0)
+  );
+
   const dmg = Math.max(
     1,
     effortRoll +
-      getHeroEffortBonus(hero, ability.kind, realmBlessings) +
-      (ability.bonusDamage ?? 0) +
-      exposedPayoff +
-      perkZoneDmg +
-      perkExecDmg +
-      terrainEffortBonus +
-      (targetMastery?.dmgBonus ?? 0) +
-      (clericVsUndead ? 3 : 0) +
-      comboBonusDmg +
-      duoMods.dmgBonus +
-      zoneDmgMod +
+      passiveEffortTotal +
+      tacticalComboTotal +
       extraEffort -
       (target.affix === 'ARMORED' ? 1 : 0)
   );
@@ -1493,6 +1576,19 @@ export function resolveHeroAbility(params: {
   } else if (target.hp === 0) {
     target.telegraphedStrike = undefined;
     target.exposedRounds = 0;
+  }
+
+  // ICRPG Heavy Effort (10+) Stun on Melee strikes against non-Boss foes (with 2-round stun immunity)
+  if (
+    ability.kind === 'MELEE' &&
+    !target.isBoss &&
+    target.hp > 0 &&
+    dmg >= 10 &&
+    (target.stunImmuneRounds ?? 0) <= 0
+  ) {
+    target.stunnedRounds = 1;
+    target.stunImmuneRounds = 2;
+    statusTags.push('💫 STUNNED (10+ Effort!)');
   }
 
   const isFireStrike =
@@ -2454,12 +2550,26 @@ export function resolveEnemyAttack(params: {
   const packDmgBonus = packFrenzyActive ? 2 : 0;
   const terrainEnemyDmg = terrain === 'SWAMP' && traits.includes('POISON') ? 1 : 0;
   const dmg = Math.max(1, effortRoll + enemy.damageBonus + enragedBonus + packDmgBonus + terrainEnemyDmg);
-  targetHero.hp = Math.max(0, targetHero.hp - dmg);
-  if (targetHero.hp === 0 && targetHero.dyingTimer === null) {
-    targetHero.dyingTimer = rollDie(4, rng);
+  const hasIntactArmor =
+    !targetHero.crackedArmor &&
+    (targetHero.armorBonus > 0 || targetHero.loot.some((i) => (i.acBonus ?? 0) > 0));
+  let armorSplintered = false;
+  if (targetHero.hp > 0 && targetHero.hp - dmg <= 0 && hasIntactArmor) {
+    // ICRPG / OSR "Splinter Shield / Crack Armor": sacrifice armor integrity (-3 AC) to survive a lethal blow at 1 HP!
+    targetHero.crackedArmor = true;
+    targetHero.hp = 1;
+    armorSplintered = true;
+  } else {
+    targetHero.hp = Math.max(0, targetHero.hp - dmg);
+    if (targetHero.hp === 0 && targetHero.dyingTimer === null) {
+      targetHero.dyingTimer = rollDie(4, rng);
+    }
   }
 
   const traitNotes: string[] = [];
+  if (armorSplintered) {
+    traitNotes.push('🛡 ARMOR CRACKED (-3 AC) — SURVIVED AT 1 HP!');
+  }
   if (packFrenzyActive) traitNotes.push('Pack Frenzy');
   if (traits.includes('BLEED') && targetHero.hp > 0) {
     targetHero.bleedRounds = Math.max(targetHero.bleedRounds ?? 0, 2);
