@@ -1125,7 +1125,17 @@ export class RoomManager {
         // Pure ICRPG Milestone Moments (p. 75): Only Roaming Bosses grant a Heroic Feat; roadside fights award Gold & Loot!
         const overlandFeats = room.enemies.some((e) => e.isBoss) ? 1 : 0;
         const heroSummaries = this.grantVictoryRewards(room, overlandFeats, goldGain);
-        const downedOnOverlandWin = room.heroes.filter((h) => h.hp <= 0 || h.isUnconscious);
+        // Stabilized heroes survive Victory at 1 HP; unstabilized downed (non-dead) heroes roll the d12 Fate Die!
+        for (const h of room.heroes) {
+          if (!h.isDead && h.hp <= 0 && h.isStabilized) {
+            h.hp = 1;
+            h.dyingTimer = null;
+            h.isStabilized = false;
+          }
+        }
+        const downedOnOverlandWin = room.heroes.filter(
+          (h) => !h.isDead && (h.hp <= 0 || h.isUnconscious)
+        );
         for (const h of room.heroes) {
           if (h.isDead || h.hp <= 0 || h.isUnconscious) continue;
           h.hp = Math.min(h.maxHp, h.hp + 2);
@@ -1450,7 +1460,16 @@ export class RoomManager {
         };
 
         room.phase = 'LOOT_DRAFT';
-        const downedOnDungeonWin = room.heroes.filter((h) => h.hp <= 0 || h.isUnconscious);
+        for (const h of room.heroes) {
+          if (!h.isDead && h.hp <= 0 && h.isStabilized) {
+            h.hp = 1;
+            h.dyingTimer = null;
+            h.isStabilized = false;
+          }
+        }
+        const downedOnDungeonWin = room.heroes.filter(
+          (h) => !h.isDead && (h.hp <= 0 || h.isUnconscious)
+        );
         for (const h of room.heroes) {
           if (h.isDead || h.hp <= 0 || h.isUnconscious) continue;
           h.hp = Math.min(h.maxHp, h.hp + 3);
