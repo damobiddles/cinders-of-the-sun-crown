@@ -165,7 +165,9 @@ export const BattlefieldBoard: React.FC<Props> = React.memo(({
       escalation +
       momentum +
       (mastery?.atkBonus ?? 0) +
-      (inTheDark ? -1 : 0) +
+      (inTheDark ? -2 : 0) +
+      (activeHero.classId === 'CLERIC' && enemy.family === 'UNDEAD' ? 2 : 0) +
+      ((enemy.huntedRounds ?? 0) > 0 && activeHero.classId !== 'RANGER' ? 2 : 0) +
       (activeHero.classId === 'MAGE' &&
       activeHero.zone === 'RANGED' &&
       effectiveEnemyAbility.kind === 'RANGED_SPELL'
@@ -566,8 +568,41 @@ export const BattlefieldBoard: React.FC<Props> = React.memo(({
                   <span style={{ flexShrink: 0 }}>{e.hp}/{e.maxHp}</span>
                   <span style={{ fontSize: 'var(--text-xs)', color: '#cbd5e1', fontWeight: 500, overflowWrap: 'anywhere', textAlign: 'right' }}>{e.intent}</span>
                 </div>
-                {((e.traits && e.traits.length > 0) || hasZoneAoE || e.telegraphedStrike || (e.exposedRounds ?? 0) > 0) && (
+                {((e.traits && e.traits.length > 0) ||
+                  hasZoneAoE ||
+                  e.telegraphedStrike ||
+                  (e.exposedRounds ?? 0) > 0 ||
+                  (e.sunderedRounds ?? 0) > 0 ||
+                  (e.hexedRounds ?? 0) > 0 ||
+                  (e.huntedRounds ?? 0) > 0) && (
                   <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginTop: 5 }}>
+                    {(e.sunderedRounds ?? 0) > 0 && (
+                      <span
+                        className="badge"
+                        title="CO-OP COMBO PRIMER (Warrior): Next Ranger or Mage hit triggers SHATTER (+4 DMG + 2 lane splash)!"
+                        style={{ background: '#3b2416', border: '1px solid #d97706', color: '#fde68a', fontSize: '0.66rem' }}
+                      >
+                        ⚔ SUNDERED
+                      </span>
+                    )}
+                    {(e.hexedRounds ?? 0) > 0 && (
+                      <span
+                        className="badge"
+                        title="CO-OP COMBO PRIMER (Mage): Next Cleric hit triggers CONSECRATE (+4 Radiant DMG + 2 HP ally ripple)!"
+                        style={{ background: '#2d1845', border: '1px solid #a855f7', color: '#e9d5ff', fontSize: '0.66rem' }}
+                      >
+                        🔮 HEXED
+                      </span>
+                    )}
+                    {(e.huntedRounds ?? 0) > 0 && (
+                      <span
+                        className="badge"
+                        title="CO-OP COMBO PRIMER (Ranger): Next ally of another class gets +2 Atk and refunds +1 Move!"
+                        style={{ background: '#143326', border: '1px solid #34d399', color: '#a7f3d0', fontSize: '0.66rem' }}
+                      >
+                        🏹 HUNTED
+                      </span>
+                    )}
                     {e.telegraphedStrike && (
                       <span
                         className="badge"

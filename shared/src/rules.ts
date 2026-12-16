@@ -1074,7 +1074,9 @@ export function resolveHeroAbility(params: {
     ? getBestiaryMastery(bestiaryKills?.[target.bestiaryId] ?? 0)
     : null;
   const clericVsUndead = hero.classId === 'CLERIC' && target.family === 'UNDEAD';
-  const effectiveStatBonus = statBonus + (targetMastery?.atkBonus ?? 0) + (clericVsUndead ? 2 : 0);
+  const huntedPayoff = (target.huntedRounds ?? 0) > 0 && hero.classId !== 'RANGER';
+  const effectiveStatBonus =
+    statBonus + (targetMastery?.atkBonus ?? 0) + (clericVsUndead ? 2 : 0) + (huntedPayoff ? 2 : 0);
 
   const d20 = rollDie(20, rng);
   const isCrit = d20 >= getHeroCritThreshold(hero, realmBlessings);
@@ -1127,6 +1129,11 @@ export function resolveHeroAbility(params: {
     wasExposed || isWoundedPayoff
       ? perks.reduce((s, p) => s + (p.executionerDmg ?? 0), 0)
       : 0;
+  const sunderShatter =
+    (target.sunderedRounds ?? 0) > 0 && (hero.classId === 'RANGER' || hero.classId === 'MAGE');
+  const hexConsecrate = (target.hexedRounds ?? 0) > 0 && hero.classId === 'CLERIC';
+  const comboBonusDmg = (sunderShatter ? 4 : 0) + (hexConsecrate ? 4 : 0);
+
   const dmg = Math.max(
     1,
     effortRoll +
@@ -1138,6 +1145,7 @@ export function resolveHeroAbility(params: {
       terrainEffortBonus +
       (targetMastery?.dmgBonus ?? 0) +
       (clericVsUndead ? 3 : 0) +
+      comboBonusDmg +
       zoneDmgMod +
       extraEffort -
       (target.affix === 'ARMORED' ? 1 : 0)
@@ -1148,6 +1156,50 @@ export function resolveHeroAbility(params: {
 
   const statusTags: string[] = [];
   if (clericVsUndead) statusTags.push('✦ Radiant +3 vs Undead');
+  if (huntedPayoff) {
+    target.huntedRounds = 0;
+    hero.moveRemaining = Math.min(2, hero.moveRemaining + 1);
+    statusTags.push('🏹 HUNTED COMBO (+2 Atk, +1 Move!)');
+  }
+  if (sunderShatter) {
+    target.sunderedRounds = 0;
+    const splashPeer = enemies.find((e) => e.id !== target.id && e.hp > 0 && e.zone === target.zone);
+    if (splashPeer) {
+      splashPeer.hp = Math.max(0, splashPeer.hp - 2);
+      statusTags.push(`💥 SHATTER COMBO (+4 DMG & 2 splash → ${splashPeer.name}!)`);
+    } else {
+      statusTags.push('💥 SHATTER COMBO (+4 DMG!)');
+    }
+  }
+  if (hexConsecrate) {
+    target.hexedRounds = 0;
+    const hurtAlly = [...heroes]
+      .filter((h) => !h.isDead && h.hp > 0 && h.hp < h.maxHp)
+      .sort((a, b) => a.hp - b.hp)[0];
+    if (hurtAlly) {
+      hurtAlly.hp = Math.min(hurtAlly.maxHp, hurtAlly.hp + 2);
+      statusTags.push(`✦ CONSECRATE COMBO (+4 Radiant & +2 HP → ${hurtAlly.name}!)`);
+    } else {
+      statusTags.push('✦ CONSECRATE COMBO (+4 Radiant!)');
+    }
+  }
+  // Apply Co-Op Combo Primers on living targets for teammates to detonate!
+  if (target.hp > 0) {
+    if (hero.classId === 'WARRIOR' && ability.kind === 'MELEE' && !sunderShatter) {
+      target.sunderedRounds = 2;
+      statusTags.push('⚔ Primed: SUNDERED');
+    } else if (hero.classId === 'MAGE' && ability.kind === 'RANGED_SPELL' && !hexConsecrate) {
+      target.hexedRounds = 2;
+      statusTags.push('🔮 Primed: HEXED');
+    } else if (hero.classId === 'RANGER' && ability.kind === 'BALLISTIC' && !huntedPayoff) {
+      target.huntedRounds = 2;
+      statusTags.push('🏹 Primed: HUNTED');
+    }
+  } else {
+    target.sunderedRounds = 0;
+    target.hexedRounds = 0;
+    target.huntedRounds = 0;
+  }
   if (exposedPayoff > 0) statusTags.push(`Payoff +${exposedPayoff} DMG`);
   if (target.hp > 0 && ability.appliesExposed) {
     target.exposedRounds = 1;

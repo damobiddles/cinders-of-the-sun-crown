@@ -89,6 +89,10 @@ const LevelUpPerkModal = lazy(() =>
 const SunCrownAltarModal = lazy(() =>
   import('./components/SunCrownAltarModal.tsx').then((m) => ({ default: m.SunCrownAltarModal }))
 );
+const CampaignChronicleModal = lazy(() =>
+  import('./components/CampaignChronicleModal.tsx').then((m) => ({ default: m.CampaignChronicleModal }))
+);
+import { recordChampionVictory } from './utils/championsRoster.ts';
 const FateRollModal = lazy(() =>
   import('./components/FateRollModal.tsx').then((m) => ({ default: m.FateRollModal }))
 );
@@ -131,6 +135,8 @@ export default function App() {
   const [showCodex, setShowCodex] = useState(false);
   const [showBugReport, setShowBugReport] = useState(false);
   const [showSunCrownAltar, setShowSunCrownAltar] = useState(false);
+  const [showChronicle, setShowChronicle] = useState(false);
+  const [boardShake, setBoardShake] = useState(false);
   const [perkModalHeroId, setPerkModalHeroId] = useState<string | null>(null);
   const [tableLoadingLabel, setTableLoadingLabel] = useState<string | null>(null);
   const [showLeaveConfirm, setShowLeaveConfirm] = useState(false);
@@ -392,6 +398,40 @@ export default function App() {
     overlandTime,
   });
 
+  // Automatically immortalize victorious companies in the Hall of Champions
+  useEffect(() => {
+    if (!room) return;
+    if (room.phase === 'VICTORY') {
+      recordChampionVictory({
+        id: `suncrown_${room.roomCode}`,
+        tableName: room.tableName || `Table #${room.roomCode}`,
+        achievement: 'SUN_CROWN_REFORGED',
+        turnCount: room.overland?.turnCount ?? 1,
+        completedAt: new Date().toISOString(),
+        heroes: room.heroes.map((h) => ({
+          name: h.name,
+          classId: h.classId,
+          level: h.level ?? 1,
+          portraitId: h.portraitId,
+        })),
+      });
+    } else if (room.overland?.morKaelCleared) {
+      recordChampionVictory({
+        id: `morkael_${room.roomCode}`,
+        tableName: room.tableName || `Table #${room.roomCode}`,
+        achievement: 'MOR_KAEL_VANQUISHED',
+        turnCount: room.overland.turnCount ?? 1,
+        completedAt: new Date().toISOString(),
+        heroes: room.heroes.map((h) => ({
+          name: h.name,
+          classId: h.classId,
+          level: h.level ?? 1,
+          portraitId: h.portraitId,
+        })),
+      });
+    }
+  }, [room?.phase, room?.overland?.morKaelCleared, room?.roomCode]);
+
   // Contextual stingers for special Overland Events, Path Mastery, and Curse Transformations
   useEffect(() => {
     const evt = room?.overland?.pendingEvent;
@@ -644,6 +684,17 @@ export default function App() {
         const primaryEvt = modalClashEvents[modalClashEvents.length - 1] ?? latest;
         if (skippedBoardClashes.length === 0) {
           soundEngine.playCombatEvent(primaryEvt);
+        }
+        // Tactile Combat Juice: Combo Detonation SFX, Radiant Bell, and 140ms micro-shake on Crits/Combos
+        if (primaryEvt.summary.includes('COMBO')) {
+          soundEngine.playComboDetonate();
+          setBoardShake(true);
+          scheduleTimer('boardShake', () => setBoardShake(false), 180);
+        } else if (primaryEvt.summary.includes('TURN UNDEAD') || primaryEvt.summary.includes('Radiant +3')) {
+          soundEngine.playRadiantBell();
+        } else if (primaryEvt.isCrit) {
+          setBoardShake(true);
+          scheduleTimer('boardShake', () => setBoardShake(false), 180);
         }
 
         if (primaryEvt.d20Roll !== undefined || primaryEvt.effortRoll !== undefined) {
@@ -1865,6 +1916,7 @@ export default function App() {
               )
             }
             onOpenSunCrownAltar={() => setShowSunCrownAltar(true)}
+            onOpenChronicle={() => setShowChronicle(true)}
             onOpenPerkHero={(heroId) => setPerkModalHeroId(heroId)}
             onLeaderForceVote={(optionId) =>
               getSocket().emit(
@@ -1923,6 +1975,7 @@ export default function App() {
             }
           />
         ) : (
+          <div className={boardShake ? 'battlefield-shake' : ''}>
           <BattlefieldBoard
             heroes={room.heroes}
             enemies={room.enemies}
@@ -1969,6 +2022,7 @@ export default function App() {
               );
             }}
           />
+          </div>
         )}
 
         {/* Active Turn Action Bar */}
@@ -2583,6 +2637,15 @@ export default function App() {
             <SunCrownAltarModal
               overland={room.overland}
               onClose={() => setShowSunCrownAltar(false)}
+            />
+          </Suspense>
+        )}
+        {showChronicle && room.overland && (
+          <Suspense fallback={null}>
+            <CampaignChronicleModal
+              overland={room.overland}
+              tableName={room.tableName}
+              onClose={() => setShowChronicle(false)}
             />
           </Suspense>
         )}

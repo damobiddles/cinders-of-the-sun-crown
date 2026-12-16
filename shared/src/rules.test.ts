@@ -2373,4 +2373,49 @@ describe('Four Zones & ICRPG Rules Engine', () => {
     assert.equal(warrior.hp, 4, 'Marching at 0 provisions drains 1 HP');
     assert.equal(ranger.hp, 1, 'Starvation never drops below 1 HP');
   });
+
+  it('supports Cross-Character Co-Op Combos (SUNDERED Shatter, HEXED Consecrate, HUNTED +2 Atk & +1 Move)', () => {
+    const warrior = createHeroFromDraft({ name: 'Kaelen', classId: 'WARRIOR', bonusStat1: 'STR', bonusStat2: 'CON', isAiCompanion: false, startingLootId: 'bulwark_buckler' }, 'p1');
+    const ranger = createHeroFromDraft({ name: 'Vex', classId: 'RANGER', bonusStat1: 'DEX', bonusStat2: 'WIS', isAiCompanion: false, startingLootId: 'fletcher_sight' }, 'p1');
+    const mage = createHeroFromDraft({ name: 'Lyra', classId: 'MAGE', bonusStat1: 'INT', bonusStat2: 'DEX', isAiCompanion: false, startingLootId: 'aether_focus' }, 'p1');
+    const cleric = createHeroFromDraft({ name: 'Sera', classId: 'CLERIC', bonusStat1: 'WIS', bonusStat2: 'CON', isAiCompanion: false, startingLootId: 'bulwark_buckler' }, 'p1');
+    const party = [warrior, ranger, mage, cleric];
+
+    const boss = createEnemyFromBestiary('spire_revenant');
+    const peer = createEnemyFromBestiary('ash_spectre');
+    boss.zone = 'ENEMY_FRONTLINE';
+    peer.zone = 'ENEMY_FRONTLINE';
+    warrior.zone = 'FORWARD';
+    warrior.hp = 6;
+
+    // 1. Warrior Melee primes SUNDERED
+    const wStrike = warrior.abilities.find((a) => a.kind === 'MELEE')!;
+    resolveHeroAbility({ hero: warrior, abilityId: wStrike.id, targetId: boss.id, heroes: party, enemies: [boss, peer], roomTarget: 10, round: 1, rng: () => 0.85 });
+    assert.equal(boss.sunderedRounds, 2, 'Warrior melee hit primes SUNDERED');
+
+    // 2. Ranger Shot detonates SUNDERED (SHATTER +4 DMG & 2 splash to peer) and primes HUNTED
+    const rShot = ranger.abilities.find((a) => a.kind === 'BALLISTIC')!;
+    const peerHpBefore = peer.hp;
+    const rRes = resolveHeroAbility({ hero: ranger, abilityId: rShot.id, targetId: boss.id, heroes: party, enemies: [boss, peer], roomTarget: 10, round: 1, rng: () => 0.85 });
+    assert.equal(rRes.ok, true);
+    assert.equal(boss.sunderedRounds, 0, 'SUNDERED consumed on Shatter');
+    assert.equal(peer.hp, peerHpBefore - 2, 'Shatter deals 2 splash damage to lane peer');
+    assert.equal(boss.huntedRounds, 2, 'Ranger ballistic hit primes HUNTED');
+
+    // 3. Mage Spell detonates HUNTED (+2 Atk, +1 Move) and primes HEXED
+    mage.moveRemaining = 0;
+    const mSpell = mage.abilities.find((a) => a.kind === 'RANGED_SPELL' && a.targetScope === 'ENEMY')!;
+    resolveHeroAbility({ hero: mage, abilityId: mSpell.id, targetId: boss.id, heroes: party, enemies: [boss, peer], roomTarget: 10, round: 1, rng: () => 0.85 });
+    assert.equal(boss.huntedRounds, 0, 'HUNTED consumed by Mage');
+    assert.equal(mage.moveRemaining, 1, 'HUNTED refunds +1 Move');
+    assert.equal(boss.hexedRounds, 2, 'Mage spell primes HEXED');
+
+    // 4. Cleric Strike detonates HEXED (CONSECRATE +4 Radiant & +2 HP ripple to hurt Warrior!)
+    const cAttack = cleric.abilities.find((a) => a.kind === 'MELEE' || a.kind === 'PRAYER')!;
+    cleric.zone = 'FORWARD';
+    const wHpBefore = warrior.hp;
+    resolveHeroAbility({ hero: cleric, abilityId: cAttack.id, targetId: boss.id, heroes: party, enemies: [boss, peer], roomTarget: 10, round: 1, rng: () => 0.85 });
+    assert.equal(boss.hexedRounds, 0, 'HEXED consumed by Cleric');
+    assert.equal(warrior.hp, wHpBefore + 2, 'Consecrate combo heals lowest-HP ally by +2 HP');
+  });
 });

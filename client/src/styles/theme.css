@@ -1231,3 +1231,21 @@ a,
 .btn:active:not(:disabled) {
   transform: translateY(1px);
 }
+
+@keyframes battlefieldMicroShake {
+  0% { transform: translate3d(0, 0, 0); }
+  25% { transform: translate3d(-4px, 2px, 0); }
+  50% { transform: translate3d(4px, -2px, 0); }
+  75% { transform: translate3d(-2px, 1px, 0); }
+  100% { transform: translate3d(0, 0, 0); }
+}
+
+.battlefield-shake {
+  animation: battlefieldMicroShake 140ms cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .battlefield-shake {
+    animation: none;
+  }
+}

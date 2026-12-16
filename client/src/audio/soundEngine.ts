@@ -590,6 +590,47 @@ class SoundEngine {
     this.playClip('/assets/audio/sfx/sfx-sinister-omen.mp3', 0.5);
   }
 
+  /** Crisp cathedral bell chime for Cleric Radiant strikes vs Undead & Consecrate Combos */
+  playRadiantBell(): void {
+    if (this.muted || !this.unlocked || this.backgroundSuspended) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    [587.33, 880, 1174.66].forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = i === 0 ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(freq, now);
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.exponentialRampToValueAtTime(i === 0 ? 0.14 : 0.06, now + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.65);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.68);
+    });
+  }
+
+  /** Heavy resonant thud + metallic ring for Co-Op Combo Detonations (Shatter / Consecrate / Hunted) */
+  playComboDetonate(): void {
+    if (this.muted || !this.unlocked || this.backgroundSuspended) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const sub = ctx.createOscillator();
+    const subGain = ctx.createGain();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(145, now);
+    sub.frequency.exponentialRampToValueAtTime(42, now + 0.22);
+    subGain.gain.setValueAtTime(0.24, now);
+    subGain.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
+    sub.connect(subGain);
+    subGain.connect(ctx.destination);
+    sub.start(now);
+    sub.stop(now + 0.26);
+    this.playRadiantBell();
+  }
+
   playIceSpell(): void {
     this.playClip('/assets/audio/sfx/sfx-ice-spell.mp3', 0.52);
   }

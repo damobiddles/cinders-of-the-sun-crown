@@ -843,6 +843,28 @@ export class RoomManager {
     };
   }
 
+  private pushChronicle(
+    room: GameRoomState,
+    kind: 'START' | 'SHARD' | 'BOSS' | 'MORKAEL' | 'DEATH' | 'BOON' | 'VICTORY',
+    title: string,
+    detail: string
+  ): void {
+    if (!room.overland) return;
+    if (!room.overland.chronicle) room.overland.chronicle = [];
+    room.overland.chronicle.push({
+      id: uid('chr'),
+      turn: room.overland.turnCount ?? 1,
+      kind,
+      title,
+      detail,
+      location: room.overland.currentHexId,
+      timestamp: Date.now(),
+    });
+    if (room.overland.chronicle.length > 60) {
+      room.overland.chronicle = room.overland.chronicle.slice(-60);
+    }
+  }
+
   private stampHexTrace(
     room: GameRoomState,
     trace: Omit<HexTraceMarker, 'id' | 'hexId' | 'createdAt'>
@@ -1157,6 +1179,12 @@ export class RoomManager {
             const winNote = '👑 MOR-KAEL VANQUISHED! The Hollow Sovereign falls and the eastern ash-sky breaks!';
             room.overland.overlandLog.push(winNote);
             bountyNotes.push(winNote);
+            this.pushChronicle(
+              room,
+              'VICTORY',
+              'Mor-Kael, The Hollow Sovereign Vanquished!',
+              `${finalBlow.heroName} struck the final blow atop Floor 5 of The Black Spire, shattering the eastern darkness.`
+            );
             room.lastVictorySummary = {
               id: uid('vic'),
               encounterTitle: 'Mor-Kael, The Hollow Sovereign Vanquished!',
@@ -1186,6 +1214,12 @@ export class RoomManager {
                 const shardNote = `👑 SUN-CROWN SHARD RELIT: ${shard.shardName} — ${shard.blessingSummary}!`;
                 room.overland.overlandLog.push(shardNote);
                 bountyNotes.push(shardNote);
+                this.pushChronicle(
+                  room,
+                  'SHARD',
+                  `Relit ${shard.shardName}`,
+                  `Conquered ${loc?.name ?? 'Dungeon'} and restored ${shard.blessingSummary}.`
+                );
               }
               if (room.dungeon.dungeonId === 'deep_delve') {
                 for (const h of room.heroes) {
@@ -1457,7 +1491,21 @@ export class RoomManager {
     entry.boon = res.boon ?? null;
     entry.summary = res.summary;
 
+    if (res.outcome === 'BOON_FULL' && res.boon) {
+      this.pushChronicle(
+        room,
+        'BOON',
+        `${hero.name} Defied Death (d12 = 12!)`,
+        `Rose at full HP with the permanent Sun-Crown Boon: ${res.boon.name}!`
+      );
+    }
     if (res.memorial) {
+      this.pushChronicle(
+        room,
+        'DEATH',
+        `${hero.name} Crossed the Veil`,
+        `Fell in battle against ${room.pendingFateRolls.killerName} (d12 = ${res.roll}). Immortalized in The Crooked Raven Memorial Hall.`
+      );
       if (!room.memorialHall) room.memorialHall = [];
       room.memorialHall.unshift(res.memorial);
       this.stampHexTrace(room, {
@@ -1582,6 +1630,12 @@ export class RoomManager {
       room.room.targetNumber += res.roomTargetDelta;
     }
     if (res.memorial) {
+      this.pushChronicle(
+        room,
+        'DEATH',
+        `${hero.name} Crossed the Veil`,
+        `Fell in battle against ${pending.killerName}. Immortalized in The Crooked Raven Memorial Hall.`
+      );
       if (!room.memorialHall) room.memorialHall = [];
       room.memorialHall.unshift(res.memorial);
       this.stampHexTrace(room, {

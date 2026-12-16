@@ -61,6 +61,7 @@ interface Props {
   onUseWaystone?: () => void;
   onPayRespects?: (traceId: string) => void;
   onOpenSunCrownAltar?: () => void;
+  onOpenChronicle?: () => void;
   onOpenPerkHero?: (heroId: string) => void;
   onLeaderForceVote?: (optionId?: string) => void;
 }
@@ -115,6 +116,7 @@ export const OverlandMap: React.FC<Props> = React.memo(({
   onUseWaystone,
   onPayRespects,
   onOpenSunCrownAltar,
+  onOpenChronicle,
   onOpenPerkHero,
   onLeaderForceVote,
 }) => {
@@ -248,6 +250,17 @@ export const OverlandMap: React.FC<Props> = React.memo(({
             <span className="badge" style={{ background: 'rgba(139,92,246,0.22)', color: '#ddd6fe' }}>
               <Sparkles size={12} /> Lv {avgLevel}
             </span>
+            {onOpenChronicle && (
+              <button
+                type="button"
+                className="btn"
+                onClick={onOpenChronicle}
+                title="Open Campaign Chronicle & Hall of Champions"
+                style={{ padding: '4px 10px', fontSize: '0.74rem' }}
+              >
+                📜 Chronicle
+              </button>
+            )}
             <button
               type="button"
               className="btn"

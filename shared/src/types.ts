@@ -278,6 +278,12 @@ export interface Enemy {
   intent: string;
   /** Exposed/Staggered: next hero hit gets EASY (-3 TN) and consumes Exposed */
   exposedRounds?: number;
+  /** Co-Op Combo Primer (Warrior Melee): Ranger/Mage hit Shatters for +4 DMG + 2 lane splash */
+  sunderedRounds?: number;
+  /** Co-Op Combo Primer (Mage Spell): Cleric hit Detonates for +4 Radiant DMG + 2 HP ally ripple */
+  hexedRounds?: number;
+  /** Co-Op Combo Primer (Ranger Shot): Ally of another class gets +2 Atk & refunds +1 Move */
+  huntedRounds?: number;
   /** Telegraphed heavy zone attack winding up for the enemy's next turn (dodge out or Stagger to interrupt!) */
   telegraphedStrike?: {
     targetZone: PlayerZone;
@@ -594,6 +600,16 @@ export interface BountyState {
   status: GhostQuestStatus;
 }
 
+export interface ChronicleEntry {
+  id: string;
+  turn: number;
+  kind: 'START' | 'SHARD' | 'BOSS' | 'MORKAEL' | 'DEATH' | 'BOON' | 'VICTORY';
+  title: string;
+  detail: string;
+  location?: string;
+  timestamp: number;
+}
+
 export interface HexTraceMarker {
   id: string;
   hexId: string;
@@ -621,6 +637,8 @@ export interface OverlandState {
   activeRoamingBossId?: string | null;
   seenEventIds: string[];
   overlandLog: string[];
+  /** Auto-written storybook Campaign Chronicle of major milestones */
+  chronicle?: ChronicleEntry[];
   activeSettlementId: string | null;
   pendingEvent?: OverlandEventState | null;
   crookedRavenHexId: string;
