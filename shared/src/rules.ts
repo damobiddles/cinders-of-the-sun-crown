@@ -653,7 +653,9 @@ export function getEffectiveAC(
 }
 
 export function isRangedProtected(heroes: Hero[]): boolean {
-  return heroes.some((h) => h.zone === 'DEFENSIVE' && h.hp > 0);
+  return heroes.some(
+    (h) => h.zone === 'DEFENSIVE' && h.hp > 0 && !h.isUnconscious && !h.isDead && h.dyingTimer === null
+  );
 }
 
 export function canHeroUseAbility(
@@ -699,7 +701,9 @@ export function getValidHeroTargetsForEnemy(
   attackKind: Enemy['attackKind'],
   heroes: Hero[]
 ): Hero[] {
-  const living = heroes.filter((h) => h.hp > 0 && !h.isUnconscious && !h.isDead);
+  const living = heroes.filter(
+    (h) => h.hp > 0 && !h.isUnconscious && !h.isDead && h.dyingTimer === null
+  );
   if (attackKind === 'MELEE' && isRangedProtected(heroes)) {
     return living.filter((h) => h.zone !== 'RANGED');
   }
@@ -2943,8 +2947,11 @@ export function resolveEnemyAttack(params: {
     traitNotes.push('💀 BLOWN TO BITS (-20 HP OVERKILL) — MIST AND MEMORIES!');
   } else {
     targetHero.hp = Math.max(0, targetHero.hp - dmg);
-    if (targetHero.hp === 0 && targetHero.dyingTimer === null) {
-      targetHero.dyingTimer = rollDie(4, rng);
+    if (targetHero.hp === 0) {
+      targetHero.tauntingRounds = 0;
+      if (targetHero.dyingTimer === null) {
+        targetHero.dyingTimer = rollDie(4, rng);
+      }
     }
   }
 
@@ -2991,7 +2998,7 @@ export function resolveEnemyAttack(params: {
 
   if (traits.includes('SPLASH_BOMB')) {
     const splashTargets = heroes.filter(
-      (h) => h.id !== targetHero.id && h.hp > 0 && h.zone === struckZone
+      (h) => h.id !== targetHero.id && h.hp > 0 && !h.isUnconscious && !h.isDead && h.dyingTimer === null && h.zone === struckZone
     );
     if (splashTargets.length > 0) {
       for (const ally of splashTargets) {
@@ -3010,7 +3017,7 @@ export function resolveEnemyAttack(params: {
   if (traits.includes('ZONE_SWEEP')) {
     const sweepDmg = Math.max(2, Math.floor(dmg / 2));
     const sweepTargets = heroes.filter(
-      (h) => h.id !== targetHero.id && h.hp > 0 && h.zone === struckZone
+      (h) => h.id !== targetHero.id && h.hp > 0 && !h.isUnconscious && !h.isDead && h.dyingTimer === null && h.zone === struckZone
     );
     if (sweepTargets.length > 0) {
       for (const ally of sweepTargets) {
@@ -3738,7 +3745,9 @@ export function tryWindUpTelegraphedStrike(params: {
   // ~45% chance to wind up a telegraphed zone strike instead of a routine swing
   if (rng() > 0.45) return null;
 
-  const standing = heroes.filter((h) => h.hp > 0 && !h.isUnconscious && !h.isDead);
+  const standing = heroes.filter(
+    (h) => h.hp > 0 && !h.isUnconscious && !h.isDead && h.dyingTimer === null
+  );
   if (standing.length === 0) return null;
 
   // Target the zone with the most standing heroes (tie-break: Defensive -> Ranged -> Forward)
@@ -3786,7 +3795,7 @@ export function resolveTelegraphedStrike(params: {
 
   const zoneLabel = ZONE_META[strike.targetZone].label;
   const victims = heroes.filter(
-    (h) => h.hp > 0 && !h.isUnconscious && !h.isDead && h.zone === strike.targetZone
+    (h) => h.hp > 0 && !h.isUnconscious && !h.isDead && h.dyingTimer === null && h.zone === strike.targetZone
   );
 
   if (victims.length === 0) {
