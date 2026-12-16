@@ -2693,6 +2693,25 @@ export function tickDyingHero(
   }
 
   hero.dyingTimer = Math.max(0, hero.dyingTimer - 1);
+  if (hero.dyingTimer === 0) {
+    // Pure ICRPG Master Edition (p. 16): Dying timer reaching 0 = instant permadeath!
+    hero.isDead = true;
+    hero.dyingTimer = null;
+    hero.isUnconscious = false;
+    hero.isStabilized = false;
+    return {
+      id: uid('evt', rng),
+      timestamp: Date.now(),
+      round,
+      actorId: hero.id,
+      actorName: hero.name,
+      actorSide: 'HERO',
+      targetId: hero.id,
+      vfxKind: 'DYING',
+      summary: `💀 ${hero.name}'s Dying timer reached 0 — DEAD FOR REAL!`,
+      d20Roll: d20,
+    };
+  }
   return {
     id: uid('evt', rng),
     timestamp: Date.now(),
@@ -2702,10 +2721,7 @@ export function tickDyingHero(
     actorSide: 'HERO',
     targetId: hero.id,
     vfxKind: 'DYING',
-    summary:
-      hero.dyingTimer === 0
-        ? `${hero.name} is unconscious at 0 HP (Dying timer expired — needs Healing Prayer to return!).`
-        : `${hero.name} is Dying (${hero.dyingTimer} rounds remaining on timer).`,
+    summary: `💀 ${hero.name} is Dying — ${hero.dyingTimer} round${hero.dyingTimer === 1 ? '' : 's'} remaining before Permadeath!`,
     d20Roll: d20,
   };
 }

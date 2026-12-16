@@ -364,6 +364,34 @@ export const BattlefieldBoard: React.FC<Props> = React.memo(({
               🛡 Cracked -3 AC
             </span>
           )}
+          {h.isDead && (
+            <span
+              className="badge"
+              style={{ background: '#26090c', border: '1px solid #ef4444', color: '#fca5a5', fontSize: '0.64rem', fontWeight: 800, padding: '1px 6px' }}
+            >
+              ☠ FALLEN
+            </span>
+          )}
+          {!h.isDead && h.hp <= 0 && h.dyingTimer !== null && (
+            <span
+              className={`badge ${h.isStabilized ? '' : 'doom-pulse'}`}
+              style={{
+                background: h.isStabilized ? '#12382b' : '#731a22',
+                border: `1px solid ${h.isStabilized ? '#34d399' : '#f87171'}`,
+                color: h.isStabilized ? '#a7f3d0' : '#fecaca',
+                fontSize: '0.66rem',
+                fontWeight: 800,
+                padding: '1px 7px',
+              }}
+              title={
+                h.isStabilized
+                  ? 'Stabilized by an ally — Dying timer is frozen!'
+                  : `ICRPG d4 Dying Timer: ${h.dyingTimer} round${h.dyingTimer === 1 ? '' : 's'} left before Permadeath! Heal, Pour Potion, Stabilize (INT/WIS), or roll a Nat 20 Miracle!`
+              }
+            >
+              {h.isStabilized ? `🩹 STABILIZED (${h.dyingTimer}r)` : `💀 DYING: ${h.dyingTimer}r LEFT!`}
+            </span>
+          )}
         </div>
         <div className="hp-bar-track" aria-hidden="true">
           <div

@@ -157,7 +157,16 @@ export const TurnOrderRibbon: React.FC<Props> = React.memo(({
                       }}
                     />
                   )}
-                  <strong style={{ color: isNow ? '#fef08a' : '#f1f5f9' }}>{h.name}</strong>
+                  <strong style={{ color: isNow ? '#fef08a' : dying ? '#fca5a5' : '#f1f5f9' }}>
+                    {h.name}
+                    {h.isDead
+                      ? ' (DEAD)'
+                      : dying && h.dyingTimer !== null
+                        ? h.isStabilized
+                          ? ` (🩹 ${h.dyingTimer}r)`
+                          : ` (💀 ${h.dyingTimer}r)`
+                        : ''}
+                  </strong>
                   {isNow && (
                     <span className="badge" style={{ background: '#52397e', border: '1px solid #c4b5fd', color: '#f5f3ff', fontSize: '0.58rem', padding: '1px 5px' }}>
                       NOW
