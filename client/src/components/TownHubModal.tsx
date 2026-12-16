@@ -92,15 +92,12 @@ export const TownHubModal: React.FC<Props> = ({
   const [selectedHeroId, setSelectedHeroId] = useState<string>(defaultHeroId || (heroes[0]?.id ?? ''));
   const [activeGhostId, setActiveGhostId] = useState<string>(BLUE_FEATHER_GHOSTS[0].id);
   const [ghostQuote, setGhostQuote] = useState<string>(BLUE_FEATHER_GHOSTS[0].quotes[0]);
-  const [wickChatterMuted, setWickChatterMuted] = useState<boolean>(false);
 
-  // Play warm ambient tavern music & natural patron voicelines inside Wick (The Gilded Tankard)
+  // Play warm ambient tavern music inside Wick (The Gilded Tankard) without Crooked Raven voice clips
   useEffect(() => {
     if (!isHub || inCrookedRaven) return;
-    soundEngine.setTavernChatterMuted(false);
-    soundEngine.startTavernLounge(0.42);
+    soundEngine.startTavernLounge(0.42, false);
     return () => {
-      soundEngine.setTavernChatterMuted(false);
       soundEngine.stopTavernLounge();
     };
   }, [isHub, inCrookedRaven]);
@@ -235,30 +232,13 @@ export const TownHubModal: React.FC<Props> = ({
                   “{settlement.localStory}”
                 </div>
               </div>
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-                {isHub && (
-                  <button
-                    type="button"
-                    className="btn"
-                    style={{ padding: '7px 11px', fontSize: '0.78rem' }}
-                    onClick={() => {
-                      const next = !wickChatterMuted;
-                      setWickChatterMuted(next);
-                      soundEngine.setTavernChatterMuted(next);
-                    }}
-                    title="Toggle ambient patron voice chatter in The Gilded Tankard"
-                  >
-                    {wickChatterMuted ? '🔇 Tavern Voices Off' : '🗣️ Tavern Voices On'}
-                  </button>
-                )}
-                <button
-                  className="btn btn-gold"
-                  disabled={partyGold < 15}
-                  onClick={() => onAction('PUB_REST')}
-                >
-                  <Beer size={14} /> Sleep, Rest & Drink (15g — Full HP & Clear Effects)
-                </button>
-              </div>
+              <button
+                className="btn btn-gold"
+                disabled={partyGold < 15}
+                onClick={() => onAction('PUB_REST')}
+              >
+                <Beer size={14} /> Sleep, Rest & Drink (15g — Full HP & Clear Effects)
+              </button>
             </div>
 
             {settlement.hasShrine && (

@@ -727,7 +727,7 @@ class SoundEngine {
     }, delayMs);
   }
 
-  startTavernLounge(volume = 0.55): void {
+  startTavernLounge(volume = 0.55, enableVoices = true): void {
     if (this.tavernActive) return;
     this.tavernActive = true;
     this.tavernVolume = volume;
@@ -749,8 +749,10 @@ class SoundEngine {
     this.tavernWallaAudio = walla;
     void walla.play().catch(() => {});
 
-    // Random unattributed natural voice chatter in the background
-    this.scheduleNextTavernVoice(true);
+    // Only play Crooked Raven patron voicelines when enableVoices is true
+    if (enableVoices) {
+      this.scheduleNextTavernVoice(true);
+    }
   }
 
   stopTavernLounge(): void {
