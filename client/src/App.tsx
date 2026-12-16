@@ -10,6 +10,7 @@ import {
   getValidEnemyTargetsForHero,
   isRangedProtected,
   pickSyncedBanter,
+  WORLD_REGIONS,
   type Ability,
   type BarkTrigger,
   type BattleVictorySummary,
@@ -1619,14 +1620,51 @@ export default function App() {
             gap: 12,
           }}
         >
-          <div>
-            <div style={{ fontSize: '0.72rem', color: 'var(--gold)', textTransform: 'uppercase', fontWeight: 700 }}>
-              Room {room.roomCode} • Encounter {room.room.roomIndex + 1}/{room.room.totalRooms} • Round {room.room.round}
-            </div>
-            <h1 style={{ margin: 0, fontSize: '1.35rem', color: 'var(--gold-bright)' }}>
-              {room.room.name}
-            </h1>
-          </div>
+          {(() => {
+            if (room.phase === 'OVERLAND' && room.overland) {
+              const curHex = room.overland.hexes[room.overland.currentHexId];
+              const settlement = curHex?.settlementId
+                ? room.overland.settlements[curHex.settlementId]
+                : undefined;
+              const regionId = curHex ? getRegionForHex(curHex.col, curHex.row) : undefined;
+              const regionName = regionId ? WORLD_REGIONS.find((r) => r.id === regionId)?.name : undefined;
+              const title = settlement
+                ? settlement.name
+                : regionName ?? 'The Sun-Crown Wilds';
+              return (
+                <div>
+                  <div style={{ fontSize: '0.72rem', color: 'var(--gold)', textTransform: 'uppercase', fontWeight: 700 }}>
+                    Table {room.roomCode} • Overland Hexcrawl{regionName ? ` • ${regionName}` : ''} • Hex {room.overland.currentHexId}
+                  </div>
+                  <h1 style={{ margin: 0, fontSize: '1.35rem', color: 'var(--gold-bright)' }}>
+                    {title}
+                  </h1>
+                </div>
+              );
+            }
+            if (room.phase === 'EXPLORE' && room.dungeon) {
+              return (
+                <div>
+                  <div style={{ fontSize: '0.72rem', color: 'var(--gold)', textTransform: 'uppercase', fontWeight: 700 }}>
+                    Table {room.roomCode} • Dungeon Delve{room.dungeon.megaFloor ? ` • Floor ${room.dungeon.megaFloor}` : ''}
+                  </div>
+                  <h1 style={{ margin: 0, fontSize: '1.35rem', color: 'var(--gold-bright)' }}>
+                    {room.dungeon.title}
+                  </h1>
+                </div>
+              );
+            }
+            return (
+              <div>
+                <div style={{ fontSize: '0.72rem', color: 'var(--gold)', textTransform: 'uppercase', fontWeight: 700 }}>
+                  Room {room.roomCode} • Encounter {room.room.roomIndex + 1}/{room.room.totalRooms} • Round {room.room.round}
+                </div>
+                <h1 style={{ margin: 0, fontSize: '1.35rem', color: 'var(--gold-bright)' }}>
+                  {room.room.name}
+                </h1>
+              </div>
+            );
+          })()}
 
           <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
             <div
@@ -1677,10 +1715,12 @@ export default function App() {
                   : `⚡ Momentum: ${room.momentum ?? 0}/3`}
               </div>
             )}
-            <div className="badge" style={{ background: 'rgba(212,168,75,0.2)', color: 'var(--gold-bright)', padding: '6px 12px', fontSize: '0.84rem' }}>
-              <Target size={14} /> Room Target: {room.room.targetNumber}
-            </div>
-            {room.room.hazard && (
+            {room.phase === 'COMBAT' && (
+              <div className="badge" style={{ background: 'rgba(212,168,75,0.2)', color: 'var(--gold-bright)', padding: '6px 12px', fontSize: '0.84rem' }}>
+                <Target size={14} /> Room Target: {room.room.targetNumber}
+              </div>
+            )}
+            {room.phase === 'COMBAT' && room.room.hazard && (
               <div
                 className={`badge ${hazardImminent ? 'doom-pulse' : ''}`}
                 style={{
