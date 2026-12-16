@@ -6,8 +6,11 @@ import {
   BLEAKMOOR_NPCS,
   BLUE_FEATHER_GHOSTS,
   CURATED_SIGNATURE_LOOT,
+  OVERLAND_COLS,
+  OVERLAND_ROWS,
   PATH_CATALOG,
   REALM_CODEX,
+  WORLD_REGIONS,
   advanceBountiesOnDungeonClear,
   advanceBountiesOnKills,
   advanceQuestsOnDungeonClear,
@@ -42,8 +45,10 @@ import {
   generateProceduralLoot,
   getActiveZoneSynergy,
   getAverageGearScore,
-  getEffectiveAC,
   getBattleEscalation,
+  getDangerRingFromHub,
+  getDangerRingRewardMult,
+  getEffectiveAC,
   getHeroAllAbilities,
   getHeroStat,
   getSalvageYield,
@@ -53,6 +58,7 @@ import {
   rollLootDraftChoicesForHero,
   salvageBackpackItem,
   temperHeroItem,
+  useWaystoneOfReturn,
   resolveDeathMove,
   rollFateDieForHero,
   getValidEnemyTargetsForHero,
@@ -499,7 +505,7 @@ describe('Four Zones & ICRPG Rules Engine', () => {
     assert.equal(canMoveToDungeonRoom(dungeon, 'sanctum').ok, true);
 
     const bossEnc = buildEncounterForDungeonRoom('sanctum', 2, dungeon);
-    assert.equal(bossEnc.enemies[0].maxHp, 17); // (24 - 6 weakened) * 0.95 (2-hero scaling)
+    assert.equal(bossEnc.enemies[0].maxHp, 18); // (24 - 6 weakened) * 1.0 (2-hero scaling)
   });
 
   it('handles Level 1-20 progression, dual Level+PartySize scaling, Overland Hex Map, and Shop Spells/Prayers', () => {
@@ -533,17 +539,17 @@ describe('Four Zones & ICRPG Rules Engine', () => {
     assert.ok(party4Lv12.enemies[0].maxHp > soloLv1.enemies[0].maxHp * 3);
     assert.ok(party4Lv12.targetNumber > soloLv1.targetNumber);
 
-    // Overland Realm: 480 hexes (24x20 including northern Bleakmoor), 11 settlements & 4 dungeons
+    // Overland Realm: 832 hexes (32x26 Vast Realm), 11 settlements & 6 dungeons
     const overland = buildOverlandState();
-    assert.equal(Object.keys(overland.hexes).length, 480);
+    assert.equal(Object.keys(overland.hexes).length, 832);
     assert.equal(Object.keys(overland.settlements).length, 11);
-    assert.equal(Object.keys(overland.dungeons).length, 4);
+    assert.equal(Object.keys(overland.dungeons).length, 6);
     assert.equal(canMoveToHex(overland, '0,0').ok, false); // Sea / non-adjacent blocked
 
-    // Move from Alderhold (9,14) to adjacent hex (10,14) & roll d12 = 12 -> Ambush!
+    // Move from Alderhold (13,14) to adjacent hex (14,14) & roll d12 = 12 -> Ambush!
     const mv = movePartyToHex({
       overland,
-      targetHexId: '10,14',
+      targetHexId: '14,14',
       heroes: [mage],
       rng: seqRng([0.95]), // d12 = 12
     });
@@ -722,7 +728,7 @@ describe('Four Zones & ICRPG Rules Engine', () => {
 
     // Overland Realm Clock & Dynamic Weather
     assert.equal(overland.timeOfDay, 'DAWN');
-    movePartyToHex({ overland, targetHexId: '10,14', heroes: [warrior], rng: seqRng([0.1]) });
+    movePartyToHex({ overland, targetHexId: '14,14', heroes: [warrior], rng: seqRng([0.1]) });
     assert.equal(overland.timeOfDay, 'DAY');
 
     // Tactical Flee: blocked in Boss fights; EASY -3 TN from Ranged
@@ -832,7 +838,7 @@ describe('Four Zones & ICRPG Rules Engine', () => {
   it('keeps The Crooked Raven hidden until stepped on and applies/cleanses Wild Ailments', () => {
     const overland = buildOverlandState();
     assert.equal(overland.crookedRavenDiscovered, false);
-    assert.equal(overland.crookedRavenHexId, '8,11');
+    assert.equal(overland.crookedRavenHexId, '12,11');
     assert.equal(overland.settlements['alderhold'].localStory.includes('Gilded Tankard'), true);
 
     const warrior = createHeroFromDraft(
@@ -847,16 +853,16 @@ describe('Four Zones & ICRPG Rules Engine', () => {
       'p1'
     );
 
-    // Step from Alderhold (9,14) -> (9,13) -> (8,13) -> (8,12) -> (8,11)
-    const m1 = movePartyToHex({ overland, targetHexId: '9,13', heroes: [warrior], rng: () => 0.1 });
+    // Step from Alderhold (13,14) -> (13,13) -> (12,13) -> (12,12) -> (12,11)
+    const m1 = movePartyToHex({ overland, targetHexId: '13,13', heroes: [warrior], rng: () => 0.1 });
     assert.equal(m1.ok, true);
-    const m2 = movePartyToHex({ overland, targetHexId: '8,13', heroes: [warrior], rng: () => 0.1 });
+    const m2 = movePartyToHex({ overland, targetHexId: '12,13', heroes: [warrior], rng: () => 0.1 });
     assert.equal(m2.ok, true);
-    const m3 = movePartyToHex({ overland, targetHexId: '8,12', heroes: [warrior], rng: () => 0.1 });
+    const m3 = movePartyToHex({ overland, targetHexId: '12,12', heroes: [warrior], rng: () => 0.1 });
     assert.equal(m3.ok, true);
     assert.equal(overland.crookedRavenDiscovered, false);
 
-    const m4 = movePartyToHex({ overland, targetHexId: '8,11', heroes: [warrior], rng: () => 0.1 });
+    const m4 = movePartyToHex({ overland, targetHexId: '12,11', heroes: [warrior], rng: () => 0.1 });
     assert.equal(m4.ok, true);
     assert.equal(overland.crookedRavenDiscovered, true);
     assert.equal(overland.inCrookedRaven, true);
@@ -895,10 +901,10 @@ describe('Four Zones & ICRPG Rules Engine', () => {
     assert.ok(codex.text.includes('elves') && codex.text.includes('dwarves') && codex.text.includes('halflings'));
   });
 
-  it('places 8 permanent Landmarks and runs the d100 travel table (Story Beat, Travelling Merchant, Ambush)', () => {
+  it('places 11 permanent Landmarks and runs the d100 travel table (Story Beat, Travelling Merchant, Ambush)', () => {
     const overland = buildOverlandState();
-    assert.equal(Object.keys(overland.landmarks).length, 8);
-    assert.equal(overland.hexes['6,10'].landmarkId, 'weeping_colossus');
+    assert.equal(Object.keys(overland.landmarks).length, 11);
+    assert.equal(overland.hexes['10,10'].landmarkId, 'weeping_colossus');
 
     const hero = createHeroFromDraft(
       {
@@ -1150,8 +1156,8 @@ describe('Four Zones & ICRPG Rules Engine', () => {
     assert.equal(sanitizeImportedHero({ classId: 'BOGUS' }, 'p1').ok, false);
   });
 
-  it('provides 33 Bestiary foes, nocturnal ambushes, and all 10 Signature Monster Traits', () => {
-    assert.equal(BESTIARY.length, 33);
+  it('provides 39 Bestiary foes, nocturnal ambushes, and all 10 Signature Monster Traits', () => {
+    assert.equal(BESTIARY.length, 39);
     for (const entry of BESTIARY) {
       const e = createEnemyFromBestiary(entry.id);
       assert.equal(e.bestiaryId, entry.id);
@@ -1256,12 +1262,12 @@ describe('Four Zones & ICRPG Rules Engine', () => {
     assert.equal(h1.webbedRounds, 0);
   });
 
-  it('supports The Bleakmoor northern Witch-Fells: 24x20 map, 2 friendly NPCs, 5 witchcraft foes & 3-Act encounters', () => {
+  it('supports The Bleakmoor northern Witch-Fells: 32x26 map, 2 friendly NPCs, 5 witchcraft foes & 3-Act encounters', () => {
     const overland = buildOverlandState();
-    assert.equal(overland.rows, 20);
+    assert.equal(overland.rows, 26);
     assert.ok(overland.bleakmoor);
     assert.equal(overland.hexes['6,1']?.terrain, 'WITCHMOOR');
-    assert.equal(overland.hexes['8,4']?.terrain, 'ROAD'); // northern pass out of Stonehelm Hold
+    assert.equal(overland.hexes['12,4']?.terrain, 'ROAD'); // northern pass out of Stonehelm Hold
 
     // WITCHMOOR biome pack spawns Bleakmoor witchcraft foes
     const witchPack = buildThemedOverlandPack('WITCHMOOR', 'DAY', () => 0.2);
@@ -1996,5 +2002,51 @@ describe('Four Zones & ICRPG Rules Engine', () => {
     const cmp = compareItemUpgrade(warrior, goldSword);
     assert.equal(cmp.isUpgrade, true);
     assert.ok(cmp.deltas.length > 0);
+  });
+
+  it('supports Vast 32x26 Realm: 7 Named Regions, 6 Dungeons, 39 Bestiary Foes, Distance Danger Rings, 4-Hero Rebalance & Waystone of Return', () => {
+    const overland = buildOverlandState();
+    assert.equal(overland.cols, 32);
+    assert.equal(overland.rows, 26);
+    assert.equal(OVERLAND_COLS, 32);
+    assert.equal(OVERLAND_ROWS, 26);
+    assert.equal(WORLD_REGIONS.length, 7);
+    assert.equal(Object.keys(overland.dungeons).length, 6);
+    assert.ok(overland.dungeons.starlit_sanctum, 'Sylvanreach Elven Ruins dungeon exists');
+    assert.ok(overland.dungeons.deep_delve, 'Frostpeak Deep Delve dungeon exists');
+    assert.equal(BESTIARY.length, 39);
+
+    // Distance Danger Rings scale from Ring 1 at Alderhold (13,14) -> Ring 4-5 at outer frontiers
+    assert.equal(getDangerRingFromHub(13, 14), 1);
+    assert.ok(getDangerRingFromHub(4, 17) >= 3, 'Sylvanreach far west must be Ring 3+');
+    assert.equal(getDangerRingFromHub(28, 6), 5, 'Ember Caldera far northeast must be Ring 5');
+    assert.ok(getDangerRingRewardMult(5) > getDangerRingRewardMult(1));
+
+    // 4-Hero Rebalance + Danger Ring scaling meaningfully strengthens enemies
+    const baseEnemy = createEnemyFromBestiary('moon_arch_sentinel');
+    const ring1Solo = scaleEncounterForParty([baseEnemy], 12, 3, 1, 0, 1);
+    const ring4Party4 = scaleEncounterForParty([baseEnemy], 12, 3, 4, 0, 4);
+    assert.ok(
+      ring4Party4.enemies[0].maxHp > ring1Solo.enemies[0].maxHp * 2.5,
+      'Ring 4 + 4-hero party must substantially boost enemy HP'
+    );
+    assert.ok(
+      ring4Party4.enemies[0].attackBonus >= ring1Solo.enemies[0].attackBonus + 4,
+      'Ring 4 + 4-hero party must boost enemy Attack Bonus'
+    );
+
+    // Waystone of Return rejects when empty, warps to nearest settlement & decrements when stocked
+    overland.currentHexId = '4,17'; // Deep Sylvanreach
+    const emptyRes = useWaystoneOfReturn(overland, () => 0.5);
+    assert.equal(emptyRes.ok, false);
+
+    overland.waystones = 2;
+    const warpRes = useWaystoneOfReturn(overland, () => 0.5);
+    assert.equal(warpRes.ok, true);
+    if (warpRes.ok) {
+      assert.equal(overland.waystones, 1);
+      assert.equal(overland.currentHexId, warpRes.settlement.hexId);
+      assert.equal(overland.safeTravelHexes, 2);
+    }
   });
 });

@@ -1771,6 +1771,22 @@ export default function App() {
                 showError(r?.error)
               )
             }
+            onUseWaystone={() =>
+              getSocket().emit(
+                'overland:useWaystone',
+                (r: { ok: boolean; error?: string; settlementName?: string }) => {
+                  if (r?.ok) {
+                    soundEngine.playChoir();
+                    triggerBanner(
+                      'WAYSTONE OF RETURN!',
+                      `Warped safely back to ${r.settlementName ?? 'the nearest settlement'}!`,
+                      'ARCANE'
+                    );
+                  }
+                  showError(r?.error);
+                }
+              )
+            }
             onLeaderForceVote={(optionId) =>
               getSocket().emit(
                 'coop:leaderForceVote',

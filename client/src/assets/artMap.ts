@@ -79,6 +79,24 @@ export function getEnemyPortrait(
   if (enemy.isBoss || n.includes('valkor')) {
     return '/assets/art/boss-valkor.webp';
   }
+  if (n.includes('thorn-crown') || n.includes('dryad')) {
+    return '/assets/art/enemy-thorn-crown-dryad.jpg';
+  }
+  if (n.includes('cavern stalker')) {
+    return '/assets/art/enemy-cavern-stalker.jpg';
+  }
+  if (n.includes('deepstone ettin') || n.includes('ettin')) {
+    return '/assets/art/enemy-deepstone-ettin.jpg';
+  }
+  if (n.includes('sylvan shade')) {
+    return '/assets/art/enemy-wraith.webp';
+  }
+  if (n.includes('moon-arch') || n.includes('sentinel')) {
+    return '/assets/art/enemy-gargoyle.webp';
+  }
+  if (n.includes('broodmother')) {
+    return '/assets/art/enemy-spider.webp';
+  }
   if (n.includes('wolf') || n.includes('winterfang') || n.includes('boar')) {
     return '/assets/art/enemy-dire-wolf.webp';
   }

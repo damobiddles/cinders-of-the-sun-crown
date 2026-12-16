@@ -34,6 +34,14 @@ export const SHOP_ITEMS: ShopItem[] = [
     description: 'Stows in Backpack (+6 HP, Cleanse & +1 Hero Coin) — tactical prep for boss fights!',
     healAmount: 6,
   },
+  {
+    id: 'shop_waystone_return',
+    name: 'Waystone of Return',
+    category: 'TRINKET',
+    cost: 120,
+    minLevel: 1,
+    description: 'Party Escape Relic (max 3): Use on the Overland map to teleport instantly to the nearest settlement! Cannot be used in Combat or Dungeons.',
+  },
   // MERCHANT WEAPONS & ARMOR
   {
     id: 'shop_steel_blade',

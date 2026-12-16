@@ -614,6 +614,17 @@ io.on('connection', (socket) => {
     broadcastAndScheduleAi(res.room.roomCode);
   });
 
+  socket.on(
+    'overland:useWaystone',
+    (cb?: (r: { ok: boolean; error?: string; settlementName?: string }) => void) => {
+      if (!boundRoom || !boundPlayerId) return;
+      const res = rooms.useOverlandWaystone(boundRoom, boundPlayerId);
+      if (!res.ok) return cb?.({ ok: false, error: res.reason });
+      cb?.({ ok: true, settlementName: res.settlementName });
+      broadcastAndScheduleAi(res.room.roomCode);
+    }
+  );
+
   socket.on('overland:enterPathLair', (cb?: (r: { ok: boolean; error?: string }) => void) => {
     if (!boundRoom || !boundPlayerId) return;
     const res = rooms.overlandEnterPathLair(boundRoom, boundPlayerId);

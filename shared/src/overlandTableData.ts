@@ -14,8 +14,8 @@ export interface OverlandTableTemplate {
 export const ATMOSPHERIC_FLAVOR_BY_TERRAIN: Record<TerrainType, string[]> = {
   WITCHMOOR: [
     'Cold heather-mist curls around your boots; somewhere across the moor an iron bell tolls once.',
-    'Twisted rowan twigs hung with red wool clack softly in the Bleakmoor gale.',
-    'Crows watch silently from leaning gravestones as you skirt a flooded peat-pit.',
+    'Twisted rowan twigs hung with red wool and clay poppets clack softly in the Bleakmoor gale.',
+    'Crows watch silently from leaning Pendle-stone gibbets as you skirt a flooded peat-pit.',
   ],
   FOREST: [
     'Dappled lantern-light filters through ancient pines and moss-choked fallen oaks.',
@@ -63,6 +63,16 @@ export const ATMOSPHERIC_FLAVOR_BY_TERRAIN: Record<TerrainType, string[]> = {
     'The dark water mirrors the bruised clouds like a sheet of polished slate.',
   ],
   SEA: ['Salt spray lashes the rocky headland from the dark Sundering Sea.'],
+  ELVEN_WOODS: [
+    'Slender silver-barked trunks rise into a starlit canopy; broken marble moon-arches glow faintly through the mist.',
+    'An ancient elvish chime rings once from an overgrown colonnade — beautiful, cold, and unmistakably watchful.',
+    'Pale phosphorescent moss traces forgotten spiral roads built by the vanished high-elves centuries before the Sundering.',
+  ],
+  CAVE_PEAKS: [
+    'A cold draft sighs out of a jagged cavern mouth in the cliff-face, carrying the rattle of loose scree and bone.',
+    'Violet crystal veins pulse faintly inside a collapsed mountain shaft as heavy claws scrape deep below.',
+    'Icicles hang like fangs over the dark tunnel-arch; something massive shifts in the echoing shadows within.',
+  ],
 };
 
 export const NIGHT_ATMOSPHERIC_LINES: string[] = [

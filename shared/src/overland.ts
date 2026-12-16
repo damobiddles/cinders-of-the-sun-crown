@@ -5,9 +5,11 @@ import type {
   Hero,
   HexTile,
   OverlandState,
+  RegionId,
   SettlementNode,
   TerrainType,
   TimeOfDay,
+  WorldRegionDef,
 } from './types.js';
 import { defaultRng, tickDarkCursesOnHexMove, uid, type RngFn } from './rules.js';
 import {
@@ -23,7 +25,7 @@ import { advanceQuestsOnHexMove, buildInitialGhostQuests } from './blueFeatherIn
 import { buildInitialBounties } from './bounties.js';
 import { unlockCodex } from './lore.js';
 import { buildInitialPathLairs } from './paths.js';
-import { buildThemedOverlandPack } from './bestiary.js';
+import { buildThemedOverlandPack, createEnemyFromBestiary } from './bestiary.js';
 import {
   BLEAKMOOR_NPCS,
   buildBloodAltarEncounter,
@@ -33,13 +35,114 @@ import {
   partyHasWitchHunterGear,
 } from './bleakmoor.js';
 
-export const OVERLAND_COLS = 24;
-export const OVERLAND_ROWS = 20;
+export const OVERLAND_COLS = 32;
+export const OVERLAND_ROWS = 26;
 export const NORTH_OFFSET = 4;
+export const WEST_OFFSET = 4;
+export const HUB_COL = 9 + WEST_OFFSET; // 13 (Alderhold Hub)
+export const HUB_ROW = 10 + NORTH_OFFSET; // 14 (Alderhold Hub)
 
-function shiftHexSouth(id: string, deltaRow = NORTH_OFFSET): string {
+export const WORLD_REGIONS: WorldRegionDef[] = [
+  {
+    id: 'ALDERHOLD_HEARTLANDS',
+    name: 'Alderhold Heartlands',
+    subtitle: 'Walled Lake-Roads & Sanctuary',
+    centerCol: 14,
+    centerRow: 14,
+    dangerTier: 1,
+    accentColor: '#86efac',
+  },
+  {
+    id: 'BLEAKMOOR_WITCHFELLS',
+    name: 'The Bleakmoor',
+    subtitle: 'Pendle Witch-Fells & Coven Stones',
+    centerCol: 11,
+    centerRow: 1.5,
+    dangerTier: 4,
+    accentColor: '#c084fc',
+  },
+  {
+    id: 'FROSTPEAK_DEEP_DELVE',
+    name: 'Frostpeak & Deep Delve',
+    subtitle: 'Jagged Crags & Monster Caverns',
+    centerCol: 16,
+    centerRow: 6,
+    dangerTier: 4,
+    accentColor: '#7dd3fc',
+  },
+  {
+    id: 'SYLVANREACH_ELVEN_RUINS',
+    name: 'Sylvanreach',
+    subtitle: 'Ancient Starlit Elven Ruins',
+    centerCol: 5,
+    centerRow: 16,
+    dangerTier: 4,
+    accentColor: '#34d399',
+  },
+  {
+    id: 'SUNKEN_MIRE',
+    name: 'The Sunken Mire',
+    subtitle: 'Drowned Fens & Tide-Vaults',
+    centerCol: 15,
+    centerRow: 21,
+    dangerTier: 3,
+    accentColor: '#a3e635',
+  },
+  {
+    id: 'ASHENFELL_BADLANDS',
+    name: 'Ashenfell Badlands',
+    subtitle: 'Scorched Wastes & Border Keeps',
+    centerCol: 24,
+    centerRow: 16,
+    dangerTier: 3,
+    accentColor: '#fb923c',
+  },
+  {
+    id: 'EMBER_CALDERA',
+    name: 'Ember Caldera',
+    subtitle: 'Volcanic Frontier of the Ember Lord',
+    centerCol: 27,
+    centerRow: 7,
+    dangerTier: 5,
+    accentColor: '#f87171',
+  },
+];
+
+export function getHexDistance(colA: number, rowA: number, colB: number, rowB: number): number {
+  const x1 = colA;
+  const z1 = rowA - (colA - (colA & 1)) / 2;
+  const y1 = -x1 - z1;
+  const x2 = colB;
+  const z2 = rowB - (colB - (colB & 1)) / 2;
+  const y2 = -x2 - z2;
+  return Math.max(Math.abs(x1 - x2), Math.abs(y1 - y2), Math.abs(z1 - z2));
+}
+
+export function getDangerRingFromHub(col: number, row: number): 1 | 2 | 3 | 4 | 5 {
+  const dist = getHexDistance(col, row, HUB_COL, HUB_ROW);
+  if (dist <= 4) return 1;
+  if (dist <= 8) return 2;
+  if (dist <= 11) return 3;
+  if (dist <= 14) return 4;
+  return 5;
+}
+
+export function getRegionForHex(col: number, row: number): RegionId {
+  if (row < NORTH_OFFSET) {
+    if (col >= 24) return 'EMBER_CALDERA';
+    return 'BLEAKMOOR_WITCHFELLS';
+  }
+  if (col >= 23 && row <= 11) return 'EMBER_CALDERA';
+  if (row >= 4 && row <= 9 && col >= 9 && col <= 22) return 'FROSTPEAK_DEEP_DELVE';
+  if (col <= 8 && row >= 8) return 'SYLVANREACH_ELVEN_RUINS';
+  if (row >= 18 && col >= 9 && col <= 22) return 'SUNKEN_MIRE';
+  if (col >= 21) return 'ASHENFELL_BADLANDS';
+  return 'ALDERHOLD_HEARTLANDS';
+}
+
+function shiftHexToVast(id: string, deltaCol = WEST_OFFSET, deltaRow = NORTH_OFFSET): string {
   const [cStr, rStr] = id.split(',');
-  return hexId(Number(cStr), Number(rStr) + deltaRow);
+  return hexId(Number(cStr) + deltaCol, Number(rStr) + deltaRow);
 }
 
 export function hexId(col: number, row: number): string {
@@ -83,65 +186,75 @@ export function getHexNeighbors(
 }
 
 function terrainAt(col: number, row: number): TerrainType {
-  // === NORTHERN FRONTIER: THE BLEAKMOOR (WITCH-FELLS), rows 0..3 ===
+  // === NORTHERN FRONTIER: THE BLEAKMOOR (PENDLE WITCH-FELLS), rows 0..3 ===
   if (row < NORTH_OFFSET) {
     if (col <= 2) return 'SEA';
-    if (col >= 18) return 'BARREN';
-    // Winding Witch-Pass Road linking Stonehelm Hold north into the Bleakmoor
-    if (col === 8 && row === 3) return 'ROAD';
-    if (row === 2 && col >= 7 && col <= 11) return 'ROAD';
-    // Craggy borders around the Witch-Fells
-    if (row === 0 && (col === 4 || col === 5 || col === 16 || col === 17)) return 'MOUNTAIN';
-    if (row === 1 && col === 17) return 'MOUNTAIN';
+    if (col >= 25) return 'VOLCANO';
+    if (col >= 22) return 'BARREN';
+    if (col === 12 && row === 3) return 'ROAD';
+    if (row === 2 && col >= 7 && col <= 13) return 'ROAD';
+    if (row === 0 && (col === 4 || col === 5 || col === 18 || col === 19)) return 'MOUNTAIN';
+    if (row === 1 && col === 19) return 'MOUNTAIN';
     return 'WITCHMOOR';
   }
 
-  // Mountain Pass Road climbing north out of Stonehelm Hold (8,6) into Bleakmoor (8,3)
-  if (col === 8 && (row === 4 || row === 5)) return 'ROAD';
+  // Mountain Pass Road climbing north out of Stonehelm Hold into Bleakmoor
+  if (col === 12 && (row === 4 || row === 5)) return 'ROAD';
 
-  const baseRow = row - NORTH_OFFSET;
-  // Matched directly to world-map.jpg (24x16) shifted south by NORTH_OFFSET
-  // Western Sundering Sea & Bays
+  // === FAR WEST FRONTIER: SYLVANREACH (ANCIENT ELVEN FOREST RUINS) ===
   if (col <= 1) return 'SEA';
-  if (col === 2 && (baseRow <= 4 || baseRow === 8 || baseRow >= 11)) return 'SEA';
-  if (col === 3 && (baseRow <= 2 || baseRow >= 13)) return 'SEA';
-  if (col === 4 && baseRow >= 14) return 'SEA';
+  if (col === 2 && (row <= 7 || row >= 22)) return 'SEA';
+  if (col >= 2 && col <= 7 && row >= 10 && row <= 22) {
+    if (col === 7 && row >= 13 && row <= 17) return 'FOREST';
+    return 'ELVEN_WOODS';
+  }
 
-  // Northeastern Volcano
-  if (col >= 18 && col <= 22 && baseRow >= 1 && baseRow <= 4) return 'VOLCANO';
+  // === FAR NORTH-CENTRAL: FROSTPEAK & THE DEEP DELVE (MOUNTAIN CAVES) ===
+  if (row >= 4 && row <= 8 && col >= 13 && col <= 21) {
+    if ((col + row) % 2 === 0 || (col >= 15 && col <= 18 && row <= 6)) return 'CAVE_PEAKS';
+    return 'MOUNTAIN';
+  }
+
+  // === FAR NORTHEAST: EMBER CALDERA ===
+  if (col >= 24 && col <= 30 && row >= 4 && row <= 10) return 'VOLCANO';
+  if (col >= 28 && row >= 11 && row <= 23) return 'BARREN';
+
+  const baseCol = col - WEST_OFFSET;
+  const baseRow = row - NORTH_OFFSET;
 
   // Northern Mountain Range
-  if (baseRow <= 2 && col >= 5 && col <= 16) return 'MOUNTAIN';
-  if (baseRow === 3 && col >= 8 && col <= 15) return 'MOUNTAIN';
+  if (baseRow <= 2 && baseCol >= 5 && baseCol <= 16) return 'MOUNTAIN';
+  if (baseRow === 3 && baseCol >= 8 && baseCol <= 15) return 'MOUNTAIN';
 
   // Central Lake
-  if (col >= 9 && col <= 13 && baseRow >= 8 && baseRow <= 10) {
-    if (!(col === 9 && baseRow === 10) && !(col === 13 && baseRow === 8)) {
+  if (baseCol >= 9 && baseCol <= 13 && baseRow >= 8 && baseRow <= 10) {
+    if (!(baseCol === 9 && baseRow === 10) && !(baseCol === 13 && baseRow === 8)) {
       return 'LAKE';
     }
   }
 
   // Central Silverflow River (mountains -> lake -> south sea)
-  if ((col === 11 || col === 12) && baseRow >= 3 && baseRow <= 7) return 'RIVER';
-  if ((col === 12 || col === 13) && baseRow >= 11 && baseRow <= 15) return 'RIVER';
+  if ((baseCol === 11 || baseCol === 12) && baseRow >= 3 && baseRow <= 7) return 'RIVER';
+  if ((baseCol === 12 || baseCol === 13) && baseRow >= 11 && baseRow <= 18) return 'RIVER';
 
-  // Winding Roads
-  if (baseRow === 2 && col >= 3 && col <= 5) return 'ROAD';
-  if (baseRow === 7 && col >= 5 && col <= 9) return 'ROAD';
-  if (baseRow === 10 && col >= 6 && col <= 13) return 'ROAD';
-  if (baseRow === 6 && col >= 13 && col <= 18) return 'ROAD';
-  if (col === 5 && baseRow >= 5 && baseRow <= 13) return 'ROAD';
+  // Winding Roads radiating from Alderhold
+  if (baseRow === 2 && baseCol >= 3 && baseCol <= 5) return 'ROAD';
+  if (baseRow === 7 && baseCol >= 5 && baseCol <= 9) return 'ROAD';
+  if (baseRow === 10 && baseCol >= 6 && baseCol <= 13) return 'ROAD';
+  if (baseRow === 6 && baseCol >= 13 && baseCol <= 18) return 'ROAD';
+  if (baseCol === 5 && baseRow >= 5 && baseRow <= 13) return 'ROAD';
 
-  // Southern Swamp
-  if (baseRow >= 12 && baseRow <= 15 && col >= 8 && col <= 16) return 'SWAMP';
+  // Southern Swamp (The Sunken Mire)
+  if (row >= 18 && row <= 24 && col >= 10 && col <= 21) return 'SWAMP';
+  if (row === 25) return 'SEA';
 
   // Western-Central Forests & Pine Groves
-  if (col >= 4 && col <= 9 && baseRow >= 4 && baseRow <= 10) return 'FOREST';
-  if (col >= 5 && col <= 8 && baseRow === 3) return 'FOREST';
-  if (col >= 14 && col <= 16 && baseRow >= 4 && baseRow <= 5) return 'FOREST';
+  if (baseCol >= 4 && baseCol <= 9 && baseRow >= 4 && baseRow <= 10) return 'FOREST';
+  if (baseCol >= 5 && baseCol <= 8 && baseRow === 3) return 'FOREST';
+  if (baseCol >= 14 && baseCol <= 16 && baseRow >= 4 && baseRow <= 5) return 'FOREST';
 
-  // Eastern Barren Badlands
-  if (col >= 17) return 'BARREN';
+  // Eastern Barren Badlands (Ashenfell)
+  if (col >= 21) return 'BARREN';
 
   return 'GRASSLAND';
 }
@@ -183,6 +296,8 @@ export function buildOverlandState(): OverlandState {
         col: c,
         row: r,
         terrain,
+        regionId: getRegionForHex(c, r),
+        dangerRing: getDangerRingFromHub(c, r),
         passable: terrain !== 'SEA',
         visited: false,
       };
@@ -306,7 +421,7 @@ export function buildOverlandState(): OverlandState {
 
   const settlements: Record<string, SettlementNode> = {};
   for (const s of settlementsList) {
-    s.hexId = shiftHexSouth(s.hexId);
+    s.hexId = shiftHexToVast(s.hexId);
     settlements[s.id] = s;
     if (hexes[s.hexId]) {
       hexes[s.hexId].settlementId = s.id;
@@ -314,13 +429,13 @@ export function buildOverlandState(): OverlandState {
     }
   }
 
-  // 4 Distinct Multi-Room Dungeons matched to world-map.jpg
+  // 6 Distinct Multi-Room Dungeons across the 7 Named Regions
   const dungeonsList: DungeonLocationNode[] = [
     {
       id: 'ashenfell',
       name: 'Watchtower Ashenfell',
       subtitle: 'Cursed Dawnwatch Keep (Lv 1+)',
-      hexId: hexId(13, 3),
+      hexId: shiftHexToVast(hexId(13, 3)),
       recommendedLevel: 1,
       cleared: false,
     },
@@ -328,7 +443,7 @@ export function buildOverlandState(): OverlandState {
       id: 'mirehold',
       name: 'Sunken Vault of Mirehold',
       subtitle: 'Flooded Marsh Catacombs (Lv 3+)',
-      hexId: hexId(11, 14),
+      hexId: shiftHexToVast(hexId(11, 14)),
       recommendedLevel: 3,
       cleared: false,
     },
@@ -336,15 +451,31 @@ export function buildOverlandState(): OverlandState {
       id: 'frostpeak',
       name: 'Frostpeak Caverns',
       subtitle: 'Frozen Dwarven Mines (Lv 6+)',
-      hexId: hexId(10, 1),
+      hexId: shiftHexToVast(hexId(10, 1)),
       recommendedLevel: 6,
+      cleared: false,
+    },
+    {
+      id: 'starlit_sanctum',
+      name: 'The Starlit Sanctum',
+      subtitle: 'Sylvanreach Elven Ruins (Lv 7+)',
+      hexId: hexId(4, 17),
+      recommendedLevel: 7,
+      cleared: false,
+    },
+    {
+      id: 'deep_delve',
+      name: 'The Deep Delve Caverns',
+      subtitle: 'Frostpeak Monster Lairs (Lv 8+)',
+      hexId: hexId(18, 6),
+      recommendedLevel: 8,
       cleared: false,
     },
     {
       id: 'caldera',
       name: 'Caldera of the Ember Lord',
       subtitle: 'Volcanic Obsidian Citadel (Lv 10+)',
-      hexId: hexId(20, 3),
+      hexId: hexId(27, 7),
       recommendedLevel: 10,
       cleared: false,
     },
@@ -352,7 +483,6 @@ export function buildOverlandState(): OverlandState {
 
   const dungeons: Record<string, DungeonLocationNode> = {};
   for (const d of dungeonsList) {
-    d.hexId = shiftHexSouth(d.hexId);
     dungeons[d.id] = d;
     if (hexes[d.hexId]) {
       hexes[d.hexId].dungeonId = d.id;
@@ -360,26 +490,62 @@ export function buildOverlandState(): OverlandState {
     }
   }
 
-  const startHexId = shiftHexSouth(hexId(9, 10)); // Alderhold Hub Town
+  const startHexId = hexId(HUB_COL, HUB_ROW); // Alderhold Hub Town (13, 14)
   revealAroundHex({ cols, rows, hexes }, startHexId, 2);
 
   const landmarks = buildInitialLandmarks();
   for (const lm of Object.values(landmarks)) {
-    lm.hexId = shiftHexSouth(lm.hexId);
+    lm.hexId = shiftHexToVast(lm.hexId);
     if (hexes[lm.hexId]) {
       hexes[lm.hexId].landmarkId = lm.id;
       hexes[lm.hexId].passable = true;
     }
   }
+  const frontierLandmarks = [
+    {
+      id: 'lm_pendle_gibbet',
+      name: 'Pendle Gibbet Ridge',
+      subtitle: 'Wind-swept witch-trial cairn of the northern moor',
+      hexId: hexId(15, 2),
+      history: 'Iron-bound hawthorn stakes mark where seven coven-kin swore their final oath under a red moon.',
+      rewardKind: 'HERO_COINS' as const,
+      discovered: false,
+    },
+    {
+      id: 'lm_silver_moon_arch',
+      name: 'The Silver Moon-Arch',
+      subtitle: 'Vanished Elvish Way-Gate of Sylvanreach',
+      hexId: hexId(5, 13),
+      history: 'A slender arch of pale moonstone hums with starlight; elvish glyphs still bless worthy travellers.',
+      rewardKind: 'STAT_BLESSING' as const,
+      discovered: false,
+    },
+    {
+      id: 'lm_howling_chasm',
+      name: 'The Howling Chasm',
+      subtitle: 'Subterranean rift beneath Frostpeak',
+      hexId: hexId(16, 7),
+      history: 'Ancient mining cranes dangle above violet crystal veins where blind cave predators stalk the dark.',
+      rewardKind: 'EXPLODING_LOOT' as const,
+      discovered: false,
+    },
+  ];
+  for (const fl of frontierLandmarks) {
+    landmarks[fl.id] = fl;
+    if (hexes[fl.hexId]) {
+      hexes[fl.hexId].landmarkId = fl.id;
+      hexes[fl.hexId].passable = true;
+    }
+  }
 
-  const crookedRavenHexId = shiftHexSouth(hexId(8, 7));
+  const crookedRavenHexId = shiftHexToVast(hexId(8, 7));
   if (hexes[crookedRavenHexId]) {
     hexes[crookedRavenHexId].passable = true;
   }
 
   const roamingBosses = buildInitialRoamingBosses();
   for (const boss of Object.values(roamingBosses)) {
-    boss.hexId = shiftHexSouth(boss.hexId);
+    boss.hexId = shiftHexToVast(boss.hexId);
     if (hexes[boss.hexId]) {
       hexes[boss.hexId].passable = true;
     }
@@ -387,7 +553,7 @@ export function buildOverlandState(): OverlandState {
 
   const pathLairs = buildInitialPathLairs();
   for (const lair of Object.values(pathLairs)) {
-    lair.hexId = shiftHexSouth(lair.hexId);
+    lair.hexId = shiftHexToVast(lair.hexId);
     if (hexes[lair.hexId]) {
       hexes[lair.hexId].passable = true;
     }
@@ -436,6 +602,66 @@ export function buildOverlandState(): OverlandState {
     turnCount: 0,
     timeOfDay: 'DAWN',
     weather: 'CLEAR',
+    waystones: 0,
+  };
+}
+
+/**
+ * Emergency Escape Item: Waystone of Return.
+ * Usable ONLY on the Overland map (server blocks Combat & Dungeon usage).
+ * Teleports the whole party back to the nearest settlement!
+ */
+export function useWaystoneOfReturn(
+  overland: OverlandState,
+  rng: RngFn = defaultRng
+): { ok: true; settlement: SettlementNode; event: CombatEvent } | { ok: false; reason: string } {
+  const count = overland.waystones ?? 0;
+  if (count <= 0) {
+    return {
+      ok: false,
+      reason: 'No Waystones of Return in your satchel. Buy one at a Town (120g) or win one from Bosses & Elites.',
+    };
+  }
+  const cur = overland.hexes[overland.currentHexId];
+  if (!cur) return { ok: false, reason: 'Invalid overland position.' };
+
+  const allSettlements = Object.values(overland.settlements);
+  if (allSettlements.length === 0) return { ok: false, reason: 'No settlements found.' };
+
+  let nearest = allSettlements[0];
+  let bestDist = Infinity;
+  for (const s of allSettlements) {
+    const sh = overland.hexes[s.hexId];
+    if (!sh) continue;
+    const d = getHexDistance(cur.col, cur.row, sh.col, sh.row);
+    if (d < bestDist) {
+      bestDist = d;
+      nearest = s;
+    }
+  }
+
+  overland.waystones = count - 1;
+  overland.currentHexId = nearest.hexId;
+  overland.scoutedHexId = null;
+  overland.activeRoamingBossId = null;
+  overland.safeTravelHexes = 2;
+  revealAroundHex(overland, nearest.hexId, 2);
+
+  const summary = `✨ The Waystone of Return shatters in silver light — warping the party safely to ${nearest.name}! (${overland.waystones} Waystone(s) left)`;
+  overland.overlandLog.push(summary);
+  if (overland.overlandLog.length > 30) overland.overlandLog.shift();
+
+  return {
+    ok: true,
+    settlement: nearest,
+    event: {
+      id: uid('evt', rng),
+      timestamp: Date.now(),
+      round: 1,
+      actorName: 'Waystone of Return',
+      actorSide: 'GM',
+      summary,
+    },
   };
 }
 
@@ -461,11 +687,24 @@ export function buildOverlandAmbush(
   partySize: number,
   gearScore = 0,
   timeOfDay: TimeOfDay = 'DAY',
-  rng: RngFn = defaultRng
+  rng: RngFn = defaultRng,
+  dangerRing = 1
 ): { title: string; targetNumber: number; enemies: Enemy[] } {
   const pack = buildThemedOverlandPack(terrain, timeOfDay, rng);
-  const baseTN = terrain === 'VOLCANO' ? 14 : terrain === 'SWAMP' || terrain === 'MOUNTAIN' ? 12 : 11;
-  const scaled = scaleEncounterForParty(pack.enemies, baseTN, partyLevel, partySize, gearScore);
+  const enemies = [...pack.enemies];
+  if (partySize >= 4 && dangerRing >= 2 && enemies.length < 4) {
+    const extraId = enemies[enemies.length - 1]?.bestiaryId ?? 'goblin_skitterer';
+    enemies.push(createEnemyFromBestiary(extraId, rng));
+  }
+  const baseTN =
+    terrain === 'VOLCANO'
+      ? 14
+      : terrain === 'ELVEN_WOODS' || terrain === 'CAVE_PEAKS' || terrain === 'WITCHMOOR'
+        ? 13
+        : terrain === 'SWAMP' || terrain === 'MOUNTAIN'
+          ? 12
+          : 11;
+  const scaled = scaleEncounterForParty(enemies, baseTN, partyLevel, partySize, gearScore, dangerRing);
   return {
     title: pack.title,
     targetNumber: scaled.targetNumber,
@@ -832,6 +1071,7 @@ export function movePartyToHex(params: {
   const summary = d100.summary;
   const xpGain = d100.xpGain;
   const goldGain = d100.goldGain;
+  const targetRing = target.dangerRing ?? getDangerRingFromHub(target.col, target.row);
   let ambush = d100.isAmbush
     ? buildOverlandAmbush(
         target.terrain,
@@ -839,7 +1079,8 @@ export function movePartyToHex(params: {
         heroes.length,
         getAverageGearScore(heroes),
         overland.timeOfDay,
-        rng
+        rng,
+        targetRing
       )
     : null;
   if (ambush && d100.isEliteAmbush && ambush.enemies[0]) {

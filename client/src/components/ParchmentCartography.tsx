@@ -64,6 +64,47 @@ export const TerrainInkSketch: React.FC<{
   const jy = jitter(col, row, 2) * 2.5;
   const opacity = hasMajorSite ? 0.34 : 0.78;
 
+  if (terrain === 'CAVE_PEAKS') {
+    return (
+      <g
+        transform={`translate(${cx + jx}, ${cy + jy})`}
+        stroke={INK_BLACK}
+        fill="none"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        opacity={opacity}
+        style={{ pointerEvents: 'none' }}
+      >
+        <path d="M -26 14 L -10 -15 L 4 14" strokeWidth="1.5" fill="#e6dac0" fillOpacity="0.72" />
+        <path d="M -6 14 L 11 -18 L 28 14" strokeWidth="1.8" fill="#e0d2b4" fillOpacity="0.82" />
+        {/* Shadowed arched cavern mouth */}
+        <path d="M -2 14 L -2 3 Q 6 -6 14 3 L 14 14 Z" fill="#1e1924" fillOpacity="0.82" stroke={INK_BLACK} strokeWidth="1.3" />
+        <path d="M 3 1 L 5 5 M 9 0 L 8 4" stroke="#c4b5fd" strokeWidth="0.9" opacity="0.75" />
+      </g>
+    );
+  }
+
+  if (terrain === 'ELVEN_WOODS') {
+    return (
+      <g
+        transform={`translate(${cx + jx}, ${cy + jy})`}
+        stroke={INK_BLACK}
+        fill="none"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        opacity={opacity}
+        style={{ pointerEvents: 'none' }}
+      >
+        {/* Delicate elven moon-arch & slender silver-canopy trees */}
+        <ellipse cx="0" cy="4" rx="26" ry="15" fill="rgba(52, 211, 153, 0.12)" stroke="none" />
+        <path d="M -18 12 L -18 -2 M -23 0 Q -18 -12 -13 0 Q -18 -3 -23 0 Z" strokeWidth="1.2" fill="#d9ece3" fillOpacity="0.7" />
+        <path d="M 18 12 L 18 -3 M 13 -1 Q 18 -13 23 -1 Q 18 -4 13 -1 Z" strokeWidth="1.2" fill="#d9ece3" fillOpacity="0.7" />
+        <path d="M -8 12 L -8 -4 Q 0 -15 8 -4 L 8 12" stroke="#475569" strokeWidth="1.5" />
+        <circle cx="0" cy="-9" r="2.2" fill="#34d399" stroke="none" opacity="0.85" />
+      </g>
+    );
+  }
+
   if (terrain === 'MOUNTAIN') {
     return (
       <g

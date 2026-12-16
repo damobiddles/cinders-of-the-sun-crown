@@ -1,5 +1,6 @@
 import {
   BLEAKMOOR_NPCS,
+  OVERLAND_COLS,
   PATH_CATALOG,
   WARD_MASTER_SIGNET,
   addPotionToHero,
@@ -19,6 +20,8 @@ import {
   cureHeroDarkCurse,
   drinkHeroPotion,
   generateProceduralLoot,
+  getDangerRingFromHub,
+  getDangerRingRewardMult,
   getHeroAllAbilities,
   getSalvageYield,
   infuseMasterworkRider,
@@ -72,6 +75,7 @@ import {
   uid,
   unequipToBackpack,
   unlockCodex,
+  useWaystoneOfReturn,
   type CombatEvent,
   type GameMode,
   type GameRoomState,
@@ -392,6 +396,27 @@ export class RoomManager {
           reason:
             'This older campaign expired when the server restarted. Delete it with the trash icon — all new saves now persist safely on your device!',
         };
+      }
+
+      // Auto-migrate older 24x20 overland saves cleanly into the expanded 32x26 Vast Realm
+      if (room.overland && room.overland.cols !== OVERLAND_COLS) {
+        const old = room.overland;
+        const fresh = buildOverlandState();
+        fresh.bestiaryKills = old.bestiaryKills ?? {};
+        fresh.unlockedCodexIds = Array.from(
+          new Set([...fresh.unlockedCodexIds, ...(old.unlockedCodexIds ?? [])])
+        );
+        fresh.quests = old.quests ?? fresh.quests;
+        fresh.bounties = old.bounties ?? fresh.bounties;
+        fresh.waystones = old.waystones ?? 0;
+        fresh.turnCount = old.turnCount ?? 0;
+        fresh.overlandLog.push(
+          'The realm expands! New frontiers — Sylvanreach Elven Ruins & Frostpeak Deep Delve — now lie open on your map.'
+        );
+        room.overland = fresh;
+        if (room.phase === 'TOWN') {
+          room.overland.activeSettlementId = 'alderhold';
+        }
       }
     }
     // Security: require the creator's private hostToken so strangers cannot hijack saved campaigns
@@ -823,9 +848,21 @@ export class RoomManager {
 
       if (room.mode === 'CAMPAIGN' && room.overland && room.overland.pendingCombatReturnPhase === 'OVERLAND') {
         const lvl = getAveragePartyLevel(room.heroes);
-        let xpGain = 65 + lvl * 15;
-        let goldGain = 25 + lvl * 8;
+        const curHex = room.overland.hexes[room.overland.currentHexId];
+        const dangerRing = curHex ? (curHex.dangerRing ?? getDangerRingFromHub(curHex.col, curHex.row)) : 1;
+        const ringMult = getDangerRingRewardMult(dangerRing);
+        let xpGain = Math.round((65 + lvl * 15) * ringMult);
+        let goldGain = Math.round((25 + lvl * 8) * ringMult);
         const bMsgs = advanceBountiesOnKills(room.overland, room.enemies);
+
+        // Rare Waystone of Return drop from Bosses (30%) & Elites (15%) when below max stack (3)
+        const hadBoss = room.enemies.some((e) => e.isBoss);
+        const hadElite = room.enemies.some((e) => Boolean(e.affix));
+        const curWaystones = room.overland.waystones ?? 0;
+        if (curWaystones < 3 && ((hadBoss && Math.random() < 0.3) || (hadElite && Math.random() < 0.15))) {
+          room.overland.waystones = curWaystones + 1;
+          bMsgs.push(`✨ Rare Frontier Drop: Found a Waystone of Return! (${room.overland.waystones}/3)`);
+        }
 
         // Path Lair Guardian Defeated -> Guaranteed Path Relic!
         if (room.overland.activePathLairId && room.overland.pathLairs) {
@@ -2651,6 +2688,28 @@ export class RoomManager {
     if (!this.canControlHero(room, playerId, hero.id)) {
       return { ok: false, reason: 'You can only shop for your own hero (or AI companions as Leader).' };
     }
+    if (itemId === 'shop_waystone_return') {
+      const curWaystones = room.overland.waystones ?? 0;
+      if (curWaystones >= 3) {
+        return { ok: false, reason: 'Your party already carries the maximum of 3 Waystones of Return.' };
+      }
+      if ((hero.gold ?? 0) < 120) {
+        return { ok: false, reason: `Waystone of Return costs 120g (${hero.name} has ${hero.gold ?? 0}g).` };
+      }
+      hero.gold = (hero.gold ?? 0) - 120;
+      room.overland.waystones = curWaystones + 1;
+      room.partyGold = syncPartyGoldTotal(room.heroes);
+      appendLog(room, {
+        id: uid('evt'),
+        timestamp: Date.now(),
+        round: 1,
+        actorName: hero.name,
+        actorSide: 'HERO',
+        summary: `✨ ${hero.name} purchased a Waystone of Return (-120g)! Party now carries ${room.overland.waystones}/3.`,
+      });
+      saveCampaignToDisk(room);
+      return { ok: true, room };
+    }
     const res = buyShopItemForHero(hero, itemId, hero.gold ?? 0);
     if (!res.ok) return res;
     hero.gold = res.newGold;
@@ -2665,6 +2724,31 @@ export class RoomManager {
     });
     saveCampaignToDisk(room);
     return { ok: true, room };
+  }
+
+  useOverlandWaystone(
+    roomCode: string,
+    playerId: string
+  ): { ok: true; room: GameRoomState; settlementName: string } | { ok: false; reason: string } {
+    const room = this.getRoom(roomCode);
+    if (!room || !room.overland) return { ok: false, reason: 'Campaign map not found.' };
+    if (room.phase === 'COMBAT') {
+      return { ok: false, reason: 'Waystones of Return cannot be used during Combat!' };
+    }
+    if (room.phase === 'EXPLORE' || room.phase === 'LOOT_DRAFT') {
+      return { ok: false, reason: 'You must leave the dungeon onto the Overland map before using a Waystone of Return!' };
+    }
+    if (room.phase !== 'OVERLAND') {
+      return { ok: false, reason: 'Waystones of Return can only be used while travelling on the Overland map.' };
+    }
+    if (!room.players.some((p) => p.playerId === playerId)) {
+      return { ok: false, reason: 'Player not in room.' };
+    }
+    const res = useWaystoneOfReturn(room.overland);
+    if (!res.ok) return res;
+    appendLog(room, res.event);
+    saveCampaignToDisk(room);
+    return { ok: true, room, settlementName: res.settlement.name };
   }
 
   innPlayDice(

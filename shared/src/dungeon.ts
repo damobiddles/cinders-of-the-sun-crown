@@ -139,14 +139,28 @@ export function buildDungeonFloorplan(dungeonId = 'ashenfell'): DungeonFloorplan
     };
   }
 
-  if (dungeonId === 'frostpeak' || dungeonId === 'caldera') {
+  if (dungeonId === 'frostpeak' || dungeonId === 'caldera' || dungeonId === 'starlit_sanctum' || dungeonId === 'deep_delve') {
     const isVolcano = dungeonId === 'caldera';
+    const isElven = dungeonId === 'starlit_sanctum';
+    const isDeepDelve = dungeonId === 'deep_delve';
     const baseTN = isVolcano ? 14 : 13;
     const rooms: Record<string, DungeonRoomNode> = {
       gate: {
         id: 'gate',
-        name: isVolcano ? 'Obsidian Causeway' : 'Frozen Minehead',
-        subtitle: isVolcano ? 'Ash-Lit Threshold' : 'Shattered Dwarven Arch',
+        name: isVolcano
+          ? 'Obsidian Causeway'
+          : isElven
+            ? 'Silver Moon-Arch Threshold'
+            : isDeepDelve
+              ? 'Yawning Cavern Maw'
+              : 'Frozen Minehead',
+        subtitle: isVolcano
+          ? 'Ash-Lit Threshold'
+          : isElven
+            ? 'Vanished Elvish Sanctuary'
+            : isDeepDelve
+              ? 'Subterranean Monster Lair'
+              : 'Shattered Dwarven Arch',
         kind: 'ENTRANCE',
         x: 50,
         y: 84,
@@ -155,13 +169,17 @@ export function buildDungeonFloorplan(dungeonId = 'ashenfell'): DungeonFloorplan
         backdropIndex: isVolcano ? 2 : 0,
         description: isVolcano
           ? 'Rivers of slow magma illuminate the Caldera’s outer bridge.'
-          : 'Glacial wind howls through carved dwarven pillars.',
+          : isElven
+            ? 'Silver-barked boughs arch over broken marble flagstones etched with ancient star-glyphs.'
+            : isDeepDelve
+              ? 'Damp stalactites drip above echoing chasms where pale cave predators lurk.'
+              : 'Glacial wind howls through carved dwarven pillars.',
         cleared: true,
         visited: true,
         choices: [
           {
             id: 'gate_watchman',
-            label: 'Inspect Fallen Expedition',
+            label: isElven ? 'Read Elvish Star-Glyphs' : 'Inspect Fallen Expedition',
             description: `WIS check (TN ${baseTN}) — Recover +1 Hero Coin.`,
             stat: 'WIS',
             difficultyOffset: 0,
@@ -171,7 +189,13 @@ export function buildDungeonFloorplan(dungeonId = 'ashenfell'): DungeonFloorplan
       },
       guardhall: {
         id: 'guardhall',
-        name: isVolcano ? 'Cinder Barracks' : 'Rime-Choked Gallery',
+        name: isVolcano
+          ? 'Cinder Barracks'
+          : isElven
+            ? 'Whispering Cloister'
+            : isDeepDelve
+              ? 'Stalker’s Grotto'
+              : 'Rime-Choked Gallery',
         subtitle: 'Hostile Vanguard',
         kind: 'COMBAT',
         x: 24,
@@ -529,7 +553,15 @@ export function buildEncounterForDungeonRoom(
         ? scale >= 3
           ? ['bog_lurker', 'broodfang_spider', 'venom_spitter', 'crypt_ghoul']
           : ['bog_lurker', 'broodfang_spider', 'venom_spitter']
-        : dungeon.dungeonId === 'frostpeak'
+        : dungeon.dungeonId === 'starlit_sanctum'
+          ? scale >= 3
+            ? ['moon_arch_sentinel', 'sylvan_shade', 'sylvan_shade', 'winterfang_alpha']
+            : ['moon_arch_sentinel', 'sylvan_shade', 'sylvan_shade']
+          : dungeon.dungeonId === 'deep_delve'
+            ? scale >= 3
+              ? ['deepstone_ettin', 'cavern_stalker', 'cavern_stalker', 'venom_spitter']
+              : ['deepstone_ettin', 'cavern_stalker', 'cavern_stalker']
+            : dungeon.dungeonId === 'frostpeak'
           ? scale >= 3
             ? ['iron_dwarf_berserker', 'orc_cleaver', 'goblin_sapper', 'dire_wolf']
             : ['iron_dwarf_berserker', 'orc_cleaver', 'goblin_sapper']
@@ -557,7 +589,15 @@ export function buildEncounterForDungeonRoom(
         ? scale >= 3
           ? ['crypt_ghoul', 'broodfang_spider', 'mire_hag']
           : ['crypt_ghoul', 'mire_hag']
-        : dungeon.dungeonId === 'frostpeak'
+        : dungeon.dungeonId === 'starlit_sanctum'
+          ? scale >= 3
+            ? ['moon_arch_sentinel', 'sylvan_shade', 'chain_wraith']
+            : ['moon_arch_sentinel', 'sylvan_shade']
+          : dungeon.dungeonId === 'deep_delve'
+            ? scale >= 3
+              ? ['cavern_stalker', 'deepstone_ettin', 'broodfang_spider']
+              : ['cavern_stalker', 'deepstone_ettin']
+            : dungeon.dungeonId === 'frostpeak'
           ? scale >= 3
             ? ['winterfang_alpha', 'dire_wolf', 'obsidian_gargoyle']
             : ['winterfang_alpha', 'dire_wolf']
@@ -576,7 +616,11 @@ export function buildEncounterForDungeonRoom(
     const packIds =
       dungeon.dungeonId === 'mirehold'
         ? ['cave_troll', 'bog_lurker', 'mire_hag']
-        : dungeon.dungeonId === 'frostpeak'
+        : dungeon.dungeonId === 'starlit_sanctum'
+          ? ['moon_arch_sentinel', 'sylvan_shade', 'chain_wraith']
+          : dungeon.dungeonId === 'deep_delve'
+            ? ['deepstone_ettin', 'cavern_stalker', 'cave_troll']
+            : dungeon.dungeonId === 'frostpeak'
           ? ['cave_troll', 'iron_dwarf_berserker', 'goblin_sapper']
           : dungeon.dungeonId === 'caldera'
             ? ['foundry_slag_golem', 'obsidian_gargoyle', 'cinder_pyromancer']
@@ -589,6 +633,26 @@ export function buildEncounterForDungeonRoom(
       nextTriggerRound: 2,
       targetZone: 'FORWARD',
       damage: 2,
+    });
+  }
+
+  if (dungeon.dungeonId === 'starlit_sanctum' || dungeon.dungeonId === 'deep_delve') {
+    const isElven = dungeon.dungeonId === 'starlit_sanctum';
+    const bossEntryId = isElven ? 'thorn_crown_dryad' : 'crystal_broodmother';
+    const guardId = isElven ? 'moon_arch_sentinel' : 'cavern_stalker';
+    const boss = createEnemyFromBestiary(bossEntryId, undefined, { isBoss: true });
+    if (dungeon.bossWeakened) {
+      boss.maxHp = Math.max(12, boss.maxHp - 6);
+      boss.hp = boss.maxHp;
+    }
+    const enemies: Enemy[] = [boss, createEnemyFromBestiary(guardId)];
+    return finalize(enemies, node.targetNumber, node.backdropIndex, {
+      name: isElven ? 'Starlit Bramble Surge' : 'Falling Crystal Shards',
+      description: 'Every 2 rounds, frontier magic lashes heroes in Forward for 3 damage.',
+      everyNRounds: 2,
+      nextTriggerRound: 2,
+      targetZone: 'FORWARD',
+      damage: 3,
     });
   }
 

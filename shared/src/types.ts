@@ -394,7 +394,28 @@ export type TerrainType =
   | 'SWAMP'
   | 'BARREN'
   | 'VOLCANO'
-  | 'WITCHMOOR';
+  | 'WITCHMOOR'
+  | 'ELVEN_WOODS'
+  | 'CAVE_PEAKS';
+
+export type RegionId =
+  | 'ALDERHOLD_HEARTLANDS'
+  | 'BLEAKMOOR_WITCHFELLS'
+  | 'SYLVANREACH_ELVEN_RUINS'
+  | 'FROSTPEAK_DEEP_DELVE'
+  | 'SUNKEN_MIRE'
+  | 'ASHENFELL_BADLANDS'
+  | 'EMBER_CALDERA';
+
+export interface WorldRegionDef {
+  id: RegionId;
+  name: string;
+  subtitle: string;
+  centerCol: number;
+  centerRow: number;
+  dangerTier: 1 | 2 | 3 | 4 | 5;
+  accentColor: string;
+}
 
 export type BleakmoorNpcId = 'alden_grime' | 'morwenna_blackshoe';
 export type BleakmoorSiteKey = 'CRACKED_PIT' | 'BLOOD_ALTAR' | 'WITCH_WELL';
@@ -505,6 +526,8 @@ export interface HexTile {
   col: number;
   row: number;
   terrain: TerrainType;
+  regionId?: RegionId;
+  dangerRing?: number; // 1 (Heartlands) .. 5 (Lethal Frontier)
   passable: boolean;
   visited: boolean;
   settlementId?: string;
@@ -589,6 +612,8 @@ export interface OverlandState {
   weather: WeatherType;
   /** Post-fight safe travel breather: prevents back-to-back random ambushes for N hex moves */
   safeTravelHexes?: number;
+  /** Party stack of Waystones of Return (0..3): Overland-only teleport to nearest settlement */
+  waystones?: number;
 }
 
 export interface ShopItem {

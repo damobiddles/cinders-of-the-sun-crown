@@ -74,21 +74,46 @@ export function awardHeroXp(
   return { leveledUpTo };
 }
 
+export const DANGER_RING_META: Record<
+  number,
+  { label: string; color: string; hpMult: number; atkBonus: number; dmgBonus: number; tnBonus: number; rewardMult: number }
+> = {
+  1: { label: 'Heartlands (Safe)', color: '#86efac', hpMult: 1.0, atkBonus: 0, dmgBonus: 0, tnBonus: 0, rewardMult: 1.0 },
+  2: { label: 'Outer Wilds', color: '#fde047', hpMult: 1.15, atkBonus: 1, dmgBonus: 0, tnBonus: 0, rewardMult: 1.2 },
+  3: { label: 'Deep Frontier', color: '#fb923c', hpMult: 1.35, atkBonus: 2, dmgBonus: 1, tnBonus: 1, rewardMult: 1.45 },
+  4: { label: 'Deadly Reaches', color: '#f87171', hpMult: 1.55, atkBonus: 3, dmgBonus: 2, tnBonus: 1, rewardMult: 1.75 },
+  5: { label: 'Lethal Expanse', color: '#e879f9', hpMult: 1.75, atkBonus: 4, dmgBonus: 3, tnBonus: 2, rewardMult: 2.1 },
+};
+
+export function getDangerRingRewardMult(dangerRing = 1): number {
+  const ring = Math.max(1, Math.min(5, Math.round(dangerRing)));
+  return DANGER_RING_META[ring]?.rewardMult ?? 1.0;
+}
+
 export function scaleEncounterForParty(
   enemies: Enemy[],
   baseTN: number,
   partyLevel: number,
   partySize: number,
-  gearScore = 0
+  gearScore = 0,
+  dangerRing = 1
 ): { targetNumber: number; enemies: Enemy[] } {
   const lvl = Math.max(1, Math.min(20, partyLevel));
   const size = Math.max(1, Math.min(4, partySize));
+  const ring = Math.max(1, Math.min(5, Math.round(dangerRing)));
+  const ringMeta = DANGER_RING_META[ring] ?? DANGER_RING_META[1];
 
-  const targetNumber = Math.min(19, baseTN + Math.floor((lvl - 1) / 4) + Math.floor(gearScore / 3));
+  const targetNumber = Math.min(
+    19,
+    baseTN + Math.floor((lvl - 1) / 4) + Math.floor(gearScore / 3) + ringMeta.tnBonus
+  );
   const levelHpMult = 1 + (lvl - 1) * 0.24 + gearScore * 0.16;
-  const sizeHpMult = size === 1 ? 0.78 : size === 2 ? 0.95 : size === 3 ? 1.15 : 1.35;
-  const atkBonusScale = Math.floor((lvl - 1) / 3) + Math.floor(gearScore / 2);
-  const dmgBonusScale = Math.floor((lvl - 1) / 5);
+  // Rebalanced for 4-hero parties (who have 4x actions, heals & combos)
+  const sizeHpMult = size === 1 ? 0.78 : size === 2 ? 1.0 : size === 3 ? 1.35 : 1.75;
+  const partyAtkBonus = size >= 4 ? 1 : 0;
+  const atkBonusScale =
+    Math.floor((lvl - 1) / 3) + Math.floor(gearScore / 2) + partyAtkBonus + ringMeta.atkBonus;
+  const dmgBonusScale = Math.floor((lvl - 1) / 5) + ringMeta.dmgBonus;
 
   let list = enemies.map((e) => ({ ...e }));
   if (size === 1 && list.length > 2) {
@@ -98,13 +123,16 @@ export function scaleEncounterForParty(
   }
 
   const affixes: EliteAffix[] = ['ARMORED', 'ENRAGED', 'THORNS'];
-  const grantElites = lvl >= 5 || gearScore >= 2;
+  const grantElites = lvl >= 5 || gearScore >= 2 || ring >= 4;
+  const multiElite = ring >= 5;
 
   const scaled = list.map((e, idx) => {
-    const newMaxHp = Math.max(4, Math.round(e.maxHp * levelHpMult * sizeHpMult));
+    const newMaxHp = Math.max(4, Math.round(e.maxHp * levelHpMult * sizeHpMult * ringMeta.hpMult));
     const affix =
       e.affix ??
-      ((e.isBoss || (grantElites && idx === 0)) ? affixes[(lvl + idx) % affixes.length] : undefined);
+      (e.isBoss || (grantElites && idx === 0) || (multiElite && idx === 1)
+        ? affixes[(lvl + idx + ring) % affixes.length]
+        : undefined);
     return {
       ...e,
       maxHp: newMaxHp,

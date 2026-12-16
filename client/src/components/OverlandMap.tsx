@@ -1,8 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  DANGER_RING_META,
   PATH_CATALOG,
+  WORLD_REGIONS,
   canMoveToHex,
   getAveragePartyLevel,
+  getDangerRingFromHub,
+  getRegionForHex,
   type Hero,
   type OverlandState,
   type PartyVoteState,
@@ -51,6 +55,7 @@ interface Props {
   onEnterPathLair: () => void;
   onScout: () => void;
   onCamp: () => void;
+  onUseWaystone?: () => void;
   onLeaderForceVote?: (optionId?: string) => void;
 }
 
@@ -59,7 +64,6 @@ const X_STEP = HEX_R * 1.5;
 const Y_STEP = Math.sqrt(3) * HEX_R;
 const OFFSET_X = 72;
 const OFFSET_Y = 72;
-const WORLD_W = 2080;
 const VIEWPORT_H = 540;
 
 function hexCenter(col: number, row: number): { cx: number; cy: number } {
@@ -102,6 +106,7 @@ export const OverlandMap: React.FC<Props> = ({
   onEnterPathLair,
   onScout,
   onCamp,
+  onUseWaystone,
   onLeaderForceVote,
 }) => {
   const viewportRef = useRef<HTMLDivElement | null>(null);
@@ -128,11 +133,18 @@ export const OverlandMap: React.FC<Props> = ({
 
   const avgLevel = getAveragePartyLevel(heroes);
   const currentHex = overland.hexes[overland.currentHexId];
+  const worldW = Math.max(2080, Math.round(OFFSET_X * 2 + overland.cols * X_STEP));
   const worldH = Math.max(1660, Math.round(OFFSET_Y * 2 + overland.rows * Y_STEP + Y_STEP * 0.5));
   const { cx: partyCx, cy: partyCy } = hexCenter(currentHex.col, currentHex.row);
 
-  const camX = Math.max(0, Math.min(WORLD_W - viewportW, partyCx - viewportW / 2));
+  const camX = Math.max(0, Math.min(worldW - viewportW, partyCx - viewportW / 2));
   const camY = Math.max(0, Math.min(worldH - VIEWPORT_H, partyCy - VIEWPORT_H / 2));
+
+  const currentRegionId = currentHex.regionId ?? getRegionForHex(currentHex.col, currentHex.row);
+  const currentRegion = WORLD_REGIONS.find((r) => r.id === currentRegionId) ?? WORLD_REGIONS[0];
+  const currentDangerRing = currentHex.dangerRing ?? getDangerRingFromHub(currentHex.col, currentHex.row);
+  const currentDangerMeta = DANGER_RING_META[currentDangerRing] ?? DANGER_RING_META[1];
+  const waystoneCount = overland.waystones ?? 0;
 
   const settlement = currentHex?.settlementId
     ? overland.settlements[currentHex.settlementId]
@@ -182,7 +194,18 @@ export const OverlandMap: React.FC<Props> = ({
               <Sparkles size={12} /> Lv {avgLevel}
             </span>
             <span className="badge" style={{ background: 'rgba(16,185,129,0.2)', color: '#6ee7b7' }}>
-              <Crown size={12} /> {clearedCount}/4
+              <Crown size={12} /> {clearedCount}/{Object.keys(overland.dungeons).length}
+            </span>
+            <span
+              className="badge"
+              title={`${currentRegion.name} — ${currentRegion.subtitle}. Danger Ring ${currentDangerRing}: +${currentDangerMeta.atkBonus} Enemy Atk, +${currentDangerMeta.dmgBonus} Enemy DMG, ${currentDangerMeta.rewardMult}× XP & Gold!`}
+              style={{
+                background: 'rgba(15, 20, 32, 0.85)',
+                border: `1px solid ${currentDangerMeta.color}88`,
+                color: currentDangerMeta.color,
+              }}
+            >
+              {currentRegion.name} • Ring {currentDangerRing}: {currentDangerMeta.label} ({currentDangerMeta.rewardMult}×)
             </span>
             <span className="badge" style={{ background: 'rgba(59,130,246,0.2)', color: '#bfdbfe' }}>
               {overland.timeOfDay ?? 'DAWN'} • {overland.weather ?? 'CLEAR'}
@@ -310,25 +333,25 @@ export const OverlandMap: React.FC<Props> = ({
           <div
             style={{
               position: 'relative',
-              width: WORLD_W,
+              width: worldW,
               height: worldH,
               transform: `translate3d(-${camX}px, -${camY}px, 0)`,
               transition: 'transform 0.45s cubic-bezier(0.22, 1, 0.36, 1)',
             }}
           >
             <svg
-              viewBox={`0 0 ${WORLD_W} ${worldH}`}
-              style={{ position: 'absolute', inset: 0, width: WORLD_W, height: worldH, display: 'block' }}
+              viewBox={`0 0 ${worldW} ${worldH}`}
+              style={{ position: 'absolute', inset: 0, width: worldW, height: worldH, display: 'block' }}
             >
               <ParchmentDefs />
 
               {/* Warm Pale Parchment Base with Zero-Cost Repeating Fiber Pattern & Cartographic Frame */}
-              <rect x="0" y="0" width={WORLD_W} height={worldH} fill="url(#parchment-paper)" />
-              <rect x="0" y="0" width={WORLD_W} height={worldH} fill="url(#parchment-fibers)" style={{ pointerEvents: 'none' }} />
+              <rect x="0" y="0" width={worldW} height={worldH} fill="url(#parchment-paper)" />
+              <rect x="0" y="0" width={worldW} height={worldH} fill="url(#parchment-fibers)" style={{ pointerEvents: 'none' }} />
               <rect
                 x="14"
                 y="14"
-                width={WORLD_W - 28}
+                width={worldW - 28}
                 height={worldH - 28}
                 fill="none"
                 stroke={INK_SEPIA}
@@ -336,24 +359,42 @@ export const OverlandMap: React.FC<Props> = ({
                 opacity="0.35"
               />
               <ParchmentCompassRose x={150} y={180} />
-              <ParchmentCompassRose x={WORLD_W - 160} y={worldH - 160} />
+              <ParchmentCompassRose x={worldW - 160} y={worldH - 160} />
 
-              {/* Northern Frontier Cartographic Banner: The Bleakmoor */}
-              {overland.bleakmoor && (
-                <text
-                  x={920}
-                  y={52}
-                  textAnchor="middle"
-                  fontSize="22"
-                  fontFamily="var(--font-display)"
-                  letterSpacing="6"
-                  fill={INK_CRIMSON}
-                  opacity="0.45"
-                  style={{ pointerEvents: 'none' }}
-                >
-                  THE BLEAKMOOR • WITCH-FELLS
-                </text>
-              )}
+              {/* 7 Calligraphic Parchment Region Banners across the 32x26 Realm */}
+              <g style={{ pointerEvents: 'none' }}>
+                {WORLD_REGIONS.map((reg) => {
+                  const { cx, cy } = hexCenter(reg.centerCol, reg.centerRow);
+                  return (
+                    <g key={reg.id} transform={`translate(${cx}, ${cy})`}>
+                      <text
+                        textAnchor="middle"
+                        y="0"
+                        fontSize="24"
+                        fontWeight="800"
+                        letterSpacing="0.16em"
+                        fill={reg.id === 'BLEAKMOOR_WITCHFELLS' || reg.id === 'EMBER_CALDERA' ? INK_CRIMSON : INK_SEPIA}
+                        opacity="0.46"
+                        style={{ fontFamily: 'var(--font-display, Georgia, serif)', textTransform: 'uppercase' }}
+                      >
+                        {reg.name}
+                      </text>
+                      <text
+                        textAnchor="middle"
+                        y="18"
+                        fontSize="12"
+                        fontStyle="italic"
+                        letterSpacing="0.06em"
+                        fill={INK_SEPIA}
+                        opacity="0.42"
+                        style={{ fontFamily: 'var(--font-serif, Georgia, serif)' }}
+                      >
+                        {reg.subtitle}
+                      </text>
+                    </g>
+                  );
+                })}
+              </g>
 
               {useMemo(() => {
                 const treasureSet = new Set(overland.treasureHexIds ?? []);
@@ -980,7 +1021,7 @@ export const OverlandMap: React.FC<Props> = ({
                 boxShadow: '0 8px 24px rgba(0,0,0,0.45)',
               }}
             >
-              <svg viewBox={`0 0 ${WORLD_W} ${worldH}`} style={{ width: '100%', height: '100%' }}>
+              <svg viewBox={`0 0 ${worldW} ${worldH}`} style={{ width: '100%', height: '100%' }}>
                 {Object.values(overland.hexes).map((h) => {
                   if (!h.visited) return null;
                   const { cx, cy } = hexCenter(h.col, h.row);
@@ -1164,6 +1205,30 @@ export const OverlandMap: React.FC<Props> = ({
                   <Flame size={15} /> Make Camp (+5 HP)
                 </button>
               </div>
+              {onUseWaystone && (
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={waystoneCount <= 0}
+                  onClick={onUseWaystone}
+                  style={{
+                    width: '100%',
+                    marginTop: 8,
+                    justifyContent: 'center',
+                    borderColor: waystoneCount > 0 ? 'rgba(196, 181, 253, 0.65)' : undefined,
+                    background: waystoneCount > 0 ? 'rgba(82, 57, 126, 0.42)' : undefined,
+                    color: waystoneCount > 0 ? '#ede9fe' : '#94a3b8',
+                  }}
+                  title={
+                    waystoneCount > 0
+                      ? `Shatter 1 Waystone of Return to warp immediately to ${nearestSettlement?.node.name ?? 'the nearest settlement'} (Overland only)`
+                      : 'Buy a Waystone of Return (120g) at any Town or win one from Bosses & Elites'
+                  }
+                >
+                  <Sparkles size={14} /> Waystone of Return ({waystoneCount}/3)
+                  {waystoneCount > 0 && nearestSettlement ? ` → ${nearestSettlement.node.name}` : ''}
+                </button>
+              )}
             </>
           )}
 
