@@ -190,12 +190,10 @@ export const OverlandMap: React.FC<Props> = React.memo(({
   const worldH = Math.max(1660, Math.round(OFFSET_Y * 2 + overland.rows * Y_STEP + Y_STEP * 0.5));
   const { cx: partyCx, cy: partyCy } = hexCenter(currentHex.col, currentHex.row);
 
-  const scaledW = worldW * mapZoom;
-  const scaledH = worldH * mapZoom;
-  const baseCamX = Math.max(0, Math.min(Math.max(0, scaledW - viewportW), partyCx * mapZoom - viewportW / 2));
-  const baseCamY = Math.max(0, Math.min(Math.max(0, scaledH - viewportH), partyCy * mapZoom - viewportH / 2));
-  const camX = Math.max(0, Math.min(Math.max(0, scaledW - viewportW), baseCamX - panOffset.x));
-  const camY = Math.max(0, Math.min(Math.max(0, scaledH - viewportH), baseCamY - panOffset.y));
+  const vbW = Math.min(worldW, Math.max(320, viewportW / mapZoom));
+  const vbH = Math.min(worldH, Math.max(280, viewportH / mapZoom));
+  const vbX = Math.max(0, Math.min(Math.max(0, worldW - vbW), partyCx - vbW / 2 - panOffset.x / mapZoom));
+  const vbY = Math.max(0, Math.min(Math.max(0, worldH - vbH), partyCy - vbH / 2 - panOffset.y / mapZoom));
 
   const currentRegionId = currentHex.regionId ?? getRegionForHex(currentHex.col, currentHex.row);
   const currentRegion = WORLD_REGIONS.find((r) => r.id === currentRegionId) ?? WORLD_REGIONS[0];
@@ -234,8 +232,8 @@ export const OverlandMap: React.FC<Props> = React.memo(({
 
   return (
     <div className="overland-layout-grid">
-      {/* Left: Local Area Camera Viewport over 24x16 Realm */}
-      <div className="stone-panel" style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
+      {/* Left: Local Area Camera Viewport over 32x26 Realm */}
+      <div className="stone-panel" style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 10, minWidth: 0, maxWidth: '100%' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <Compass size={18} color="var(--gold-bright)" />
@@ -519,20 +517,11 @@ export const OverlandMap: React.FC<Props> = React.memo(({
               +
             </button>
           </div>
-          <div
-            style={{
-              position: 'relative',
-              width: worldW,
-              height: worldH,
-              transformOrigin: '0 0',
-              transform: `translate3d(-${camX}px, -${camY}px, 0) scale(${mapZoom})`,
-              transition: dragRef.current.active ? 'none' : 'transform 0.35s cubic-bezier(0.22, 1, 0.36, 1)',
-            }}
+          <svg
+            viewBox={`${vbX} ${vbY} ${vbW} ${vbH}`}
+            preserveAspectRatio="xMidYMid slice"
+            style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', display: 'block' }}
           >
-            <svg
-              viewBox={`0 0 ${worldW} ${worldH}`}
-              style={{ position: 'absolute', inset: 0, width: worldW, height: worldH, display: 'block' }}
-            >
               <ParchmentDefs />
 
               {/* Warm Pale Parchment Base with Zero-Cost Repeating Fiber Pattern & Cartographic Frame */}
@@ -1231,7 +1220,6 @@ export const OverlandMap: React.FC<Props> = React.memo(({
                 );
               })()}
             </svg>
-          </div>
 
           {/* Corner Discovered Minimap — Matching Pale Parchment */}
           {showMinimap && (
