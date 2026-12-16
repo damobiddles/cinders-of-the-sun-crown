@@ -68,6 +68,10 @@ export const CrookedRavenLounge: React.FC<Props> = ({
   onLeave,
 }) => {
   const [bgSrc, setBgSrc] = useState('/assets/art/crooked-raven-interior.webp');
+  const [videoFailed, setVideoFailed] = useState(false);
+  const prefersReducedMotion =
+    typeof window !== 'undefined' &&
+    Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
   const [drawer, setDrawer] = useState<'NONE' | 'DICE' | 'QUESTS' | 'MEMORIAL'>('NONE');
   const [toastNote, setToastNote] = useState<string | null>(null);
   const [selectedHeroId, setSelectedHeroId] = useState<string>(heroes[0]?.id ?? '');
@@ -215,7 +219,7 @@ export const CrookedRavenLounge: React.FC<Props> = ({
         overflow: 'hidden',
       }}
     >
-      {/* Full-Bleed Tavern Artwork */}
+      {/* Full-Bleed Tavern Artwork (Static Fallback & Poster) */}
       <img
         src={bgSrc}
         alt="The Crooked Raven Tavern"
@@ -233,6 +237,29 @@ export const CrookedRavenLounge: React.FC<Props> = ({
           filter: 'brightness(0.84) saturate(1.06)',
         }}
       />
+
+      {/* Living Ambient Tavern Video Loop (muted, faststart, iPad Safari playsInline) */}
+      {!prefersReducedMotion && !videoFailed && (
+        <video
+          src="/assets/art/crooked-raven-loop.mp4"
+          poster={bgSrc}
+          autoPlay
+          loop
+          muted
+          playsInline
+          aria-hidden="true"
+          onError={() => setVideoFailed(true)}
+          style={{
+            position: 'absolute',
+            inset: 0,
+            width: '100%',
+            height: '100%',
+            objectFit: 'cover',
+            pointerEvents: 'none',
+            filter: 'brightness(0.84) saturate(1.06)',
+          }}
+        />
+      )}
 
       {/* Warm Hearth & Edge Vignette */}
       <div
