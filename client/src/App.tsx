@@ -2505,11 +2505,19 @@ export default function App() {
             heroes={room.heroes}
             playerId={playerId}
             isHost={isHost}
-            onBuyOffer={(heroId, offerId) =>
+            onBuyOffer={(heroId, offerId, onDone) =>
               getSocket().emit(
                 'bleakmoor:buyOffer',
                 { heroId, offerId },
-                (r: { ok: boolean; error?: string }) => showError(r?.error)
+                (r: { ok: boolean; error?: string; message?: string }) => {
+                  if (r?.ok) {
+                    soundEngine.playLoot();
+                    onDone(true, r.message);
+                  } else {
+                    showError(r?.error);
+                    onDone(false);
+                  }
+                }
               )
             }
             onRevealSites={() =>

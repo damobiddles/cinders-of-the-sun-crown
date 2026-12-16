@@ -14,7 +14,7 @@ interface Props {
   heroes: Hero[];
   playerId: string | null;
   isHost: boolean;
-  onBuyOffer: (heroId: string, offerId: string) => void;
+  onBuyOffer: (heroId: string, offerId: string, onDone: (ok: boolean, message?: string) => void) => void;
   onRevealSites: () => void;
   onClose: () => void;
 }
@@ -43,6 +43,8 @@ export const BleakmoorNpcModal: React.FC<Props> = ({
   );
   const selectable = manageableHeroes.length > 0 ? manageableHeroes : heroes;
   const [selectedHeroId, setSelectedHeroId] = useState<string>(selectable[0]?.id ?? '');
+  const [buyingOfferId, setBuyingOfferId] = useState<string | null>(null);
+  const [purchaseNotice, setPurchaseNotice] = useState<string | null>(null);
   const selectedHero = selectable.find((h) => h.id === selectedHeroId) ?? selectable[0] ?? null;
   const dialogue = npc.dialogueByStage[bleakmoor.storyStage] ?? npc.dialogueByStage[0];
 
@@ -183,10 +185,29 @@ export const BleakmoorNpcModal: React.FC<Props> = ({
           </div>
         </div>
 
+        {/* Instant Purchase Feedback Banner */}
+        {purchaseNotice && (
+          <div
+            style={{
+              marginBottom: 10,
+              padding: '7px 12px',
+              borderRadius: 4,
+              backgroundColor: '#12382b',
+              border: '1px solid #2d9970',
+              color: '#d1fae5',
+              fontSize: '0.8rem',
+              fontWeight: 700,
+            }}
+          >
+            ✓ {purchaseNotice}
+          </div>
+        )}
+
         {/* Shop Offers */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           {npc.shopOffers.map((offer) => {
             const canAfford = (selectedHero?.gold ?? 0) >= offer.cost;
+            const isBuying = buyingOfferId === offer.id;
             return (
               <div
                 key={offer.id}
@@ -208,11 +229,20 @@ export const BleakmoorNpcModal: React.FC<Props> = ({
                 <button
                   type="button"
                   className="btn btn-gold"
-                  disabled={!selectedHero || !canAfford}
+                  disabled={!selectedHero || !canAfford || buyingOfferId !== null}
                   style={{ whiteSpace: 'nowrap', padding: '7px 12px', fontSize: '0.8rem' }}
-                  onClick={() => selectedHero && onBuyOffer(selectedHero.id, offer.id)}
+                  onClick={() => {
+                    if (!selectedHero || buyingOfferId !== null) return;
+                    setBuyingOfferId(offer.id);
+                    onBuyOffer(selectedHero.id, offer.id, (ok, msg) => {
+                      setBuyingOfferId(null);
+                      if (ok) {
+                        setPurchaseNotice(msg ?? `${selectedHero.name} bought ${offer.name}!`);
+                      }
+                    });
+                  }}
                 >
-                  <Coins size={13} /> Buy ({offer.cost}g)
+                  <Coins size={13} /> {isBuying ? 'Buying…' : `Buy (${offer.cost}g)`}
                 </button>
               </div>
             );

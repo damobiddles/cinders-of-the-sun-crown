@@ -4665,7 +4665,7 @@ export class RoomManager {
     playerId: string,
     heroId: string,
     offerId: string
-  ): { ok: true; room: GameRoomState } | { ok: false; reason: string } {
+  ): { ok: true; room: GameRoomState; message: string } | { ok: false; reason: string } {
     const room = this.getRoom(roomCode);
     if (!room || !room.overland?.bleakmoor) return { ok: false, reason: 'Bleakmoor not active.' };
     const npcId = room.overland.bleakmoor.activeNpcId;
@@ -4685,6 +4685,7 @@ export class RoomManager {
     hero.gold -= offer.cost;
     room.partyGold = syncPartyGoldTotal(room.heroes);
 
+    let message = `${hero.name} bought ${offer.name} (-${offer.cost}g).`;
     if (offer.kind === 'TONIC') {
       const stored = addPotionToHero(hero, {
         name: offer.name,
@@ -4698,17 +4699,19 @@ export class RoomManager {
         room.partyGold = syncPartyGoldTotal(room.heroes);
         return stored;
       }
+      message = `${hero.name} stowed ${offer.name} in Backpack (${hero.potions?.length ?? 1}/5) (-${offer.cost}g).`;
       room.overland.overlandLog.push(
         `${hero.name} stowed ${offer.name} from ${npc.name} in Backpack (${hero.potions?.length ?? 1}/5) (-${offer.cost}g) — drink in combat or anytime!`
       );
     } else if (offer.loot) {
       const slotDest = applyLootToHero(hero, { ...offer.loot }, offer.loot.slot === 'WEAPON');
+      message = `${hero.name} bought ${offer.name} (-${offer.cost}g) [${slotDest === 'EQUIPPED' ? 'Equipped!' : 'Backpack'}].`;
       room.overland.overlandLog.push(
         `${hero.name} bought ${offer.name} from ${npc.name} (-${offer.cost}g) [${slotDest === 'EQUIPPED' ? 'Equipped!' : 'Backpack'}].`
       );
     }
-    saveCampaignToDisk(room);
-    return { ok: true, room };
+    setImmediate(() => saveCampaignToDisk(room));
+    return { ok: true, room, message };
   }
 
   useUtilityRelic(

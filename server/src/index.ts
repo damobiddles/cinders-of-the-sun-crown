@@ -1078,11 +1078,14 @@ io.on('connection', (socket) => {
 
   socket.on(
     'bleakmoor:buyOffer',
-    (payload: { heroId: string; offerId: string }, cb?: (r: { ok: boolean; error?: string }) => void) => {
+    (
+      payload: { heroId: string; offerId: string },
+      cb?: (r: { ok: boolean; error?: string; message?: string }) => void
+    ) => {
       if (!boundRoom || !boundPlayerId) return;
       const res = rooms.buyBleakmoorOffer(boundRoom, boundPlayerId, payload.heroId, payload.offerId);
       if (!res.ok) return cb?.({ ok: false, error: res.reason });
-      cb?.({ ok: true });
+      cb?.({ ok: true, message: res.message });
       io.to(res.room.roomCode).emit('room:state', publicRoom(res.room));
     }
   );
