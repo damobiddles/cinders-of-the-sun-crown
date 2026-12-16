@@ -297,7 +297,8 @@ export const OverlandMap: React.FC<Props> = React.memo(({
                 color: supplies <= 0 ? '#fecaca' : supplies <= 2 ? '#fed7aa' : '#fde68a',
               }}
             >
-              🕯 Supplies: {supplies}/{maxSupplies}{supplies <= 0 ? ' (Dark!)' : ''}
+              🕯 Supplies: {supplies}/{maxSupplies}
+              {supplies <= 0 ? ' (Pitch Dark -2 Atk • Starving -1 HP/hex)' : ''}
             </span>
             {expeditionStreak > 0 && (
               <span
@@ -1459,7 +1460,7 @@ export const OverlandMap: React.FC<Props> = React.memo(({
                   }
                 >
                   <Flame size={15} />{' '}
-                  {supplies > 0 ? 'Make Camp (+5 HP, -1 Supply)' : 'Cold Camp (+2 HP)'}
+                  {supplies > 0 ? `Make Camp (+${realmBlessings.warmCampHeal} HP, -1 Supply)` : 'Cold Camp (+2 HP)'}
                 </button>
               </div>
               {onUseWaystone && (

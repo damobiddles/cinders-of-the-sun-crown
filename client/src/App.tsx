@@ -1937,6 +1937,18 @@ export default function App() {
             players={room.players}
             activeVote={room.activeVote}
             canLeaveToOverland={room.mode === 'CAMPAIGN'}
+            supplies={room.overland?.supplies}
+            maxSupplies={8 + (room.overland?.dungeons?.ashenfell?.cleared ? 2 : 0)}
+            onDrinkPotion={(heroId, potionId) =>
+              getSocket().emit(
+                'hero:drinkPotion',
+                { heroId, potionId },
+                (r: { ok: boolean; error?: string }) => {
+                  if (r?.ok) soundEngine.playPotion();
+                  showError(r?.error);
+                }
+              )
+            }
             onLeaderForceVote={(optionId) =>
               getSocket().emit(
                 'coop:leaderForceVote',

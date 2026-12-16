@@ -2313,6 +2313,18 @@ export class RoomManager {
 
     if (firstVisit) {
       room.dungeon.storyJournal.push(`Entered ${target.name}: ${target.description}`);
+      // Burn 1 Torch/Supply every 2 newly explored dungeon chambers
+      if (room.overland && (room.overland.supplies ?? 0) > 0) {
+        const visitedCount = Object.values(room.dungeon.rooms).filter((r) => r.visited).length;
+        if (visitedCount > 1 && visitedCount % 2 === 0) {
+          room.overland.supplies = Math.max(0, (room.overland.supplies ?? 0) - 1);
+          if (room.overland.supplies === 0) {
+            room.dungeon.storyJournal.push('🕯 Pitch Darkness! Your last torch gutters out (-2 Atk in combat until restocked in Town).');
+          } else if (room.overland.supplies === 1) {
+            room.dungeon.storyJournal.push('🕯 Low Torchlight: only 1 Torch & Ration Pack left!');
+          }
+        }
+      }
     }
 
     if ((target.kind === 'COMBAT' || target.kind === 'BOSS') && !target.cleared) {

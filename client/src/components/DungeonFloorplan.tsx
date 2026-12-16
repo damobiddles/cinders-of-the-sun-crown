@@ -30,6 +30,9 @@ interface Props {
   players?: PlayerSession[];
   activeVote?: PartyVoteState | null;
   canLeaveToOverland?: boolean;
+  supplies?: number;
+  maxSupplies?: number;
+  onDrinkPotion?: (heroId: string, potionId: string) => void;
   onMoveToRoom: (targetRoomId: string) => void;
   onChooseOption: (choiceId: string, heroId: string) => void;
   onLeaderForceVote?: (optionId?: string) => void;
@@ -46,6 +49,9 @@ export const DungeonFloorplan: React.FC<Props> = React.memo(({
   players = [],
   activeVote,
   canLeaveToOverland,
+  supplies,
+  maxSupplies = 8,
+  onDrinkPotion,
   onMoveToRoom,
   onChooseOption,
   onLeaderForceVote,
@@ -97,6 +103,23 @@ export const DungeonFloorplan: React.FC<Props> = React.memo(({
             </span>
           </div>
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            {typeof supplies === 'number' && (
+              <span
+                className="badge"
+                title={
+                  supplies <= 0
+                    ? 'Pitch Darkness! Out of Torches (-2 Atk in combat until restocked in Town).'
+                    : 'Torches & Rations burn 1 pack every 2 newly explored dungeon rooms.'
+                }
+                style={{
+                  background: supplies <= 0 ? '#3b1015' : supplies <= 2 ? '#362312' : '#1c1829',
+                  border: supplies <= 0 ? '1px solid #e36872' : supplies <= 2 ? '1px solid #d97706' : '1px solid #4a3d2b',
+                  color: supplies <= 0 ? '#fecaca' : supplies <= 2 ? '#fed7aa' : '#e3cea3',
+                }}
+              >
+                🕯 {supplies <= 0 ? 'Pitch Darkness (-2 Atk)' : `Torches: ${supplies}/${maxSupplies}`}
+              </span>
+            )}
             <span
               className="badge"
               style={{
@@ -117,6 +140,66 @@ export const DungeonFloorplan: React.FC<Props> = React.memo(({
               </span>
             )}
           </div>
+        </div>
+
+        {/* Compact Party Vitals & One-Tap Quick Potion Strip (great before Boss chambers!) */}
+        <div
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            gap: 6,
+            padding: '7px 10px',
+            borderRadius: 3,
+            background: '#0c0a12',
+            border: '1px solid #3a3047',
+          }}
+        >
+          {heroes.map((h) => {
+            const firstPotion = h.potions?.[0];
+            const canDrink =
+              Boolean(onDrinkPotion && firstPotion && !h.isDead && h.hp < h.maxHp) &&
+              (h.ownerPlayerId === playerId || (isHost && h.isAiCompanion));
+            return (
+              <div
+                key={h.id}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  padding: '3px 8px',
+                  borderRadius: 2,
+                  background: '#171422',
+                  border: h.isDead ? '1px solid #731a22' : '1px solid #3a3047',
+                  fontSize: '0.74rem',
+                }}
+              >
+                <strong style={{ color: h.isDead ? '#fca5a5' : '#f0e7d8' }}>
+                  {h.isDead ? '☠ ' : ''}{h.name}
+                </strong>
+                <span style={{ color: h.hp <= Math.ceil(h.maxHp * 0.4) ? '#fca5a5' : '#a7f3d0', fontWeight: 700 }}>
+                  {h.hp}/{h.maxHp}
+                </span>
+                {canDrink && firstPotion && (
+                  <button
+                    type="button"
+                    className="btn"
+                    style={{
+                      padding: '2px 7px',
+                      minHeight: 24,
+                      fontSize: '0.7rem',
+                      borderColor: '#2d9970',
+                      backgroundColor: '#12382b',
+                      color: '#d1fae5',
+                    }}
+                    onClick={() => onDrinkPotion?.(h.id, firstPotion.id)}
+                    title={`Drink ${firstPotion.name} (+${firstPotion.healAmount} HP & cleanse)`}
+                  >
+                    🧪 Drink ({h.potions?.length ?? 1})
+                  </button>
+                )}
+              </div>
+            );
+          })}
         </div>
 
         {/* Active Co-Op Room Vote Banner */}
