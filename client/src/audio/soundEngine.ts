@@ -19,7 +19,8 @@ const EXPLORE_TRACKS = [
   '/assets/audio/music/music-explore-1.mp3',
   '/assets/audio/music/music-explore-2.mp3',
   '/assets/audio/music/music-explore.mp3',
-  '/assets/audio/music/music-explore-3.mp3',
+  '/assets/audio/music/music-explore-5.mp3', // The Dark Corners of Passion - Edward Joe Myers
+  '/assets/audio/music/music-explore-3.mp3', // Nocturnal Breathing (Night / Bleakmoor)
 ] as const;
 
 const MORKAEL_EXPLORE_TRACKS = [
@@ -43,7 +44,7 @@ const MORKAEL_STINGERS = [
   '/assets/audio/sfx/morkael/stinger-distant-clink.mp3',
 ] as const;
 
-const DARK_EXPLORE_TRACK_IDX = 3; // Nocturnal Breathing (Night / Bleakmoor)
+const DARK_EXPLORE_TRACK_IDX = 4; // Nocturnal Breathing (Night / Bleakmoor)
 
 const MUSIC_URLS: Record<Exclude<MusicState, 'NONE'>, string> = {
   EXPLORE: EXPLORE_TRACKS[0],
@@ -293,7 +294,7 @@ class SoundEngine {
   setMusicState(state: MusicState): void {
     if (this.currentMusicState === state) return;
     if (state === 'COMBAT' || state === 'MORKAEL_COMBAT') {
-      this.combatTrackIdx = (this.combatTrackIdx + 1) % 3;
+      this.combatTrackIdx = (this.combatTrackIdx + 1) % 4;
     } else if (state === 'MORKAEL_EXPLORE') {
       this.morKaelTrackIdx = (this.morKaelTrackIdx + 1) % MORKAEL_EXPLORE_TRACKS.length;
     } else if (state === 'EXPLORE' && !this.darkExploreMood) {
@@ -334,6 +335,7 @@ class SoundEngine {
       '/assets/audio/music/music-combat-1.mp3',
       '/assets/audio/music/music-combat-2.mp3',
       '/assets/audio/music/music-combat-3.mp3',
+      '/assets/audio/music/music-combat-4.mp3', // Point of Exit - Experia
     ];
     const url =
       this.currentMusicState === 'COMBAT'

@@ -406,9 +406,9 @@ export const DungeonFloorplan: React.FC<Props> = React.memo(({
             {currentRoom.description}
           </p>
 
-          {dungeon.dungeonId === 'mor_kael' &&
+          {(dungeon.dungeonId === 'mor_kael' || dungeon.dungeonId === 'vael_rime') &&
             dungeon.megaFloor &&
-            dungeon.megaFloor < (dungeon.maxMegaFloors ?? 5) &&
+            dungeon.megaFloor < (dungeon.maxMegaFloors ?? (dungeon.dungeonId === 'vael_rime' ? 7 : 5)) &&
             dungeon.rooms.sanctum?.cleared &&
             onDescendMegaFloor && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 12 }}>
@@ -418,7 +418,7 @@ export const DungeonFloorplan: React.FC<Props> = React.memo(({
                   style={{ width: '100%', justifyContent: 'center' }}
                   onClick={onDescendMegaFloor}
                 >
-                  ⬇ Descend to Floor {dungeon.megaFloor + 1} / {dungeon.maxMegaFloors ?? 5} (Checkpoint Saved! +4 HP)
+                  ⬇ Descend to Floor {dungeon.megaFloor + 1} / {dungeon.maxMegaFloors ?? (dungeon.dungeonId === 'vael_rime' ? 7 : 5)} (Checkpoint Saved! +4 HP)
                 </button>
                 {canLeaveToOverland && onLeaveToOverland && (
                   <button
@@ -427,7 +427,7 @@ export const DungeonFloorplan: React.FC<Props> = React.memo(({
                     style={{ width: '100%', justifyContent: 'center' }}
                     onClick={onLeaveToOverland}
                   >
-                    ← Retreat to Overland / Sootfall (Keep Floor {dungeon.megaFloor + 1} Checkpoint)
+                    ← Retreat to Overland / Town (Keep Floor {dungeon.megaFloor + 1} Checkpoint)
                   </button>
                 )}
               </div>

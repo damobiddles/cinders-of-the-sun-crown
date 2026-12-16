@@ -321,6 +321,20 @@ export function advanceQuestsOnDungeonClear(
   return completedMessages;
 }
 
+export interface GhostDiceResult {
+  playerDice: [number, number];
+  ghostDice: [number, number];
+  playerTotal: number;
+  ghostTotal: number;
+  won: boolean;
+  tied: boolean;
+  wager: number;
+  ghostName: string;
+  boxcarsPrize?: string;
+  banter: string;
+  summary: string;
+}
+
 export function playGhostDiceGame(params: {
   ghostId: string;
   hero: Hero;
@@ -328,13 +342,13 @@ export function playGhostDiceGame(params: {
   partyGold: number;
   rng?: RngFn;
 }):
-  | { ok: true; newGold: number; won: boolean; event: CombatEvent }
+  | { ok: true; newGold: number; won: boolean; diceResult: GhostDiceResult; event: CombatEvent }
   | { ok: false; reason: string } {
   const { ghostId, hero, wager, partyGold } = params;
   const rng = params.rng ?? defaultRng;
 
-  if (wager !== 5 && wager !== 10 && wager !== 25) {
-    return { ok: false, reason: 'Wager must be 5g, 10g, or 25g.' };
+  if (wager !== 5 && wager !== 10 && wager !== 15 && wager !== 25 && wager !== 30) {
+    return { ok: false, reason: 'Wager must be 5g, 15g, or 30g.' };
   }
   if (partyGold < wager) {
     return { ok: false, reason: `Need ${wager}g to wager (have ${partyGold}g).` };
@@ -361,19 +375,51 @@ export function playGhostDiceGame(params: {
   const tied = playerTotal === ghostTotal;
   let newGold = partyGold;
   let bonusCoin = false;
+  let boxcarsPrize: string | undefined;
 
   if (won) {
     newGold += wager;
-    if (playerTotal === 12 && hero.heroCoins < 3) {
-      hero.heroCoins += 1;
-      bonusCoin = true;
+    if (playerTotal === 12) {
+      if (hero.heroCoins < 3) {
+        hero.heroCoins += 1;
+        bonusCoin = true;
+      }
+      const alreadyHasDie =
+        hero.loot.some((i) => i.id === 'crooked_raven_lucky_die') ||
+        (hero.backpack ?? []).some((i) => i.id === 'crooked_raven_lucky_die');
+      if (!alreadyHasDie) {
+        if (!hero.backpack) hero.backpack = [];
+        hero.backpack.push({
+          id: 'crooked_raven_lucky_die',
+          name: 'Crooked Raven Lucky Die',
+          slot: 'TRINKET',
+          rarity: 'BLUE',
+          description: 'Carved from raven-bone at the Crooked Raven table. +1 CHA & +1 Effort on every roll.',
+          statBonus: { CHA: 1 },
+          effortBonus: 1,
+        });
+        boxcarsPrize = 'Rare Trinket: Crooked Raven Lucky Die (+1 CHA, +1 Effort)!';
+      } else {
+        newGold += 25;
+        boxcarsPrize = '+25g Boxcars House Jackpot!';
+      }
     }
   } else if (!tied) {
     newGold -= wager;
   }
 
+  const banter = won
+    ? playerTotal === 12
+      ? `${ghost.name} whistles low: “Double sixes! The table remembers a roll like that.”`
+      : `${ghost.name} pushes the coins across: “Fair tumble. Pour another mug and let’s go again.”`
+    : tied
+      ? `${ghost.name} grins over the wooden cup: “Dead even! Nobody leaves empty-handed on a tie.”`
+      : libloCheated
+        ? `Liblo sleights the cup with a wink: “Tie goes to the house, friend—my mother’s pie tin swears it!”`
+        : `${ghost.name} scoops the pot: “The dice favour the hearth tonight. Care to win it back?”`;
+
   const summary = won
-    ? `${hero.name} rolls ${playerTotal} (${p1}+${p2}) vs ${ghost.name}'s ${ghostTotal} — WON +${wager}g!${bonusCoin ? ' [Boxcars +1 Hero Coin!]' : ''}`
+    ? `${hero.name} rolls ${playerTotal} (${p1}+${p2}) vs ${ghost.name}'s ${ghostTotal} — WON +${wager}g!${bonusCoin ? ' [Boxcars +1 Hero Coin!]' : ''}${boxcarsPrize ? ` [${boxcarsPrize}]` : ''}`
     : tied
       ? `${hero.name} rolls ${playerTotal} vs ${ghost.name}'s ${ghostTotal} — TIE (wager returned).`
       : `${hero.name} rolls ${playerTotal} (${p1}+${p2}) vs ${ghost.name}'s ${ghostTotal}${libloCheated ? ' (Liblo rerolled the tie!)' : ''} — Lost ${wager}g.`;
@@ -382,6 +428,19 @@ export function playGhostDiceGame(params: {
     ok: true,
     newGold,
     won,
+    diceResult: {
+      playerDice: [p1, p2],
+      ghostDice: [g1, g2],
+      playerTotal,
+      ghostTotal,
+      won,
+      tied,
+      wager,
+      ghostName: ghost.name,
+      boxcarsPrize,
+      banter,
+      summary,
+    },
     event: {
       id: uid('evt', rng),
       timestamp: Date.now(),

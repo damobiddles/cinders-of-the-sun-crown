@@ -5,6 +5,7 @@ import {
   LEGACY_PATH_LAIR_HEXES,
   MOR_KAEL_DUNGEON,
   SOOTFALL_SETTLEMENT,
+  VAEL_RIME_DUNGEON,
   buildInitialPathLairs,
   type GameRoomState,
 } from '@four-zones/shared';
@@ -84,6 +85,12 @@ export function loadCampaignFromDisk(roomCode: string): GameRoomState | null {
         parsed.overland.hexes[MOR_KAEL_DUNGEON.hexId].dungeonId = MOR_KAEL_DUNGEON.id;
         parsed.overland.hexes[MOR_KAEL_DUNGEON.hexId].terrain = 'VOLCANO';
         parsed.overland.hexes[MOR_KAEL_DUNGEON.hexId].passable = true;
+      }
+      if (parsed.overland.dungeons && !parsed.overland.dungeons.vael_rime && parsed.overland.hexes[VAEL_RIME_DUNGEON.hexId]) {
+        parsed.overland.dungeons.vael_rime = { ...VAEL_RIME_DUNGEON };
+        parsed.overland.hexes[VAEL_RIME_DUNGEON.hexId].dungeonId = VAEL_RIME_DUNGEON.id;
+        parsed.overland.hexes[VAEL_RIME_DUNGEON.hexId].terrain = 'MOUNTAIN';
+        parsed.overland.hexes[VAEL_RIME_DUNGEON.hexId].passable = true;
       }
     }
     return parsed;

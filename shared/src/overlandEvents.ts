@@ -21,6 +21,7 @@ import {
   defaultRng,
   getHeroStat,
   inflictHeroAilment,
+  normalizeHeroVitals,
   rollDie,
   uid,
   type RngFn,
@@ -334,9 +335,12 @@ export function makeWildCamp(params: {
   const blessings = getActiveRealmBlessings(overland);
   const healAmt = hasSupplies ? blessings.warmCampHeal : 2;
   for (const h of heroes) {
+    if (h.isDead) continue;
     h.hp = Math.min(h.maxHp, h.hp + healAmt);
     h.dyingTimer = null;
+    h.isUnconscious = false;
   }
+  normalizeHeroVitals(heroes);
   overland.timeOfDay = 'DAWN';
   overland.scoutedHexId = null;
   const banter = CAMPFIRE_BANTER[overland.turnCount % CAMPFIRE_BANTER.length];

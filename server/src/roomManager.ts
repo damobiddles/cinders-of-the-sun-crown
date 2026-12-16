@@ -1,6 +1,7 @@
 import {
   BLEAKMOOR_NPCS,
   MOR_KAEL_FLOOR_META,
+  VAEL_RIME_FLOOR_META,
   OVERLAND_COLS,
   PATH_CATALOG,
   SUN_CROWN_SHARDS,
@@ -62,9 +63,12 @@ import {
   executeTwoWayTrade,
   getAverageGearScore,
   getAveragePartyLevel,
+  getRegionForHex,
   giveItemToAlly,
   moveHeroToZone,
   movePartyToHex,
+  normalizeHeroVitals,
+  pickSyncedBanter,
   playGhostDiceGame,
   resolveHeroAbility,
   resolveRoomChoice,
@@ -644,6 +648,7 @@ export class RoomManager {
   }
 
   private prepareActiveHeroTurn(room: GameRoomState): void {
+    normalizeHeroVitals(room.heroes);
     const actor = room.turnOrder[room.activeTurnIndex];
     if (!actor || actor.side !== 'HERO') return;
     const hero = room.heroes.find((h) => h.id === actor.id);
@@ -924,6 +929,7 @@ export class RoomManager {
   }
 
   private checkEncounterOutcome(room: GameRoomState): boolean {
+    normalizeHeroVitals(room.heroes);
     const routEvt = checkMinionRout(room.enemies, room.room.round);
     if (routEvt) {
       appendLog(room, routEvt);
@@ -1129,31 +1135,44 @@ export class RoomManager {
             }
           }
           const isMorKael = room.dungeon.dungeonId === 'mor_kael';
-          const megaFloor = (Math.max(1, Math.min(5, room.dungeon.megaFloor ?? 1)) as 1 | 2 | 3 | 4 | 5);
-          const floorMult = isMorKael ? MOR_KAEL_FLOOR_META[megaFloor].rewardMult : 1;
+          const isVaelRime = room.dungeon.dungeonId === 'vael_rime';
+          const maxMega = isVaelRime ? 7 : 5;
+          const megaFloor = Math.max(1, Math.min(maxMega, room.dungeon.megaFloor ?? 1));
+          const floorMult = isVaelRime
+            ? VAEL_RIME_FLOOR_META[megaFloor as 1 | 2 | 3 | 4 | 5 | 6 | 7].rewardMult
+            : isMorKael
+              ? MOR_KAEL_FLOOR_META[megaFloor as 1 | 2 | 3 | 4 | 5].rewardMult
+              : 1;
           const xpGain = Math.round((180 + lvl * 25) * streakMult * floorMult);
           const goldGain = Math.round((90 + lvl * 15) * streakMult * floorMult);
           const heroSummaries = this.grantVictoryRewards(room, xpGain, goldGain);
 
-          // Special 5-Floor Mega-Dungeon Boss flow for The Black Spire of Mor-Kael
-          if (isMorKael && room.mode === 'CAMPAIGN' && room.overland) {
-            const meta = MOR_KAEL_FLOOR_META[megaFloor];
-            const bonusRarity = megaFloor === 5 ? 'GOLD' : megaFloor >= 3 ? 'PURPLE' : 'BLUE';
+          // Special Multi-Floor Mega-Dungeon Boss flow (Mor-Kael 5-Floor & Vael-Rime 7-Floor)
+          if ((isMorKael || isVaelRime) && room.mode === 'CAMPAIGN' && room.overland) {
+            const meta = isVaelRime
+              ? VAEL_RIME_FLOOR_META[megaFloor as 1 | 2 | 3 | 4 | 5 | 6 | 7]
+              : MOR_KAEL_FLOOR_META[megaFloor as 1 | 2 | 3 | 4 | 5];
+            const bonusRarity = megaFloor === maxMega ? 'GOLD' : megaFloor >= 3 ? 'PURPLE' : 'BLUE';
             const luckyHero = room.heroes.find((h) => !h.isDead) ?? room.heroes[0];
             if (luckyHero) {
               const bossRelic = generateProceduralLoot(bonusRarity, megaFloor >= 4, undefined, luckyHero.classId);
               applyLootToHero(luckyHero, bossRelic);
               bountyNotes.push(`🏆 Floor ${megaFloor} Vault Drop: ${bossRelic.name} (${bonusRarity}) awarded to ${luckyHero.name}!`);
             }
-            if (megaFloor < 5) {
+            if (megaFloor < maxMega) {
               const nextFloor = megaFloor + 1;
-              room.overland.morKaelFloorUnlocked = Math.max(room.overland.morKaelFloorUnlocked ?? 1, nextFloor);
-              const cpNote = `⬇ CHECKPOINT UNLOCKED: Floor ${nextFloor}/5 of The Black Spire of Mor-Kael! Descend now or retreat to Sootfall to recover.`;
+              if (isVaelRime) {
+                room.overland.vaelRimeFloorUnlocked = Math.max(room.overland.vaelRimeFloorUnlocked ?? 1, nextFloor);
+              } else {
+                room.overland.morKaelFloorUnlocked = Math.max(room.overland.morKaelFloorUnlocked ?? 1, nextFloor);
+              }
+              const megaLabel = isVaelRime ? 'The Frostbound Citadel of Vael-Rime' : 'The Black Spire of Mor-Kael';
+              const cpNote = `⬇ CHECKPOINT UNLOCKED: Floor ${nextFloor}/${maxMega} of ${megaLabel}! Descend now or retreat to town to recover.`;
               room.overland.overlandLog.push(cpNote);
               bountyNotes.push(cpNote);
               room.lastVictorySummary = {
                 id: uid('vic'),
-                encounterTitle: `Mor-Kael Floor ${megaFloor} Cleared — ${meta.bossName} Defeated!`,
+                encounterTitle: `${isVaelRime ? 'Vael-Rime' : 'Mor-Kael'} Floor ${megaFloor} Cleared — ${meta.bossName} Defeated!`,
                 finalBlowHeroName: finalBlow.heroName,
                 finalBlowEnemyName: finalBlow.enemyName,
                 goldGained: goldGain,
@@ -1167,27 +1186,49 @@ export class RoomManager {
               saveCampaignToDisk(room);
               return true;
             }
-            // Floor 5 Mega-Boss Vanquished!
-            room.overland.morKaelCleared = true;
-            const loc = room.overland.dungeons.mor_kael;
-            if (loc) loc.cleared = true;
-            this.stampHexTrace(room, {
-              kind: 'BOSS_SCAR',
-              title: 'Mor-Kael, The Hollow Sovereign',
-              epitaph: `Vanquished atop Floor 5 of The Black Spire on Turn ${room.overland.turnCount ?? 1}.`,
-            });
-            const winNote = '👑 MOR-KAEL VANQUISHED! The Hollow Sovereign falls and the eastern ash-sky breaks!';
-            room.overland.overlandLog.push(winNote);
-            bountyNotes.push(winNote);
-            this.pushChronicle(
-              room,
-              'VICTORY',
-              'Mor-Kael, The Hollow Sovereign Vanquished!',
-              `${finalBlow.heroName} struck the final blow atop Floor 5 of The Black Spire, shattering the eastern darkness.`
-            );
+            // Final Mega-Boss Vanquished!
+            if (isVaelRime) {
+              room.overland.vaelRimeCleared = true;
+              const loc = room.overland.dungeons.vael_rime;
+              if (loc) loc.cleared = true;
+              this.stampHexTrace(room, {
+                kind: 'BOSS_SCAR',
+                title: 'Vael-Rime, The Glacier Monarch',
+                epitaph: `Vanquished on Floor 7 of The Frostbound Citadel on Turn ${room.overland.turnCount ?? 1}.`,
+              });
+              const winNote = '❄️ VAEL-RIME VANQUISHED! The Glacier Monarch shatters and the northern blizzard breaks!';
+              room.overland.overlandLog.push(winNote);
+              bountyNotes.push(winNote);
+              this.pushChronicle(
+                room,
+                'VICTORY',
+                'Vael-Rime, The Glacier Monarch Vanquished!',
+                `${finalBlow.heroName} struck the final blow on Floor 7 of The Frostbound Citadel, breaking the endless northern winter.`
+              );
+            } else {
+              room.overland.morKaelCleared = true;
+              const loc = room.overland.dungeons.mor_kael;
+              if (loc) loc.cleared = true;
+              this.stampHexTrace(room, {
+                kind: 'BOSS_SCAR',
+                title: 'Mor-Kael, The Hollow Sovereign',
+                epitaph: `Vanquished atop Floor 5 of The Black Spire on Turn ${room.overland.turnCount ?? 1}.`,
+              });
+              const winNote = '👑 MOR-KAEL VANQUISHED! The Hollow Sovereign falls and the eastern ash-sky breaks!';
+              room.overland.overlandLog.push(winNote);
+              bountyNotes.push(winNote);
+              this.pushChronicle(
+                room,
+                'VICTORY',
+                'Mor-Kael, The Hollow Sovereign Vanquished!',
+                `${finalBlow.heroName} struck the final blow atop Floor 5 of The Black Spire, shattering the eastern darkness.`
+              );
+            }
             room.lastVictorySummary = {
               id: uid('vic'),
-              encounterTitle: 'Mor-Kael, The Hollow Sovereign Vanquished!',
+              encounterTitle: isVaelRime
+                ? 'Vael-Rime, The Glacier Monarch Vanquished!'
+                : 'Mor-Kael, The Hollow Sovereign Vanquished!',
               finalBlowHeroName: finalBlow.heroName,
               finalBlowEnemyName: finalBlow.enemyName,
               goldGained: goldGain,
@@ -1841,6 +1882,15 @@ export class RoomManager {
       realmBlessings: getActiveRealmBlessings(room.overland),
     });
     if (!res.ok) return res;
+    const comboTriggered = res.events.some(
+      (e) => Boolean(e.summary && e.summary.includes('CO-OP COMBO'))
+    );
+    const critTriggered = res.events.some((e) => Boolean(e.isCrit));
+    if (comboTriggered) {
+      room.latestBark = pickSyncedBanter('COOP_COMBO', room.heroes, undefined, hero.id);
+    } else if (critTriggered) {
+      room.latestBark = pickSyncedBanter('NAT_20', room.heroes, undefined, hero.id);
+    }
     if (isSurge) {
       room.momentum = 0;
       res.events.push({
@@ -1904,6 +1954,10 @@ export class RoomManager {
       return { ok: false, reason: 'Not your hero.' };
     }
     const hero = room.heroes.find((h) => h.id === actor.id)!;
+    normalizeHeroVitals(room.heroes);
+    if (hero.isDead || hero.hp <= 0 || hero.isUnconscious || hero.dyingTimer !== null) {
+      return { ok: false, reason: `${hero.name} is downed and cannot flee!` };
+    }
     const res = attemptFleeCombat({
       hero,
       enemies: room.enemies,
@@ -1914,8 +1968,24 @@ export class RoomManager {
     appendLog(room, res.event);
 
     if (res.fled) {
+      const killerName = room.enemies.find((e) => e.hp > 0)?.name ?? 'Hostile Foes';
       room.enemies = [];
       room.momentum = 0;
+      const downedOnFlee = room.heroes.filter((h) => !h.isDead && (h.hp <= 0 || h.isUnconscious));
+      if (downedOnFlee.length > 0) {
+        room.pendingFateRolls = {
+          context: 'VICTORY',
+          killerName,
+          entries: downedOnFlee.map((h) => ({
+            heroId: h.id,
+            heroName: h.name,
+            classId: h.classId,
+            portraitId: h.portraitId,
+            level: h.level ?? 1,
+            isAiCompanion: h.isAiCompanion,
+          })),
+        };
+      }
       if (room.mode === 'CAMPAIGN' && room.overland) {
         if (room.overland.pendingCombatReturnPhase === 'EXPLORE' && room.dungeon) {
           room.dungeon.currentRoomId = 'gate';
@@ -2447,12 +2517,19 @@ export class RoomManager {
     }
     room.activeVote = null;
     room.overland.mapPing = null;
+    const prevHex = room.overland.hexes[room.overland.currentHexId];
+    const prevRegion = prevHex ? getRegionForHex(prevHex.col, prevHex.row) : null;
     const res = movePartyToHex({
       overland: room.overland,
       targetHexId,
       heroes: room.heroes,
     });
     if (!res.ok) return res;
+
+    const nextRegion = getRegionForHex(targetHex.col, targetHex.row);
+    if (prevRegion && nextRegion !== prevRegion) {
+      room.latestBark = pickSyncedBanter('REGION_ENTER', room.heroes, nextRegion);
+    }
 
     appendLog(room, res.event);
     if (res.xpGain > 0 || res.goldGain > 0) {
@@ -2783,6 +2860,9 @@ export class RoomManager {
       overland: room.overland,
       heroes: room.heroes,
     });
+    if (!res.ambushed) {
+      room.latestBark = pickSyncedBanter('CAMPFIRE_REST', room.heroes);
+    }
     appendLog(room, {
       id: uid('evt'),
       timestamp: Date.now(),
@@ -2851,13 +2931,17 @@ export class RoomManager {
       frostpeak: 'warden_kragos',
       caldera: 'warden_ignis',
       mor_kael: 'history_mor_kael',
+      vael_rime: 'history_vael_rime',
     };
     const unlocked = unlockCodex(room.overland, codexMap[hex.dungeonId]);
-    const maxUnlocked = Math.max(1, Math.min(5, room.overland.morKaelFloorUnlocked ?? 1));
+    const maxMorKael = Math.max(1, Math.min(5, room.overland.morKaelFloorUnlocked ?? 1));
+    const maxVaelRime = Math.max(1, Math.min(7, room.overland.vaelRimeFloorUnlocked ?? 1));
     const chosenFloor =
-      hex.dungeonId === 'mor_kael'
-        ? Math.max(1, Math.min(maxUnlocked, requestedFloor ?? maxUnlocked))
-        : 1;
+      hex.dungeonId === 'vael_rime'
+        ? Math.max(1, Math.min(maxVaelRime, requestedFloor ?? maxVaelRime))
+        : hex.dungeonId === 'mor_kael'
+          ? Math.max(1, Math.min(maxMorKael, requestedFloor ?? maxMorKael))
+          : 1;
     const dungeon = buildDungeonFloorplan(hex.dungeonId, chosenFloor);
     const gate = dungeon.rooms[dungeon.currentRoomId];
     room.dungeon = dungeon;
@@ -2937,11 +3021,14 @@ export class RoomManager {
       if (!charge.ok) return { ok: false, reason: 'Inn Sleep & Rest costs 15g total.' };
       room.partyGold = charge.totalRemaining;
       for (const h of room.heroes) {
+        if (h.isDead) continue;
         h.hp = h.maxHp;
         h.dyingTimer = null;
+        h.isUnconscious = false;
         h.tempAcBonus = 0;
         for (const ab of h.abilities) ab.cooldownRemaining = 0;
       }
+      normalizeHeroVitals(room.heroes);
       const sName =
         room.overland.settlements[room.overland.activeSettlementId ?? '']?.name ?? 'Local Tavern';
       appendLog(room, {
@@ -2962,9 +3049,12 @@ export class RoomManager {
       if (!charge.ok) return { ok: false, reason: 'Temple Blessing costs 20g total.' };
       room.partyGold = charge.totalRemaining;
       for (const h of room.heroes) {
+        if (h.isDead) continue;
         h.hp = h.maxHp;
         h.dyingTimer = null;
+        h.isUnconscious = false;
       }
+      normalizeHeroVitals(room.heroes);
       const cleansed = cleanseHeroAilments(room.heroes);
       appendLog(room, {
         id: uid('evt'),
@@ -3181,8 +3271,9 @@ export class RoomManager {
     playerId: string
   ): { ok: true; room: GameRoomState } | { ok: false; reason: string } {
     const room = this.getRoom(roomCode);
-    if (!room || room.phase !== 'EXPLORE' || !room.dungeon || room.dungeon.dungeonId !== 'mor_kael') {
-      return { ok: false, reason: 'Not exploring The Black Spire of Mor-Kael.' };
+    const dId = room?.dungeon?.dungeonId;
+    if (!room || room.phase !== 'EXPLORE' || !room.dungeon || (dId !== 'mor_kael' && dId !== 'vael_rime')) {
+      return { ok: false, reason: 'Not exploring a multi-floor Mega-Dungeon.' };
     }
     if (!room.players.some((p) => p.playerId === playerId)) {
       return { ok: false, reason: 'Player not in room.' };
@@ -3190,20 +3281,25 @@ export class RoomManager {
     if (room.players.length > 1 && !this.isPartyLeader(room, playerId)) {
       return { ok: false, reason: 'Only the Party Leader (Crown) can lead the descent to the next floor.' };
     }
+    const maxFloors = dId === 'vael_rime' ? 7 : 5;
     const curFloor = room.dungeon.megaFloor ?? 1;
-    if (curFloor >= 5) return { ok: false, reason: 'Already on Floor 5 (The Hollow Throne).' };
+    if (curFloor >= maxFloors) return { ok: false, reason: `Already on Floor ${maxFloors} (Final Boss Vault).` };
     if (!room.dungeon.rooms.sanctum?.cleared) {
       return { ok: false, reason: 'Defeat this floor’s Boss before descending to the next floor.' };
     }
     const nextFloor = curFloor + 1;
     if (room.overland) {
-      room.overland.morKaelFloorUnlocked = Math.max(room.overland.morKaelFloorUnlocked ?? 1, nextFloor);
+      if (dId === 'vael_rime') {
+        room.overland.vaelRimeFloorUnlocked = Math.max(room.overland.vaelRimeFloorUnlocked ?? 1, nextFloor);
+      } else {
+        room.overland.morKaelFloorUnlocked = Math.max(room.overland.morKaelFloorUnlocked ?? 1, nextFloor);
+      }
     }
     for (const h of room.heroes) {
       if (h.isDead) continue;
       h.hp = Math.min(h.maxHp, h.hp + 4);
     }
-    const nextDungeon = buildDungeonFloorplan('mor_kael', nextFloor);
+    const nextDungeon = buildDungeonFloorplan(dId, nextFloor);
     const gate = nextDungeon.rooms[nextDungeon.currentRoomId];
     room.dungeon = nextDungeon;
     room.room = {
@@ -3233,7 +3329,7 @@ export class RoomManager {
     ghostId: string,
     heroId: string,
     wager: number
-  ): { ok: true; room: GameRoomState } | { ok: false; reason: string } {
+  ): { ok: true; room: GameRoomState; diceResult: ReturnType<typeof playGhostDiceGame> extends infer R ? R extends { ok: true; diceResult: infer D } ? D : never : never } | { ok: false; reason: string } {
     const room = this.getRoom(roomCode);
     if (!room || room.phase !== 'TOWN' || !room.overland) {
       return { ok: false, reason: 'Not in The Crooked Raven.' };
@@ -3258,7 +3354,7 @@ export class RoomManager {
     room.partyGold = syncPartyGoldTotal(room.heroes);
     appendLog(room, res.event);
     saveCampaignToDisk(room);
-    return { ok: true, room };
+    return { ok: true, room, diceResult: res.diceResult };
   }
 
   innAcceptQuest(
@@ -4546,23 +4642,28 @@ export class RoomManager {
     roomCode: string,
     playerId: string,
     heroId: string,
-    potionId?: string
+    potionId?: string,
+    targetHeroId?: string
   ): { ok: true; room: GameRoomState; summary: string } | { ok: false; reason: string } {
     const room = this.getRoom(roomCode);
     if (!room) return { ok: false, reason: 'Room not found.' };
     const hero = room.heroes.find((h) => h.id === heroId);
     if (!hero) return { ok: false, reason: 'Hero not found.' };
     if (!this.canControlHero(room, playerId, hero.id)) {
-      return { ok: false, reason: 'You can only drink potions for your own character.' };
+      return { ok: false, reason: 'You can only use potions for your own character.' };
     }
     const inCombat = room.phase === 'COMBAT';
     if (inCombat) {
       const actor = room.turnOrder[room.activeTurnIndex];
       if (!actor || actor.side !== 'HERO' || actor.id !== hero.id) {
-        return { ok: false, reason: 'In combat, you can drink a potion on your own turn (Free Action).' };
+        return { ok: false, reason: 'In combat, you can use a potion on your own turn (Free Action).' };
       }
     }
-    const res = drinkHeroPotion(hero, potionId, inCombat);
+    const targetHero = targetHeroId ? room.heroes.find((h) => h.id === targetHeroId) ?? null : null;
+    if (targetHeroId && !targetHero) {
+      return { ok: false, reason: 'Target ally not found.' };
+    }
+    const res = drinkHeroPotion(hero, potionId, inCombat, targetHero);
     if (!res.ok) return res;
 
     if (inCombat) {
@@ -4573,7 +4674,7 @@ export class RoomManager {
         actorId: hero.id,
         actorName: hero.name,
         actorSide: 'HERO',
-        targetId: hero.id,
+        targetId: targetHero?.id ?? hero.id,
         vfxKind: 'RECOVERY',
         summary: res.summary,
         finalValue: res.healed,

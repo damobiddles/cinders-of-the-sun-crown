@@ -668,6 +668,10 @@ export interface OverlandState {
   morKaelFloorUnlocked?: number;
   /** True once Floor 5 Boss (Mor-Kael, The Hollow Sovereign) has been vanquished */
   morKaelCleared?: boolean;
+  /** Deepest unlocked Checkpoint Floor (1..7) in The Frostbound Citadel of Vael-Rime Mega-Dungeon */
+  vaelRimeFloorUnlocked?: number;
+  /** True once Floor 7 Boss (Vael-Rime, The Glacier Monarch) has been vanquished */
+  vaelRimeCleared?: boolean;
 }
 
 export interface ShopItem {
@@ -823,6 +827,22 @@ export interface FallenHeroMemorial {
   fallenAt: string;
 }
 
+export interface SyncedBarkPayload {
+  id: string;
+  heroId: string;
+  heroName: string;
+  classId: HeroClassId;
+  portraitId?: string;
+  line: string;
+  reply?: {
+    heroId: string;
+    heroName: string;
+    classId: HeroClassId;
+    portraitId?: string;
+    line: string;
+  };
+}
+
 export interface GameRoomState {
   roomCode: string;
   /** Optional custom name for the table (e.g. "Friday Night Crew") */
@@ -855,6 +875,7 @@ export interface GameRoomState {
   /** Hidden campaign Ember Pity bad-luck protection counters */
   lootPity?: { epicDryCount: number; goldDryCount: number };
   lastVictorySummary?: BattleVictorySummary | null;
+  latestBark?: SyncedBarkPayload | null;
 }
 
 export interface HeroDraftInput {

@@ -133,6 +133,12 @@ export const REALM_CODEX: CodexEntry[] = [
     title: 'Sootfall, The Ash-Shanty',
     text: 'Three leagues west of the Black Spire clings Sootfall: crooked shacks, grey stew, sputtering torches, and an ash-stained shrine where battered adventurers limp back between descents.',
   },
+  {
+    id: 'history_vael_rime',
+    category: 'WARDEN',
+    title: 'The Frostbound Citadel of Vael-Rime',
+    text: 'Carved seven tiers deep into the northern glacier beyond Frostpeak, Vael-Rime’s frozen citadel preserves an undying court of rime-wraiths, glacier stalkers, and frost-forged juggernauts. Each stair descends into colder silence—until the Glacier Monarch’s Vault on Floor 7.',
+  },
 ];
 
 export function unlockCodex(

@@ -303,6 +303,15 @@ export const MOR_KAEL_DUNGEON: DungeonLocationNode = {
   cleared: false,
 };
 
+export const VAEL_RIME_DUNGEON: DungeonLocationNode = {
+  id: 'vael_rime',
+  name: 'The Frostbound Citadel of Vael-Rime',
+  subtitle: '7-Floor Icy Northern Mega-Dungeon (Lv 5→17+)',
+  hexId: hexId(16, 1),
+  recommendedLevel: 5,
+  cleared: false,
+};
+
 export function buildOverlandState(): OverlandState {
   const cols = OVERLAND_COLS;
   const rows = OVERLAND_ROWS;
@@ -507,6 +516,7 @@ export function buildOverlandState(): OverlandState {
       cleared: false,
     },
     { ...MOR_KAEL_DUNGEON },
+    { ...VAEL_RIME_DUNGEON },
   ];
 
   const dungeons: Record<string, DungeonLocationNode> = {};
@@ -517,6 +527,8 @@ export function buildOverlandState(): OverlandState {
       hexes[d.hexId].passable = true;
       if (d.id === 'mor_kael') {
         hexes[d.hexId].terrain = 'VOLCANO';
+      } else if (d.id === 'vael_rime') {
+        hexes[d.hexId].terrain = 'MOUNTAIN';
       }
     }
   }

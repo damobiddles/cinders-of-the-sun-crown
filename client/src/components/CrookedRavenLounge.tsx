@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   BLUE_FEATHER_GHOSTS,
   type FallenHeroMemorial,
+  type GhostDiceResult,
   type GhostQuestState,
   type Hero,
 } from '@four-zones/shared';
@@ -27,7 +28,12 @@ interface Props {
   quests: GhostQuestState[];
   memorialHall?: FallenHeroMemorial[];
   recentLog: string[];
-  onPlayGhostDice: (ghostId: string, heroId: string, wager: number) => void;
+  onPlayGhostDice: (
+    ghostId: string,
+    heroId: string,
+    wager: number,
+    onResult?: (res: GhostDiceResult) => void
+  ) => void;
   onAcceptQuest: (questId: string) => void;
   onTurnInQuest: (questId: string, heroId: string) => void;
   onBuyGhostRound: () => void;
@@ -76,7 +82,11 @@ export const CrookedRavenLounge: React.FC<Props> = ({
   const [toastNote, setToastNote] = useState<string | null>(null);
   const [selectedHeroId, setSelectedHeroId] = useState<string>(heroes[0]?.id ?? '');
   const [selectedGhostId, setSelectedGhostId] = useState<string>(BLUE_FEATHER_GHOSTS[0]?.id ?? 'liblo');
-  const [wager, setWager] = useState<number>(10);
+  const [wager, setWager] = useState<number>(15);
+  const [diceRolling, setDiceRolling] = useState<boolean>(false);
+  const [tumbleFaces, setTumbleFaces] = useState<[number, number, number, number]>([4, 2, 5, 1]);
+  const [lastDiceResult, setLastDiceResult] = useState<GhostDiceResult | null>(null);
+  const [winStreak, setWinStreak] = useState<number>(0);
   const [volume, setVolume] = useState<number>(0.55);
   const [chatterMuted, setChatterMuted] = useState<boolean>(false);
   const [trackTitle, setTrackTitle] = useState<string>(() => soundEngine.getTavernTrackTitle());
@@ -251,6 +261,7 @@ export const CrookedRavenLounge: React.FC<Props> = ({
       {/* Living Ambient Tavern Video Loop (with static fallback only if reduced-motion or video error) */}
       {!prefersReducedMotion && !videoFailed ? (
         <video
+          className="crooked-raven-video"
           src="/assets/art/crooked-raven-loop.mp4"
           autoPlay
           loop
@@ -258,32 +269,16 @@ export const CrookedRavenLounge: React.FC<Props> = ({
           playsInline
           aria-hidden="true"
           onError={() => setVideoFailed(true)}
-          style={{
-            position: 'absolute',
-            inset: 0,
-            width: '100%',
-            height: '100%',
-            objectFit: 'cover',
-            pointerEvents: 'none',
-            filter: 'brightness(0.84) saturate(1.06)',
-          }}
         />
       ) : (
         <img
+          className="crooked-raven-video"
           src={bgSrc}
           alt="The Crooked Raven Tavern"
           onError={() => {
             if (bgSrc !== '/assets/art/crooked-raven.webp') {
               setBgSrc('/assets/art/crooked-raven.webp');
             }
-          }}
-          style={{
-            position: 'absolute',
-            inset: 0,
-            width: '100%',
-            height: '100%',
-            objectFit: 'cover',
-            filter: 'brightness(0.84) saturate(1.06)',
           }}
         />
       )}
@@ -522,9 +517,9 @@ export const CrookedRavenLounge: React.FC<Props> = ({
             );
           })()}
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12, flexWrap: 'wrap' }}>
-            <span style={{ fontSize: '0.76rem', color: '#cbd5e1' }}>Wager:</span>
-            {[5, 10, 25].map((amt) => (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10, flexWrap: 'wrap' }}>
+            <span style={{ fontSize: '0.76rem', color: '#cbd5e1' }}>Stakes:</span>
+            {[5, 15, 30].map((amt) => (
               <button
                 key={amt}
                 type="button"
@@ -535,28 +530,146 @@ export const CrookedRavenLounge: React.FC<Props> = ({
                 {amt}g
               </button>
             ))}
+            {winStreak > 0 && (
+              <span
+                className="badge"
+                style={{
+                  background: 'rgba(184, 147, 72, 0.2)',
+                  border: '1px solid #b89348',
+                  color: '#fde68a',
+                  fontSize: '0.7rem',
+                }}
+              >
+                🔥 {winStreak} Win Streak
+              </span>
+            )}
             <button
               type="button"
               className="btn btn-gold"
               style={{ marginLeft: 'auto', padding: '6px 14px' }}
-              disabled={!selectedHero || (selectedHero.gold ?? 0) < wager}
+              disabled={diceRolling || !selectedHero || (selectedHero.gold ?? 0) < wager}
               onClick={() => {
-                if (!selectedHero) return;
+                if (!selectedHero || diceRolling) return;
                 soundEngine.playDiceRoll();
-                onPlayGhostDice(selectedGhostId, selectedHero.id, wager);
+                setDiceRolling(true);
+                const iv = setInterval(() => {
+                  setTumbleFaces([
+                    1 + Math.floor(Math.random() * 6),
+                    1 + Math.floor(Math.random() * 6),
+                    1 + Math.floor(Math.random() * 6),
+                    1 + Math.floor(Math.random() * 6),
+                  ]);
+                }, 70);
+                onPlayGhostDice(selectedGhostId, selectedHero.id, wager, (res) => {
+                  setTimeout(() => {
+                    clearInterval(iv);
+                    setDiceRolling(false);
+                    setLastDiceResult(res);
+                    if (res.won) {
+                      setWinStreak((s) => s + 1);
+                      soundEngine.playLoot();
+                    } else if (!res.tied) {
+                      setWinStreak(0);
+                    }
+                  }, 420);
+                });
+                setTimeout(() => {
+                  clearInterval(iv);
+                  setDiceRolling(false);
+                }, 1500);
               }}
             >
-              <Dices size={14} /> Roll 2d6 ({wager}g)
+              <Dices size={14} /> {diceRolling ? 'Rolling…' : `Roll 2d6 (${wager}g)`}
             </button>
           </div>
 
-          {latestDiceLine && (
+          <div style={{ fontSize: '0.7rem', color: '#94a3b8', marginBottom: 10 }}>
+            Roll <strong>Boxcars (12)</strong> &amp; win to claim a <strong>Rare Tavern Trinket</strong> (+1 CHA, +1 Effort) &amp; +1 Hero Coin!
+          </div>
+
+          {(diceRolling || lastDiceResult) && (() => {
+            const pips = ['', '⚀', '⚁', '⚂', '⚃', '⚄', '⚅'];
+            const pDice: [number, number] = diceRolling
+              ? [tumbleFaces[0], tumbleFaces[1]]
+              : lastDiceResult!.playerDice;
+            const gDice: [number, number] = diceRolling
+              ? [tumbleFaces[2], tumbleFaces[3]]
+              : lastDiceResult!.ghostDice;
+            const pSum = pDice[0] + pDice[1];
+            const gSum = gDice[0] + gDice[1];
+            const borderColor = diceRolling
+              ? '#9268c7'
+              : lastDiceResult?.won
+                ? '#b89348'
+                : lastDiceResult?.tied
+                  ? '#64748b'
+                  : '#991b1b';
+            return (
+              <div
+                style={{
+                  padding: '10px 12px',
+                  borderRadius: 4,
+                  background: '#110f19',
+                  border: `1.5px solid ${borderColor}`,
+                  marginBottom: 8,
+                }}
+              >
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr auto 1fr', alignItems: 'center', gap: 10, textAlign: 'center' }}>
+                  <div>
+                    <div style={{ fontSize: '0.7rem', color: '#cbd5e1', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+                      {selectedHero?.name ?? 'You'}
+                    </div>
+                    <div style={{ fontSize: '1.75rem', lineHeight: 1.15, color: '#fde68a', letterSpacing: '0.08em' }}>
+                      {pips[pDice[0]]} {pips[pDice[1]]}
+                    </div>
+                    <div style={{ fontSize: '0.82rem', fontWeight: 800, color: '#f8fafc' }}>{pSum}</div>
+                  </div>
+                  <div style={{ fontSize: '0.72rem', fontWeight: 800, color: '#94a3b8' }}>VS</div>
+                  <div>
+                    <div style={{ fontSize: '0.7rem', color: '#cbd5e1', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+                      {lastDiceResult?.ghostName ?? BLUE_FEATHER_GHOSTS.find((g) => g.id === selectedGhostId)?.name ?? 'Patron'}
+                    </div>
+                    <div style={{ fontSize: '1.75rem', lineHeight: 1.15, color: '#c4b5fd', letterSpacing: '0.08em' }}>
+                      {pips[gDice[0]]} {pips[gDice[1]]}
+                    </div>
+                    <div style={{ fontSize: '0.82rem', fontWeight: 800, color: '#f8fafc' }}>{gSum}</div>
+                  </div>
+                </div>
+                {!diceRolling && lastDiceResult && (
+                  <>
+                    <div
+                      style={{
+                        marginTop: 8,
+                        paddingTop: 7,
+                        borderTop: '1px solid rgba(255,255,255,0.1)',
+                        fontSize: '0.78rem',
+                        fontWeight: 700,
+                        color: lastDiceResult.won ? '#fde047' : lastDiceResult.tied ? '#cbd5e1' : '#fca5a5',
+                      }}
+                    >
+                      {lastDiceResult.summary}
+                    </div>
+                    <div style={{ marginTop: 4, fontSize: '0.74rem', fontFamily: 'var(--font-serif)', fontStyle: 'italic', color: '#cbd5e1' }}>
+                      {lastDiceResult.banter}
+                    </div>
+                    {lastDiceResult.boxcarsPrize && (
+                      <div style={{ marginTop: 6, fontSize: '0.78rem', fontWeight: 800, color: '#fde047' }}>
+                        ★ BOXCARS JACKPOT: {lastDiceResult.boxcarsPrize}
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+            );
+          })()}
+
+          {!lastDiceResult && latestDiceLine && (
             <div
               style={{
                 padding: '8px 10px',
-                borderRadius: 8,
-                background: 'rgba(139, 92, 246, 0.16)',
-                border: '1px solid rgba(196, 181, 253, 0.38)',
+                borderRadius: 4,
+                background: 'rgba(70, 39, 104, 0.25)',
+                border: '1px solid rgba(146, 104, 199, 0.45)',
                 color: '#f5f3ff',
                 fontSize: '0.78rem',
               }}

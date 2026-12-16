@@ -6,6 +6,7 @@ import {
   getEffectiveAC,
   getHeroAllAbilities,
   getHeroStat,
+  getPendingMilestoneLevel,
   getSalvageYield,
   type Hero,
   type StatKey,
@@ -33,6 +34,7 @@ interface Props {
   onOptimize: (heroId: string) => void;
   onDrinkPotion?: (heroId: string, potionId: string) => void;
   onUpdateProfile: (heroId: string, updates: { name?: string; portraitId?: string }) => void;
+  onChoosePerk?: (heroId: string) => void;
   onSelectHero?: (heroId: string) => void;
   onClose: () => void;
 }
@@ -53,6 +55,7 @@ export const CharacterSheetModal: React.FC<Props> = ({
   onOptimize,
   onDrinkPotion,
   onUpdateProfile,
+  onChoosePerk,
   onSelectHero,
   onClose,
 }) => {
@@ -134,6 +137,7 @@ export const CharacterSheetModal: React.FC<Props> = ({
                   />
                   <span>
                     {member.name} <span style={{ opacity: 0.8 }}>({member.gold ?? 0}g)</span>
+                    {getPendingMilestoneLevel(member) ? ' ★' : ''}
                   </span>
                 </button>
               );
@@ -192,6 +196,20 @@ export const CharacterSheetModal: React.FC<Props> = ({
                   ★ {hero.pathTitle} (6/6 {PATH_CATALOG[hero.activePathId].name} Master • +2 Effort)
                 </div>
               )}
+              {(() => {
+                const pendingLv = getPendingMilestoneLevel(hero);
+                if (!pendingLv || !onChoosePerk) return null;
+                return (
+                  <button
+                    type="button"
+                    className="btn btn-gold"
+                    style={{ marginTop: 6, padding: '5px 12px', fontSize: '0.78rem', fontWeight: 800 }}
+                    onClick={() => onChoosePerk(hero.id)}
+                  >
+                    <Sparkles size={13} /> Choose Lv{pendingLv} Milestone Perk!
+                  </button>
+                );
+              })()}
             </div>
           </div>
 

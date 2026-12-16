@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   BESTIARY,
   ENEMY_FAMILY_LABELS,
@@ -8,7 +8,7 @@ import {
   type EnemyFamily,
 } from '@four-zones/shared';
 import { getPortraitByKey } from '../assets/artMap.ts';
-import { BookMarked, Lock, Skull, X } from 'lucide-react';
+import { BookMarked, HelpCircle, Lock, Search, Skull, X } from 'lucide-react';
 
 interface Props {
   unlockedIds: string[];
@@ -33,10 +33,116 @@ const FAMILIES: EnemyFamily[] = [
   'WITCHCRAFT',
 ];
 
+interface UiGuideEntry {
+  id: string;
+  icon: string;
+  title: string;
+  badge: string;
+  summary: string;
+}
+
+const UI_GUIDE_ENTRIES: UiGuideEntry[] = [
+  {
+    id: 'level-perks',
+    icon: '★',
+    title: 'Character Level & Milestone Perks',
+    badge: 'Lv3 / Lv5 / Lv7 / Lv9',
+    summary:
+      'Defeating enemies grants XP to every living party member. At Levels 3, 5, 7, and 9, your character unlocks a Class Milestone Perk (choose 1 of 3). Look for the gold "Choose Lv Perk!" button in the Battle Victory screen, Character Sheet, or Top HUD Bar.',
+  },
+  {
+    id: 'sun-crown',
+    icon: '👑',
+    title: 'Sun-Crown Shards Meter',
+    badge: 'Campaign Goal (0/6)',
+    summary:
+      'Tracks how many of the 6 shattered Sun-Crown Shards your party has recovered by defeating Dungeon Bosses and realm horrors. Gather all 6 Shards to restore the Crown of Solis and etch your party into the Hall of Champions.',
+  },
+  {
+    id: 'danger-rings',
+    icon: '🧭',
+    title: 'Danger Rings (Ring 1 → Ring 5)',
+    badge: 'World Difficulty',
+    summary:
+      'The further you travel from Wick (Ring 1), the higher the Danger Ring. Outer Rings (4–5) hold deadlier foes, Bleakmoor witches, the Black Spire of Mor-Kael, and the Frostbound Citadel of Vael-Rime — with richer loot and XP multipliers.',
+  },
+  {
+    id: 'expedition-streak',
+    icon: '🔥',
+    title: 'Expedition Streak',
+    badge: 'Risk vs Reward',
+    summary:
+      'Consecutive wilderness and dungeon victories without resting in town build your Expedition Streak, boosting Rare & Legendary drop odds (+8% per streak, up to +40%). Returning to town banks your gold safely and resets the streak.',
+  },
+  {
+    id: 'supplies-torches',
+    icon: '🕯',
+    title: 'Supplies & Dungeon Torches',
+    badge: 'Attrition',
+    summary:
+      'Overland travel consumes Provisions; dungeon delving burns Torches each room. Running out of Provisions causes travel fatigue; fighting at 0 Torches imposes Darkness (-2 Attack) until you relight or exit.',
+  },
+  {
+    id: 'hero-coins',
+    icon: '✦',
+    title: 'Hero Coins',
+    badge: 'Max 3 per Hero',
+    summary:
+      'Earned on Natural 20s, milestone deeds, and tavern rounds. Spend 1 Hero Coin in combat as a Free Action to Reroll a missed d20 check or add +1d12 Ultimate Effort to a hit!',
+  },
+  {
+    id: 'coop-combos',
+    icon: '⚡',
+    title: 'Co-Op Primers & Combos',
+    badge: 'SUNDERED / HEXED / HUNTED',
+    summary:
+      'Class abilities can prime foes with status marks: SUNDERED (armor cracked), HEXED (arcane vulnerability), or HUNTED (exposed weak spot). When an ally strikes a primed target, they detonate the combo for bonus damage or radiant bursts!',
+  },
+  {
+    id: 'combat-zones',
+    icon: '⚔',
+    title: 'Combat Zones & Same-Lane Potions',
+    badge: 'MELEE / RANGED / SUPPORT',
+    summary:
+      'Each turn you get 1 Move, 1 Action, and 1 Free Potion Action. Melee strikes require the Melee zone; Ranged attacks work from Ranged. You can also pour a potion into any wounded or DOWNED ally in your same combat zone to heal or revive them!',
+  },
+  {
+    id: 'downed-fate',
+    icon: '💀',
+    title: 'Downed State & Fate d12',
+    badge: 'Survival Stakes',
+    summary:
+      'Dropping to 0 HP renders a character DOWNED (cannot act or flee). Revive them before combat ends with Cleric healing or a same-lane potion. Any character still Downed when a battle ends or the party flees must roll the Fate d12: 1–4 Permadeath, 5–10 Survive at Half HP, 11–12 Miracle Boon.',
+  },
+  {
+    id: 'bestiary-mastery',
+    icon: '📖',
+    title: 'Bestiary Mastery',
+    badge: 'Tactical Intel',
+    summary:
+      'Slaying enemies records their traits and lore in the Bestiary tab. Reaching kill milestones against a monster family unlocks tactical callouts and bonus Effort against those foes.',
+  },
+];
+
 export const CodexModal: React.FC<Props> = ({ unlockedIds, bestiaryKills = {}, onClose }) => {
-  const [tab, setTab] = useState<'LORE' | 'BESTIARY'>('LORE');
+  const [tab, setTab] = useState<'LORE' | 'BESTIARY' | 'GUIDE'>('LORE');
+  const [searchQuery, setSearchQuery] = useState('');
   const unlockedSet = new Set(unlockedIds);
   const discoveredCount = BESTIARY.filter((b) => (bestiaryKills[b.id] ?? 0) > 0).length;
+  const q = searchQuery.trim().toLowerCase();
+
+  const filteredGuide = useMemo(
+    () =>
+      q
+        ? UI_GUIDE_ENTRIES.filter(
+            (g) =>
+              g.title.toLowerCase().includes(q) ||
+              g.badge.toLowerCase().includes(q) ||
+              g.summary.toLowerCase().includes(q)
+          )
+        : UI_GUIDE_ENTRIES,
+    [q]
+  );
 
   return (
     <div
@@ -51,19 +157,19 @@ export const CodexModal: React.FC<Props> = ({ unlockedIds, bestiaryKills = {}, o
         padding: 16,
       }}
     >
-      <div className="stone-panel" style={{ maxWidth: 880, width: '100%', padding: 24, maxHeight: '88vh', overflowY: 'auto' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 14 }}>
+      <div className="stone-panel" style={{ maxWidth: 900, width: '100%', padding: 24, maxHeight: '88vh', overflowY: 'auto' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 12 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <BookMarked size={20} color="var(--gold-bright)" />
             <h2 style={{ margin: 0, color: 'var(--gold-bright)' }}>
-              Realm Codex &amp; Bestiary
+              Realm Codex, Bestiary &amp; Guide
             </h2>
           </div>
-          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+          <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
             <button
               type="button"
               className={`btn ${tab === 'LORE' ? 'btn-gold' : ''}`}
-              style={{ padding: '6px 12px', fontSize: '0.8rem' }}
+              style={{ padding: '6px 11px', fontSize: '0.78rem' }}
               onClick={() => setTab('LORE')}
             >
               <BookMarked size={14} /> Lore ({unlockedIds.length}/{REALM_CODEX.length})
@@ -71,10 +177,18 @@ export const CodexModal: React.FC<Props> = ({ unlockedIds, bestiaryKills = {}, o
             <button
               type="button"
               className={`btn ${tab === 'BESTIARY' ? 'btn-gold' : ''}`}
-              style={{ padding: '6px 12px', fontSize: '0.8rem' }}
+              style={{ padding: '6px 11px', fontSize: '0.78rem' }}
               onClick={() => setTab('BESTIARY')}
             >
               <Skull size={14} /> Bestiary ({discoveredCount}/{BESTIARY.length})
+            </button>
+            <button
+              type="button"
+              className={`btn ${tab === 'GUIDE' ? 'btn-gold' : ''}`}
+              style={{ padding: '6px 11px', fontSize: '0.78rem' }}
+              onClick={() => setTab('GUIDE')}
+            >
+              <HelpCircle size={14} /> UI &amp; Icons Guide
             </button>
             <button className="btn" onClick={onClose}>
               <X size={15} /> Close
@@ -82,15 +196,108 @@ export const CodexModal: React.FC<Props> = ({ unlockedIds, bestiaryKills = {}, o
           </div>
         </div>
 
-        {tab === 'LORE' ? (
+        {/* Live Search Bar */}
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 8,
+            marginBottom: 14,
+            padding: '7px 12px',
+            borderRadius: 4,
+            background: '#110f19',
+            border: '1px solid rgba(184, 147, 72, 0.35)',
+          }}
+        >
+          <Search size={15} color="#b89348" />
+          <input
+            type="search"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder={
+              tab === 'LORE'
+                ? 'Search discovered lore, settlements, wardens...'
+                : tab === 'BESTIARY'
+                  ? 'Search foes, habitats, traits (e.g. Undead, Poison, Mor-Kael)...'
+                  : 'Search UI icons, perks, Sun-Crown, torches, combos...'
+            }
+            aria-label="Search Codex"
+            style={{
+              flex: 1,
+              background: 'transparent',
+              border: 'none',
+              outline: 'none',
+              color: '#f8fafc',
+              fontSize: '0.86rem',
+            }}
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              className="btn"
+              style={{ padding: '2px 8px', fontSize: '0.72rem', minHeight: 24 }}
+              onClick={() => setSearchQuery('')}
+            >
+              Clear
+            </button>
+          )}
+        </div>
+
+        {tab === 'GUIDE' ? (
+          <>
+            <p style={{ margin: '0 0 14px', fontSize: '0.85rem', color: '#cbd5e1' }}>
+              Quick reference for HUD icons, meters, perks, and tactical mechanics in <em>Cinders of the Sun-Crown</em>.
+            </p>
+            {filteredGuide.length === 0 ? (
+              <div style={{ padding: 18, textAlign: 'center', color: '#94a3b8', fontSize: '0.86rem' }}>
+                No UI Guide entries match &ldquo;{searchQuery}&rdquo;.
+              </div>
+            ) : (
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 10 }}>
+                {filteredGuide.map((item) => (
+                  <div key={item.id} className="parchment-card" style={{ padding: 12 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 4 }}>
+                      <strong style={{ fontSize: '0.9rem', color: '#fde68a' }}>
+                        {item.icon} {item.title}
+                      </strong>
+                      <span
+                        className="badge"
+                        style={{
+                          fontSize: '0.65rem',
+                          background: 'rgba(70, 39, 104, 0.45)',
+                          border: '1px solid rgba(146, 104, 199, 0.5)',
+                          color: '#e9d5ff',
+                        }}
+                      >
+                        {item.badge}
+                      </span>
+                    </div>
+                    <p style={{ margin: 0, fontSize: '0.82rem', color: '#e2e8f0', lineHeight: 1.45 }}>
+                      {item.summary}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            )}
+          </>
+        ) : tab === 'LORE' ? (
           <>
             <p style={{ margin: '0 0 16px', fontSize: '0.86rem', color: '#cbd5e1' }}>
-              Explore settlements, dungeons, and speak with the ghosts of The Crooked Raven to uncover the history of the Sundering.
+              Explore settlements, dungeons, and speak with the regulars of The Crooked Raven to uncover the history of the Sundering.
             </p>
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
               {CATEGORIES.map((cat) => {
-                const entries = REALM_CODEX.filter((e) => e.category === cat.id);
+                const entries = REALM_CODEX.filter((e) => {
+                  if (e.category !== cat.id) return false;
+                  if (!q) return true;
+                  if (!unlockedSet.has(e.id)) return false;
+                  return (
+                    e.title.toLowerCase().includes(q) ||
+                    e.text.toLowerCase().includes(q)
+                  );
+                });
+                if (q && entries.length === 0) return null;
                 return (
                   <div key={cat.id}>
                     <div className="font-display" style={{ fontSize: '0.88rem', color: 'var(--gold)', fontWeight: 700, marginBottom: 8 }}>
@@ -111,7 +318,7 @@ export const CodexModal: React.FC<Props> = ({ unlockedIds, bestiaryKills = {}, o
                             key={entry.id}
                             style={{
                               padding: 12,
-                              borderRadius: 10,
+                              borderRadius: 4,
                               background: '#11141c',
                               border: '1px dashed var(--stone-border)',
                               color: '#64748b',
@@ -134,12 +341,26 @@ export const CodexModal: React.FC<Props> = ({ unlockedIds, bestiaryKills = {}, o
         ) : (
           <>
             <p style={{ margin: '0 0 16px', fontSize: '0.86rem', color: '#cbd5e1' }}>
-              Defeat adversaries across the Wilds, Night ambushes, and the Four Dungeons to record their portraits, habitats, and lethal traits here.
+              Defeat adversaries across the Wilds, Night ambushes, and the Realm’s Dungeons to record their portraits, habitats, and lethal traits here.
             </p>
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
               {FAMILIES.map((fam) => {
-                const foes = BESTIARY.filter((b) => b.family === fam);
+                const foes = BESTIARY.filter((b) => {
+                  if (b.family !== fam) return false;
+                  if (!q) return true;
+                  const known = (bestiaryKills[b.id] ?? 0) > 0;
+                  const habitatMatch = b.habitats.some((h) => h.toLowerCase().includes(q));
+                  if (!known) return habitatMatch;
+                  return (
+                    b.name.toLowerCase().includes(q) ||
+                    b.lore.toLowerCase().includes(q) ||
+                    habitatMatch ||
+                    ENEMY_FAMILY_LABELS[fam].toLowerCase().includes(q) ||
+                    b.traits.some((t) => ENEMY_TRAIT_META[t].label.toLowerCase().includes(q))
+                  );
+                });
+                if (q && foes.length === 0) return null;
                 return (
                   <div key={fam}>
                     <div className="font-display" style={{ fontSize: '0.9rem', color: 'var(--gold)', fontWeight: 700, marginBottom: 8 }}>

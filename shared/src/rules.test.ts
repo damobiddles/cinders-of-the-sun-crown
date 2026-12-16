@@ -58,6 +58,8 @@ import {
   getDangerRingFromHub,
   getDangerRingRewardMult,
   getEffectiveAC,
+  normalizeHeroVitals,
+  pickSyncedBanter,
   getExpeditionStreakMeta,
   getHexDistance,
   getHeroAllAbilities,
@@ -537,7 +539,7 @@ describe('Four Zones & ICRPG Rules Engine', () => {
     const overland = buildOverlandState();
     assert.equal(Object.keys(overland.hexes).length, 832);
     assert.equal(Object.keys(overland.settlements).length, 12);
-    assert.equal(Object.keys(overland.dungeons).length, 7);
+    assert.equal(Object.keys(overland.dungeons).length, 8);
     assert.equal(canMoveToHex(overland, '0,0').ok, false); // Sea / non-adjacent blocked
 
     // Move from Alderhold (13,14) to adjacent hex (14,14) & roll d12 = 12 -> Ambush!
@@ -713,7 +715,7 @@ describe('Four Zones & ICRPG Rules Engine', () => {
     // Realm Codex initialization & deduplicated unlocking
     const overland = buildOverlandState();
     assert.equal(overland.unlockedCodexIds.includes('history_sundering'), true);
-    assert.equal(REALM_CODEX.length, 22);
+    assert.equal(REALM_CODEX.length, 23);
     const firstUnlock = unlockCodex(overland, 'warden_valkor');
     assert.ok(firstUnlock !== null);
     const dupUnlock = unlockCodex(overland, 'warden_valkor');
@@ -1157,7 +1159,7 @@ describe('Four Zones & ICRPG Rules Engine', () => {
   });
 
   it('provides 39 Bestiary foes, nocturnal ambushes, and all 10 Signature Monster Traits', () => {
-    assert.equal(BESTIARY.length, 44);
+    assert.equal(BESTIARY.length, 48);
     for (const entry of BESTIARY) {
       const e = createEnemyFromBestiary(entry.id);
       assert.equal(e.bestiaryId, entry.id);
@@ -2011,12 +2013,12 @@ describe('Four Zones & ICRPG Rules Engine', () => {
     assert.equal(OVERLAND_COLS, 32);
     assert.equal(OVERLAND_ROWS, 26);
     assert.equal(WORLD_REGIONS.length, 7);
-    assert.equal(Object.keys(overland.dungeons).length, 7);
+    assert.equal(Object.keys(overland.dungeons).length, 8);
     assert.ok(overland.dungeons.starlit_sanctum, 'Sylvanreach Elven Ruins dungeon exists');
     assert.ok(overland.dungeons.deep_delve, 'Frostpeak Deep Delve dungeon exists');
     assert.ok(overland.dungeons.mor_kael, 'The Black Spire of Mor-Kael Mega-Dungeon exists');
     assert.ok(overland.settlements.sootfall, 'Sootfall refuge village exists');
-    assert.equal(BESTIARY.length, 44);
+    assert.equal(BESTIARY.length, 48);
 
     // Distance Danger Rings scale from Ring 1 at Alderhold (13,14) -> Ring 4-5 at outer frontiers
     assert.equal(getDangerRingFromHub(13, 14), 1);
@@ -2301,9 +2303,9 @@ describe('Four Zones & ICRPG Rules Engine', () => {
     }
   });
 
-  it('validates all 44 Bestiary templates and full 6-Shard Sun-Crown Reforging blessings', () => {
+  it('validates all 48 Bestiary templates and full 6-Shard Sun-Crown Reforging blessings', () => {
     const entries = Object.values(BESTIARY);
-    assert.equal(entries.length, 44);
+    assert.equal(entries.length, 48);
     for (const enemy of entries) {
       assert.ok(enemy.id && enemy.name && enemy.family, `Bestiary entry missing identity: ${enemy.id}`);
       const spawned = createEnemyFromBestiary(enemy.id);
@@ -2432,5 +2434,80 @@ describe('Four Zones & ICRPG Rules Engine', () => {
     assert.equal(getRollOutcomeLabel({ isHit: false, summary: 'Failed to flee combat' }), 'FAIL!');
     assert.equal(getRollOutcomeLabel({ isHit: true, summary: 'Dungeon room DEX check' }), 'SUCCESS!');
     assert.equal(getRollOutcomeLabel({ isHit: undefined, summary: 'No roll' }), null);
+  });
+
+  it('supports normalizeHeroVitals, same-lane combat potion pouring/revival, 2-line banter, Boxcars dice & Vael-Rime 7-floor Mega-Dungeon', () => {
+    const warrior = createHeroFromDraft({ name: 'Kaelen', classId: 'WARRIOR', bonusStat1: 'STR', bonusStat2: 'CON', isAiCompanion: false, startingLootId: 'bulwark_buckler' }, 'p1');
+    const mage = createHeroFromDraft({ name: 'Lyra', classId: 'MAGE', bonusStat1: 'INT', bonusStat2: 'DEX', isAiCompanion: true, startingLootId: 'aether_focus' }, 'p1');
+
+    // 1. normalizeHeroVitals clears stale isUnconscious / dyingTimer when hero has HP > 0
+    warrior.hp = 10;
+    warrior.isUnconscious = true;
+    warrior.dyingTimer = 2;
+    normalizeHeroVitals([warrior]);
+    assert.equal(warrior.isUnconscious, false, 'Healthy hero must not remain unconscious');
+    assert.equal(warrior.dyingTimer, null, 'Healthy hero must not retain dyingTimer');
+
+    // 2. Same-lane combat potion pouring & revival (and cross-zone rejection)
+    warrior.zone = 'DEFENSIVE';
+    mage.zone = 'RANGED';
+    mage.hp = 0;
+    mage.isUnconscious = true;
+    mage.dyingTimer = 2;
+    warrior.potions = [{ id: 'p_1', name: 'Healing Draught', description: 'Restores +6 HP', healAmount: 6, cleansesAilments: true }];
+    const crossZoneRes = drinkHeroPotion(warrior, 'p_1', true, mage);
+    assert.equal(crossZoneRes.ok, false, 'Cross-zone potion pour must be blocked in combat');
+
+    mage.zone = 'DEFENSIVE';
+    const reviveRes = drinkHeroPotion(warrior, 'p_1', true, mage);
+    assert.equal(reviveRes.ok, true, 'Same-lane potion pour should succeed');
+    if (reviveRes.ok) {
+      assert.equal(reviveRes.revived, true, 'Downed ally should be revived');
+      assert.equal(mage.hp, 6);
+      assert.equal(mage.isUnconscious, false);
+      assert.equal(mage.dyingTimer, null);
+      assert.equal(warrior.potionUsedThisTurn, true);
+    }
+
+    // 3. Server-synced 2-line Party Banter (works in Solo with AI Companions & Multiplayer)
+    const banter = pickSyncedBanter('COOP_COMBO', [warrior, mage], undefined, warrior.id, () => 0.1);
+    assert.ok(banter && banter.reply, '2-line banter should pair lead hero with AI/human teammate');
+    assert.equal(banter.heroId, warrior.id);
+    assert.equal(banter.reply?.heroId, mage.id);
+
+    // 4. Crooked Raven 2d6 Tavern Dice: 15g/30g wagers + Boxcars Rare Trinket jackpot
+    const boxcars = playGhostDiceGame({
+      ghostId: 'xian',
+      hero: warrior,
+      wager: 15,
+      partyGold: 50,
+      // Roll 6,6 for player (0.99) and 1,1 for patron (0.01)
+      rng: (() => {
+        const seq = [0.99, 0.99, 0.01, 0.01, 0.5];
+        let i = 0;
+        return () => seq[i++ % seq.length];
+      })(),
+    });
+    assert.equal(boxcars.ok, true);
+    if (boxcars.ok) {
+      assert.equal(boxcars.diceResult.playerTotal, 12);
+      assert.ok(boxcars.diceResult.boxcarsPrize, 'Boxcars win should grant Rare Tavern Trinket');
+      assert.ok((warrior.backpack ?? []).some((i) => i.id === 'crooked_raven_lucky_die'));
+    }
+
+    // 5. The Frostbound Citadel of Vael-Rime: 7-Floor Icy Northern Mega-Dungeon at (16,1)
+    const overland = buildOverlandState();
+    assert.ok(overland.dungeons.vael_rime, 'Vael-Rime Mega-Dungeon exists');
+    assert.equal(overland.dungeons.vael_rime.hexId, '16,1');
+    for (let fl = 1; fl <= 7; fl += 1) {
+      const fp = buildDungeonFloorplan('vael_rime', fl);
+      assert.equal(fp.megaFloor, fl);
+      assert.equal(fp.maxMegaFloors, 7);
+      const bossEnc = buildEncounterForDungeonRoom('sanctum', 4, fp, 10);
+      assert.ok(bossEnc.enemies.length >= 1, `Vael-Rime Floor ${fl} sanctum spawns boss pack`);
+      if (fl === 7) {
+        assert.ok(bossEnc.enemies[0].name.includes('Vael-Rime'), 'Floor 7 boss is Vael-Rime, The Glacier Monarch');
+      }
+    }
   });
 });

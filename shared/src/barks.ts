@@ -1,4 +1,4 @@
-import type { Hero, HeroClassId, RegionId } from './types.js';
+import type { Hero, HeroClassId, RegionId, SyncedBarkPayload } from './types.js';
 
 export type BarkTrigger =
   | 'REGION_ENTER'
@@ -7,7 +7,9 @@ export type BarkTrigger =
   | 'BOSS_SIGHT'
   | 'LOW_HP'
   | 'NAT_20'
-  | 'PAY_RESPECTS';
+  | 'PAY_RESPECTS'
+  | 'COOP_COMBO'
+  | 'CAMPFIRE_REST';
 
 const REGION_BARKS: Record<RegionId, Record<HeroClassId, string[]>> = {
   ALDERHOLD_HEARTLANDS: {
@@ -91,6 +93,158 @@ const GENERIC_BARKS: Record<Exclude<BarkTrigger, 'REGION_ENTER'>, Record<HeroCla
     MAGE: ['Your memory fuels our resolve.', 'May your ember never fade.'],
     CLERIC: ['May the Sun-Crown guide your spirit home.', 'Your courage steadies our hands today.'],
   },
+  COOP_COMBO: {
+    WARRIOR: ['Guard’s shattered — drive it home!', 'Opened them right up! Finish them!'],
+    RANGER: ['Marked the weak spot — take the shot!', 'Clean setup! Let’s drop them!'],
+    MAGE: ['The hex is primed — unleash everything!', 'Arcane resonance locked — strike now!'],
+    CLERIC: ['The Dawn breaks their shadow — press the attack!', 'Sanctified and exposed — end this foe!'],
+  },
+  CAMPFIRE_REST: {
+    WARRIOR: ['Keep the embers banked. I’ll take first watch.', 'Warm stew and dry boots — best cure on the road.'],
+    RANGER: ['Perimeter’s clear. Wake me if the wind shifts.', 'Nothing stalking the treeline… yet.'],
+    MAGE: ['A quiet flame to mend our wards before dawn.', 'I’ll ward the campstones while we catch our breath.'],
+    CLERIC: ['Grace to the hearth and strength for tomorrow’s march.', 'Tend your wounds while the fire holds.'],
+  },
+};
+
+interface BanterExchange {
+  lead: HeroClassId;
+  partner: HeroClassId;
+  leadLine: string;
+  replyLine: string;
+}
+
+const BANTER_EXCHANGES: Partial<Record<BarkTrigger, BanterExchange[]>> = {
+  REGION_ENTER: [
+    {
+      lead: 'WARRIOR',
+      partner: 'MAGE',
+      leadLine: 'Stay behind my shield if the shadows start moving.',
+      replyLine: 'Only if you promise not to step into my fireballs.',
+    },
+    {
+      lead: 'RANGER',
+      partner: 'CLERIC',
+      leadLine: 'Fresh tracks ahead — and none of them belong to travellers.',
+      replyLine: 'Then keep your bow strung. My lantern will light the way.',
+    },
+    {
+      lead: 'WARRIOR',
+      partner: 'RANGER',
+      leadLine: 'Tell me we’re not walking straight into an ambush.',
+      replyLine: 'Walk quieter in that plate and maybe we won’t be!',
+    },
+    {
+      lead: 'MAGE',
+      partner: 'CLERIC',
+      leadLine: 'The air out here hums with old, restless magic.',
+      replyLine: 'Old magic bows to a steady prayer, scholar. Keep moving.',
+    },
+    {
+      lead: 'WARRIOR',
+      partner: 'CLERIC',
+      leadLine: 'If I take a spear to the ribs, you’ve got me, right?',
+      replyLine: 'I’ve patched you up three times this week — what’s a fourth?',
+    },
+    {
+      lead: 'RANGER',
+      partner: 'MAGE',
+      leadLine: 'Easy on the glowing staves — you’re lighting us up for miles.',
+      replyLine: 'Better seen by a wolf than blind in a ditch, scout.',
+    },
+  ],
+  BOSS_SIGHT: [
+    {
+      lead: 'WARRIOR',
+      partner: 'MAGE',
+      leadLine: 'I’ll hold its teeth — you burn it down!',
+      replyLine: 'Hold steady, vanguard! Charging the spell now!',
+    },
+    {
+      lead: 'RANGER',
+      partner: 'WARRIOR',
+      leadLine: 'Watch its heavy swing — I’ve got the flank!',
+      replyLine: 'Let it swing! My shield won’t budge!',
+    },
+    {
+      lead: 'CLERIC',
+      partner: 'WARRIOR',
+      leadLine: 'Stand firm in the Dawn’s light — I will not let you fall!',
+      replyLine: 'Then let’s give this monster a fight it remembers!',
+    },
+    {
+      lead: 'MAGE',
+      partner: 'RANGER',
+      leadLine: 'Wait for my hex to land, then loose everything!',
+      replyLine: 'Arrow’s already nocked — light it up!',
+    },
+  ],
+  COOP_COMBO: [
+    {
+      lead: 'WARRIOR',
+      partner: 'RANGER',
+      leadLine: 'Broke their guard — they’re wide open!',
+      replyLine: 'Right through the gap! Beautiful setup!',
+    },
+    {
+      lead: 'MAGE',
+      partner: 'CLERIC',
+      leadLine: 'My curse is burning — bring the Dawn down on them!',
+      replyLine: 'Radiant fire answers! Well struck, friend!',
+    },
+    {
+      lead: 'RANGER',
+      partner: 'MAGE',
+      leadLine: 'Pinned them in place — your turn!',
+      replyLine: 'Detonating the mark! Stand clear!',
+    },
+    {
+      lead: 'WARRIOR',
+      partner: 'MAGE',
+      leadLine: 'Sundered their armour — melt the rest!',
+      replyLine: 'With pleasure! Watch this!',
+    },
+  ],
+  CAMPFIRE_REST: [
+    {
+      lead: 'WARRIOR',
+      partner: 'CLERIC',
+      leadLine: 'Another day above ground. Pour me some of that bitter tea.',
+      replyLine: 'Drink up — tomorrow’s road won’t be any kinder.',
+    },
+    {
+      lead: 'RANGER',
+      partner: 'MAGE',
+      leadLine: 'Can you warm the stew with a cantrip without scorching the pot?',
+      replyLine: 'Do you want hot supper or do you want complaints?',
+    },
+    {
+      lead: 'CLERIC',
+      partner: 'RANGER',
+      leadLine: 'Thank you for keeping watch on the ridge earlier.',
+      replyLine: 'Anytime. Just save me a dry corner by the fire.',
+    },
+  ],
+  NAT_20: [
+    {
+      lead: 'WARRIOR',
+      partner: 'RANGER',
+      leadLine: 'Did you see that cleave?!',
+      replyLine: 'Alright, alright — I’ll buy the first round back in Wick!',
+    },
+    {
+      lead: 'RANGER',
+      partner: 'WARRIOR',
+      leadLine: 'Dead centre! Beat that, heavy-arms!',
+      replyLine: 'Show-off! Save one for my axe!',
+    },
+    {
+      lead: 'MAGE',
+      partner: 'CLERIC',
+      leadLine: 'Pure arcane precision!',
+      replyLine: 'Credit where it’s due — the Dawn itself smiled on that cast!',
+    },
+  ],
 };
 
 export function pickCharacterBark(
@@ -110,4 +264,76 @@ export function pickCharacterBark(
       : GENERIC_BARKS[trigger][hero.classId]);
   const idx = Math.floor(rng() * pool.length) % pool.length;
   return pool[idx] ?? pool[0];
+}
+
+/**
+ * Generates a server-synced 1-line bark or 2-line party banter exchange.
+ * Works identically in Multiplayer (human teammates) and Solo (AI companions)!
+ */
+export function pickSyncedBanter(
+  trigger: BarkTrigger,
+  heroes: Hero[],
+  contextKey?: RegionId | string,
+  preferredLeadHeroId?: string,
+  rng: () => number = Math.random
+): SyncedBarkPayload | null {
+  const living = heroes.filter((h) => !h.isDead && h.hp > 0);
+  if (living.length === 0) return null;
+
+  const id = `bark_${Date.now()}_${Math.floor(rng() * 1e6)}`;
+
+  // Attempt a 2-line class-pair banter exchange whenever 2+ living party members exist
+  const exchanges = BANTER_EXCHANGES[trigger];
+  const wantsBanter =
+    living.length >= 2 &&
+    exchanges &&
+    exchanges.length > 0 &&
+    (trigger === 'COOP_COMBO' || trigger === 'CAMPFIRE_REST' || rng() < 0.65);
+
+  if (wantsBanter && exchanges) {
+    const validPairs: Array<{ lead: Hero; partner: Hero; ex: BanterExchange }> = [];
+    for (const ex of exchanges) {
+      const lead = preferredLeadHeroId
+        ? living.find((h) => h.id === preferredLeadHeroId && h.classId === ex.lead)
+        : living.find((h) => h.classId === ex.lead);
+      if (!lead) continue;
+      const partner = living.find((h) => h.id !== lead.id && h.classId === ex.partner);
+      if (partner) {
+        validPairs.push({ lead, partner, ex });
+      }
+    }
+    if (validPairs.length > 0) {
+      const pick = validPairs[Math.floor(rng() * validPairs.length) % validPairs.length];
+      return {
+        id,
+        heroId: pick.lead.id,
+        heroName: pick.lead.name,
+        classId: pick.lead.classId,
+        portraitId: pick.lead.portraitId,
+        line: pick.ex.leadLine,
+        reply: {
+          heroId: pick.partner.id,
+          heroName: pick.partner.name,
+          classId: pick.partner.classId,
+          portraitId: pick.partner.portraitId,
+          line: pick.ex.replyLine,
+        },
+      };
+    }
+  }
+
+  // Fallback to crisp single-character contextual bark
+  const speaker =
+    (preferredLeadHeroId ? living.find((h) => h.id === preferredLeadHeroId) : undefined) ??
+    living[Math.floor(rng() * living.length) % living.length];
+  if (!speaker) return null;
+
+  return {
+    id,
+    heroId: speaker.id,
+    heroName: speaker.name,
+    classId: speaker.classId,
+    portraitId: speaker.portraitId,
+    line: pickCharacterBark(trigger, speaker, contextKey, rng),
+  };
 }

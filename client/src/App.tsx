@@ -8,7 +8,7 @@ import {
   getRollOutcomeLabel,
   getValidEnemyTargetsForHero,
   isRangedProtected,
-  pickCharacterBark,
+  pickSyncedBanter,
   type Ability,
   type BarkTrigger,
   type BattleVictorySummary,
@@ -187,6 +187,7 @@ export default function App() {
   } | null>(null);
   const [activeBark, setActiveBark] = useState<ActiveBark | null>(null);
   const lastBarkAtRef = useRef<number>(0);
+  const lastSyncedBarkIdRef = useRef<string | null>(null);
   const prevRegionIdRef = useRef<string | null>(null);
   const prevSuppliesWarnRef = useRef<boolean>(false);
   const prevTombstoneHexRef = useRef<string | null>(null);
@@ -233,29 +234,61 @@ export default function App() {
     ) => {
       const now = Date.now();
       if (!bypassCooldown && now - lastBarkAtRef.current < 15000) return;
-      const living = heroesList.filter((h) => !h.isDead && h.hp > 0);
-      if (living.length === 0) return;
-      const speaker =
-        (preferredHeroId ? living.find((h) => h.id === preferredHeroId) : undefined) ??
-        living[Math.floor(Math.random() * living.length)];
-      if (!speaker) return;
+      const banter = pickSyncedBanter(trigger, heroesList, contextKey, preferredHeroId);
+      if (!banter) return;
       lastBarkAtRef.current = now;
       const id = `bark_${now}_${Math.random()}`;
       setActiveBark({
         id,
-        heroName: speaker.name,
-        classId: speaker.classId,
-        portraitId: speaker.portraitId,
-        text: pickCharacterBark(trigger, speaker, contextKey),
+        heroName: banter.heroName,
+        classId: banter.classId,
+        portraitId: banter.portraitId,
+        text: banter.line,
+        reply: banter.reply
+          ? {
+              heroName: banter.reply.heroName,
+              classId: banter.reply.classId,
+              portraitId: banter.reply.portraitId,
+              text: banter.reply.line,
+            }
+          : undefined,
       });
       scheduleTimer(
         'characterBark',
         () => setActiveBark((cur) => (cur?.id === id ? null : cur)),
-        4500
+        banter.reply ? 6000 : 4500
       );
     },
     []
   );
+
+  // Server-synchronized Barks & 2-Line Party Banter (Multiplayer + Solo with AI Companions)
+  useEffect(() => {
+    const synced = room?.latestBark;
+    if (!synced || synced.id === lastSyncedBarkIdRef.current) return;
+    lastSyncedBarkIdRef.current = synced.id;
+    lastBarkAtRef.current = Date.now();
+    setActiveBark({
+      id: synced.id,
+      heroName: synced.heroName,
+      classId: synced.classId,
+      portraitId: synced.portraitId,
+      text: synced.line,
+      reply: synced.reply
+        ? {
+            heroName: synced.reply.heroName,
+            classId: synced.reply.classId,
+            portraitId: synced.reply.portraitId,
+            text: synced.reply.line,
+          }
+        : undefined,
+    });
+    scheduleTimer(
+      'characterBark',
+      () => setActiveBark((cur) => (cur?.id === synced.id ? null : cur)),
+      synced.reply ? 6200 : 4600
+    );
+  }, [room?.latestBark]);
 
   // Context-sensitive reactive Character Barks (Region Entry, Low Supplies, Tombstone Hex, Boss Sight)
   useEffect(() => {
@@ -416,6 +449,20 @@ export default function App() {
           portraitId: h.portraitId,
         })),
       });
+    } else if (room.overland?.vaelRimeCleared) {
+      recordChampionVictory({
+        id: `vaelrime_${room.roomCode}`,
+        tableName: room.tableName || `Table #${room.roomCode}`,
+        achievement: 'VAEL_RIME_VANQUISHED',
+        turnCount: room.overland.turnCount ?? 1,
+        completedAt: new Date().toISOString(),
+        heroes: room.heroes.map((h) => ({
+          name: h.name,
+          classId: h.classId,
+          level: h.level ?? 1,
+          portraitId: h.portraitId,
+        })),
+      });
     } else if (room.overland?.morKaelCleared) {
       recordChampionVictory({
         id: `morkael_${room.roomCode}`,
@@ -431,7 +478,7 @@ export default function App() {
         })),
       });
     }
-  }, [room?.phase, room?.overland?.morKaelCleared, room?.roomCode]);
+  }, [room?.phase, room?.overland?.morKaelCleared, room?.overland?.vaelRimeCleared, room?.roomCode]);
 
   // Contextual stingers for special Overland Events, Path Mastery, and Curse Transformations
   useEffect(() => {
@@ -1414,6 +1461,11 @@ export default function App() {
         <Suspense fallback={null}>
           <CombatVictoryModal
             summary={pendingVictory}
+            heroes={room.heroes}
+            onChoosePerk={(heroId) => {
+              setPendingVictory(null);
+              setPerkModalHeroId(heroId);
+            }}
             onContinue={() => setPendingVictory(null)}
           />
         </Suspense>
@@ -2042,16 +2094,17 @@ export default function App() {
         {room.phase === 'COMBAT' && (
           <ActionBar
             activeHero={activeHero}
+            heroes={room.heroes}
             enemies={room.enemies}
             canControl={canControlActive}
             isBossFight={room.enemies.some((e) => e.isBoss && e.hp > 0)}
             selectedAbility={selectedAbility}
             primaryAttackAbility={primaryAttackAbility}
             onSelectAbility={handleSelectAbility}
-            onDrinkPotion={(heroId, potionId) =>
+            onDrinkPotion={(heroId, potionId, targetHeroId) =>
               getSocket().emit(
                 'hero:drinkPotion',
-                { heroId, potionId },
+                { heroId, potionId, targetHeroId },
                 (r: { ok: boolean; error?: string }) => {
                   if (r?.ok) soundEngine.playPotion();
                   showError(r?.error);
@@ -2179,13 +2232,18 @@ export default function App() {
             quests={room.overland.quests ?? []}
             memorialHall={room.memorialHall ?? []}
             recentLog={room.overland.overlandLog ?? []}
-            onPlayGhostDice={(ghostId, heroId, wager) =>
+            onPlayGhostDice={(ghostId, heroId, wager, onResult) => {
               getSocket().emit(
                 'inn:playDice',
                 { ghostId, heroId, wager },
-                (r: { ok: boolean; error?: string }) => showError(r?.error)
-              )
-            }
+                (r: { ok: boolean; diceResult?: unknown; error?: string }) => {
+                  if (r?.ok && r.diceResult && onResult) {
+                    onResult(r.diceResult as never);
+                  }
+                  showError(r?.error);
+                }
+              );
+            }}
             onAcceptQuest={(questId) =>
               getSocket().emit(
                 'inn:acceptQuest',
@@ -2249,13 +2307,18 @@ export default function App() {
                 }
               )
             }
-            onPlayGhostDice={(ghostId, heroId, wager) =>
+            onPlayGhostDice={(ghostId, heroId, wager, onResult) => {
               getSocket().emit(
                 'inn:playDice',
                 { ghostId, heroId, wager },
-                (r: { ok: boolean; error?: string }) => showError(r?.error)
-              )
-            }
+                (r: { ok: boolean; diceResult?: unknown; error?: string }) => {
+                  if (r?.ok && r.diceResult && onResult) {
+                    onResult(r.diceResult as never);
+                  }
+                  showError(r?.error);
+                }
+              );
+            }}
             onAcceptQuest={(questId) =>
               getSocket().emit(
                 'inn:acceptQuest',
@@ -2436,6 +2499,10 @@ export default function App() {
               allHeroes={room.heroes}
               canManage={canManage}
               inCombat={room.phase === 'COMBAT'}
+              onChoosePerk={(heroId) => {
+                setSheetHeroId(null);
+                setPerkModalHeroId(heroId);
+              }}
               onEquip={(heroId, backpackIndex) =>
                 getSocket().emit(
                   'hero:equipItem',

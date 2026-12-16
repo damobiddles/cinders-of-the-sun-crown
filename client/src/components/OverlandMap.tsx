@@ -148,6 +148,11 @@ export const OverlandMap: React.FC<Props> = React.memo(({
   useEffect(() => {
     setSelectedMorKaelFloor(maxMorKaelFloor);
   }, [maxMorKaelFloor]);
+  const maxVaelRimeFloor = Math.max(1, Math.min(7, overland.vaelRimeFloorUnlocked ?? 1));
+  const [selectedVaelRimeFloor, setSelectedVaelRimeFloor] = useState<number>(maxVaelRimeFloor);
+  useEffect(() => {
+    setSelectedVaelRimeFloor(maxVaelRimeFloor);
+  }, [maxVaelRimeFloor]);
   const onMoveHexRef = useRef(onMoveHex);
   onMoveHexRef.current = onMoveHex;
 
@@ -1329,9 +1334,11 @@ export const OverlandMap: React.FC<Props> = React.memo(({
                 {dungeonLoc.subtitle} —{' '}
                 {dungeonLoc.id === 'mor_kael'
                   ? `Checkpoint Unlocked: Floor ${maxMorKaelFloor}/5${overland.morKaelCleared ? ' (Hollow Sovereign Vanquished ✓)' : ''}.`
-                  : dungeonLoc.cleared
-                    ? 'Already Conquered!'
-                    : 'A dark dungeon floorplan awaits inside.'}
+                  : dungeonLoc.id === 'vael_rime'
+                    ? `Checkpoint Unlocked: Floor ${maxVaelRimeFloor}/7${overland.vaelRimeCleared ? ' (Glacier Monarch Vanquished ✓)' : ''}.`
+                    : dungeonLoc.cleared
+                      ? 'Already Conquered!'
+                      : 'A dark dungeon floorplan awaits inside.'}
               </p>
               {dungeonLoc.id === 'mor_kael' && maxMorKaelFloor > 1 && (
                 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 10 }}>
@@ -1348,18 +1355,43 @@ export const OverlandMap: React.FC<Props> = React.memo(({
                   ))}
                 </div>
               )}
+              {dungeonLoc.id === 'vael_rime' && maxVaelRimeFloor > 1 && (
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 10 }}>
+                  {Array.from({ length: maxVaelRimeFloor }, (_, idx) => idx + 1).map((fl) => (
+                    <button
+                      key={fl}
+                      type="button"
+                      className={`btn ${selectedVaelRimeFloor === fl ? 'btn-gold' : ''}`}
+                      style={{ padding: '4px 10px', fontSize: '0.74rem', minHeight: 32 }}
+                      onClick={() => setSelectedVaelRimeFloor(fl)}
+                    >
+                      Floor {fl}
+                    </button>
+                  ))}
+                </div>
+              )}
               <button
                 className="btn btn-danger"
                 style={{ width: '100%' }}
-                disabled={dungeonLoc.id !== 'mor_kael' && dungeonLoc.cleared}
-                onClick={() => onEnterDungeon(dungeonLoc.id === 'mor_kael' ? selectedMorKaelFloor : undefined)}
+                disabled={dungeonLoc.id !== 'mor_kael' && dungeonLoc.id !== 'vael_rime' && dungeonLoc.cleared}
+                onClick={() =>
+                  onEnterDungeon(
+                    dungeonLoc.id === 'mor_kael'
+                      ? selectedMorKaelFloor
+                      : dungeonLoc.id === 'vael_rime'
+                        ? selectedVaelRimeFloor
+                        : undefined
+                  )
+                }
               >
                 <Skull size={16} />{' '}
                 {dungeonLoc.id === 'mor_kael'
                   ? `Enter Black Spire (Floor ${selectedMorKaelFloor}/5)`
-                  : dungeonLoc.cleared
-                    ? 'Dungeon Cleared ✓'
-                    : `Enter ${dungeonLoc.name}`}
+                  : dungeonLoc.id === 'vael_rime'
+                    ? `Enter Frostbound Citadel (Floor ${selectedVaelRimeFloor}/7)`
+                    : dungeonLoc.cleared
+                      ? 'Dungeon Cleared ✓'
+                      : `Enter ${dungeonLoc.name}`}
               </button>
             </>
           ) : pathLairLoc ? (

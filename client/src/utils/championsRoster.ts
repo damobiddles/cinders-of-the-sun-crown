@@ -3,7 +3,7 @@ import type { HeroClassId } from '@four-zones/shared';
 export interface HallOfChampionsEntry {
   id: string;
   tableName: string;
-  achievement: 'SUN_CROWN_REFORGED' | 'MOR_KAEL_VANQUISHED';
+  achievement: 'SUN_CROWN_REFORGED' | 'MOR_KAEL_VANQUISHED' | 'VAEL_RIME_VANQUISHED';
   turnCount: number;
   completedAt: string;
   heroes: Array<{

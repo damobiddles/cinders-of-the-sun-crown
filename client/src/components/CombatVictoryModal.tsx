@@ -1,14 +1,16 @@
 import React from 'react';
-import type { BattleVictorySummary } from '@four-zones/shared';
+import { getPendingMilestoneLevel, type BattleVictorySummary, type Hero } from '@four-zones/shared';
 import { getHeroPortrait } from '../assets/artMap.ts';
 import { ArrowRight, Coins, Sparkles, Swords, Trophy } from 'lucide-react';
 
 interface Props {
   summary: BattleVictorySummary;
+  heroes?: Hero[];
+  onChoosePerk?: (heroId: string) => void;
   onContinue: () => void;
 }
 
-export const CombatVictoryModal: React.FC<Props> = ({ summary, onContinue }) => {
+export const CombatVictoryModal: React.FC<Props> = ({ summary, heroes, onChoosePerk, onContinue }) => {
   return (
     <div
       className="duel-clash-backdrop"
@@ -185,6 +187,27 @@ export const CombatVictoryModal: React.FC<Props> = ({ summary, onContinue }) => 
                     ))}
                   </div>
                 )}
+                {(() => {
+                  const liveHero = heroes?.find((lh) => lh.id === h.heroId);
+                  const pendingMilestone = liveHero ? getPendingMilestoneLevel(liveHero) : null;
+                  if (!pendingMilestone || !onChoosePerk) return null;
+                  return (
+                    <button
+                      type="button"
+                      className="btn btn-gold"
+                      style={{
+                        marginTop: 10,
+                        width: '100%',
+                        padding: '7px 10px',
+                        fontSize: '0.82rem',
+                        fontWeight: 800,
+                      }}
+                      onClick={() => onChoosePerk(h.heroId)}
+                    >
+                      <Sparkles size={14} /> Choose Lv{pendingMilestone} Class Perk!
+                    </button>
+                  );
+                })()}
               </div>
             );
           })}

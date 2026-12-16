@@ -732,7 +732,7 @@ io.on('connection', (socket) => {
     'inn:playDice',
     (
       payload: { ghostId: string; heroId: string; wager: number },
-      cb?: (r: { ok: boolean; error?: string }) => void
+      cb?: (r: { ok: boolean; diceResult?: unknown; error?: string }) => void
     ) => {
       if (!boundRoom || !boundPlayerId) return;
       const res = rooms.innPlayDice(
@@ -743,7 +743,7 @@ io.on('connection', (socket) => {
         payload.wager
       );
       if (!res.ok) return cb?.({ ok: false, error: res.reason });
-      cb?.({ ok: true });
+      cb?.({ ok: true, diceResult: res.diceResult });
       io.to(res.room.roomCode).emit('room:state', publicRoom(res.room));
     }
   );
@@ -1079,11 +1079,17 @@ io.on('connection', (socket) => {
   socket.on(
     'hero:drinkPotion',
     (
-      payload: { heroId: string; potionId?: string },
+      payload: { heroId: string; potionId?: string; targetHeroId?: string },
       cb?: (r: { ok: boolean; summary?: string; error?: string }) => void
     ) => {
       if (!boundRoom || !boundPlayerId) return;
-      const res = rooms.drinkPotion(boundRoom, boundPlayerId, payload.heroId, payload.potionId);
+      const res = rooms.drinkPotion(
+        boundRoom,
+        boundPlayerId,
+        payload.heroId,
+        payload.potionId,
+        payload.targetHeroId
+      );
       if (!res.ok) return cb?.({ ok: false, error: res.reason });
       cb?.({ ok: true, summary: res.summary });
       broadcastAndScheduleAi(res.room.roomCode);

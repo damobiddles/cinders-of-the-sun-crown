@@ -73,15 +73,31 @@ export function getHeroPortrait(
   }
 }
 
+const PORTRAIT_KEY_ALIASES: Record<string, string> = {
+  'enemy-sylvan-shade': 'enemy-wraith',
+  'enemy-moon-arch-sentinel': 'enemy-gargoyle',
+  'enemy-crystal-broodmother': 'enemy-spider',
+  'enemy-ash-spectre': 'enemy-wraith',
+  'enemy-lantern-wraith': 'enemy-wraith',
+  'enemy-dread-stalker': 'enemy-cavern-stalker',
+  'enemy-spire-revenant': 'enemy-bone-knight',
+  'enemy-mor-kael': 'boss-valkor',
+  'enemy-rime-wraith': 'enemy-wraith',
+  'enemy-glacier-stalker': 'enemy-cavern-stalker',
+  'enemy-frost-juggernaut': 'enemy-deepstone-ettin',
+  'enemy-vael-rime': 'boss-valkor',
+};
+
 export function getPortraitByKey(portraitKey: string): string {
-  return `/assets/art/${portraitKey}.webp`;
+  const resolved = PORTRAIT_KEY_ALIASES[portraitKey] ?? portraitKey;
+  return `/assets/art/${resolved}.webp`;
 }
 
 export function getEnemyPortrait(
   enemy: Pick<Enemy, 'name' | 'isBoss' | 'attackKind' | 'portraitKey'>
 ): string {
   if (enemy.portraitKey) {
-    return `/assets/art/${enemy.portraitKey}.webp`;
+    return getPortraitByKey(enemy.portraitKey);
   }
   const n = enemy.name.toLowerCase();
   if (enemy.isBoss || n.includes('valkor')) {

@@ -2283,13 +2283,21 @@ export function addPotionToHero(
 export function drinkHeroPotion(
   hero: Hero,
   potionId: string | undefined,
-  inCombat: boolean
-): { ok: true; potion: PotionItem; healed: number; cleansed: number; summary: string } | { ok: false; reason: string } {
+  inCombat: boolean,
+  targetHero?: Hero | null
+): { ok: true; potion: PotionItem; healed: number; cleansed: number; revived: boolean; summary: string } | { ok: false; reason: string } {
   if (!hero.potions || hero.potions.length === 0) {
     return { ok: false, reason: `${hero.name} has no potions in their backpack.` };
   }
   if (inCombat && hero.potionUsedThisTurn) {
-    return { ok: false, reason: `${hero.name} already drank a potion this turn (1 Free Action/turn).` };
+    return { ok: false, reason: `${hero.name} already used a potion this turn (1 Free Action/turn).` };
+  }
+  const recipient = targetHero && targetHero.id !== hero.id ? targetHero : hero;
+  if (recipient.isDead) {
+    return { ok: false, reason: `${recipient.name} has fallen permanently and cannot be revived by a potion.` };
+  }
+  if (recipient.id !== hero.id && inCombat && recipient.zone !== hero.zone) {
+    return { ok: false, reason: `You must be in the same combat zone (${recipient.zone}) to pour a potion for ${recipient.name}.` };
   }
   const idx = potionId
     ? hero.potions.findIndex((p) => p.id === potionId)
@@ -2298,17 +2306,19 @@ export function drinkHeroPotion(
     return { ok: false, reason: 'Potion not found in backpack.' };
   }
   const [potion] = hero.potions.splice(idx, 1);
-  const beforeHp = hero.hp;
-  hero.hp = Math.min(hero.maxHp, hero.hp + potion.healAmount);
-  hero.dyingTimer = null;
-  const healed = hero.hp - beforeHp;
+  const wasDowned = recipient.hp <= 0 || Boolean(recipient.isUnconscious) || recipient.dyingTimer !== null;
+  const beforeHp = Math.max(0, recipient.hp);
+  recipient.hp = Math.min(recipient.maxHp, beforeHp + potion.healAmount);
+  recipient.dyingTimer = null;
+  recipient.isUnconscious = false;
+  const healed = recipient.hp - beforeHp;
   let cleansed = 0;
-  if (potion.cleansesAilments && hero.ailments && hero.ailments.length > 0) {
-    cleansed = hero.ailments.length;
-    hero.ailments = [];
+  if (potion.cleansesAilments && recipient.ailments && recipient.ailments.length > 0) {
+    cleansed = recipient.ailments.length;
+    recipient.ailments = [];
   }
   if (potion.grantsHeroCoin) {
-    hero.heroCoins = Math.min(3, hero.heroCoins + 1);
+    recipient.heroCoins = Math.min(3, recipient.heroCoins + 1);
   }
   if (inCombat) {
     hero.potionUsedThisTurn = true;
@@ -2317,12 +2327,19 @@ export function drinkHeroPotion(
   parts.push(healed > 0 ? `+${healed} HP` : 'Full HP');
   if (cleansed > 0) parts.push(`cured ${cleansed} ailment${cleansed > 1 ? 's' : ''}`);
   if (potion.grantsHeroCoin) parts.push('+1 Hero Coin');
+  const summary =
+    recipient.id === hero.id
+      ? `${hero.name} drinks ${potion.name} (${parts.join(', ')})!`
+      : wasDowned
+        ? `${hero.name} pours ${potion.name} to REVIVE ${recipient.name} (${parts.join(', ')})!`
+        : `${hero.name} pours ${potion.name} for ${recipient.name} (${parts.join(', ')})!`;
   return {
     ok: true,
     potion,
     healed,
     cleansed,
-    summary: `${hero.name} drinks ${potion.name} (${parts.join(', ')})!`,
+    revived: wasDowned && recipient.hp > 0,
+    summary,
   };
 }
 
@@ -2783,6 +2800,15 @@ const ATTACK_VFX_KINDS = new Set<CombatEvent['vfxKind']>(['MELEE', 'BALLISTIC', 
  * SUCCESS!/FAIL! for Healing Prayers, Recovery, Flee, Buffs, Dungeon/Overland
  * Skill Checks, Scouting, and Dying stabilization rolls.
  */
+export function normalizeHeroVitals(heroes: Hero[]): void {
+  for (const h of heroes) {
+    if (!h.isDead && h.hp > 0) {
+      h.isUnconscious = false;
+      h.dyingTimer = null;
+    }
+  }
+}
+
 export function getRollOutcomeLabel(
   event: Pick<CombatEvent, 'vfxKind' | 'isHit' | 'summary'>
 ): 'HIT!' | 'MISS!' | 'SUCCESS!' | 'FAIL!' | null {

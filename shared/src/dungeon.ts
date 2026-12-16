@@ -68,7 +68,235 @@ export const MOR_KAEL_FLOOR_META: Record<1 | 2 | 3 | 4 | 5, MorKaelFloorMeta> = 
   },
 };
 
+export const VAEL_RIME_FLOOR_META: Record<
+  1 | 2 | 3 | 4 | 5 | 6 | 7,
+  {
+    floor: 1 | 2 | 3 | 4 | 5 | 6 | 7;
+    title: string;
+    subtitle: string;
+    bossName: string;
+    baseTn: number;
+    rewardMult: number;
+    recommendedLevel: number;
+  }
+> = {
+  1: {
+    floor: 1,
+    title: 'Floor 1: The Frost-Gate',
+    subtitle: 'Icicle Portcullis & Frozen Watch',
+    bossName: 'Hoarfrost Gate-Keeper',
+    baseTn: 13,
+    rewardMult: 1.2,
+    recommendedLevel: 5,
+  },
+  2: {
+    floor: 2,
+    title: 'Floor 2: Hall of Shivering Mirrors',
+    subtitle: 'Glacial Reflections & Stalkers',
+    bossName: 'Mirror-Ice Stalker Alpha',
+    baseTn: 14,
+    rewardMult: 1.45,
+    recommendedLevel: 7,
+  },
+  3: {
+    floor: 3,
+    title: 'Floor 3: The Frozen Ossuary',
+    subtitle: 'Entombed Northern Oath-Keepers',
+    bossName: 'Rime-Warden Halvar',
+    baseTn: 15,
+    rewardMult: 1.7,
+    recommendedLevel: 9,
+  },
+  4: {
+    floor: 4,
+    title: 'Floor 4: The Glacial Forge',
+    subtitle: 'Rune-Bound Ice Juggernauts',
+    bossName: 'The Blue-Iron Colossal',
+    baseTn: 16,
+    rewardMult: 2.0,
+    recommendedLevel: 11,
+  },
+  5: {
+    floor: 5,
+    title: 'Floor 5: Gallery of Still Breath',
+    subtitle: 'Sub-Zero Silence & Wraith Choirs',
+    bossName: 'Cantor of Eternal Frost',
+    baseTn: 17,
+    rewardMult: 2.3,
+    recommendedLevel: 13,
+  },
+  6: {
+    floor: 6,
+    title: 'Floor 6: The Shattered Crown-Bridge',
+    subtitle: 'The Monarch’s Honour Guard',
+    bossName: 'Glacier Champion Skarn',
+    baseTn: 18,
+    rewardMult: 2.65,
+    recommendedLevel: 15,
+  },
+  7: {
+    floor: 7,
+    title: 'Floor 7: The Glacier Monarch’s Vault',
+    subtitle: 'Throne of the Endless Winter',
+    bossName: 'Vael-Rime, The Glacier Monarch',
+    baseTn: 19,
+    rewardMult: 3.0,
+    recommendedLevel: 17,
+  },
+};
+
 export function buildDungeonFloorplan(dungeonId = 'ashenfell', megaFloor = 1): DungeonFloorplanState {
+  if (dungeonId === 'vael_rime') {
+    const fl = Math.max(1, Math.min(7, Math.floor(megaFloor || 1))) as 1 | 2 | 3 | 4 | 5 | 6 | 7;
+    const meta = VAEL_RIME_FLOOR_META[fl];
+    const tn = meta.baseTn;
+    const rooms: Record<string, DungeonRoomNode> = {
+      gate: {
+        id: 'gate',
+        name: `Floor ${fl} Ice-Landing`,
+        subtitle: meta.subtitle,
+        kind: 'ENTRANCE',
+        x: 50,
+        y: 86,
+        connections: ['guardhall', 'shrine'],
+        targetNumber: tn,
+        backdropIndex: 2,
+        description: `Biting blue frost curls down the carved glacial steps of ${meta.title}. Your breath freezes on the air.`,
+        cleared: true,
+        visited: true,
+        choices: [
+          {
+            id: 'gate_watchman',
+            label: 'Chip Free a Frozen Expedition Pack',
+            description: `WIS check (TN ${tn}) — Recover a Hero Coin preserved in the glacial ice.`,
+            stat: 'WIS',
+            difficultyOffset: 0,
+            resolved: false,
+          },
+        ],
+      },
+      guardhall: {
+        id: 'guardhall',
+        name: fl <= 3 ? 'Gallery of Hoarfrost' : 'Vault of Blue Iron',
+        subtitle: `Floor ${fl} Frostbound Patrol`,
+        kind: 'COMBAT',
+        x: 24,
+        y: 56,
+        connections: ['gate', 'crypt'],
+        targetNumber: tn,
+        backdropIndex: 2,
+        description: 'Pale frost-lanterns flare as frozen shapes detach from the crystalline pillars.',
+        cleared: false,
+        visited: false,
+        choices: [],
+      },
+      shrine: {
+        id: 'shrine',
+        name: 'Sheltered Hearth-Niche',
+        subtitle: 'Warm Ember Against the Glacier',
+        kind: 'STORY',
+        x: 76,
+        y: 56,
+        connections: ['gate', 'antechamber'],
+        targetNumber: tn,
+        backdropIndex: 2,
+        description: 'An ancient northern brazier still holds dry cedar oil—a rare refuge from the citadel’s killing cold.',
+        cleared: true,
+        visited: false,
+        choices: [
+          {
+            id: 'shrine_brazier',
+            label: 'Kindle the Northern Brazier',
+            description: `WIS check (TN ${tn}) — Restore +4 HP to all characters & gain Sun-Blessing.`,
+            stat: 'WIS',
+            difficultyOffset: 0,
+            resolved: false,
+          },
+        ],
+      },
+      crypt: {
+        id: 'crypt',
+        name: fl <= 4 ? 'Chamber of Frozen Oaths' : 'Deep Glacier Reliquary',
+        subtitle: `Floor ${fl} Seal-Vault Guardroom`,
+        kind: 'COMBAT',
+        x: 34,
+        y: 34,
+        connections: ['guardhall', 'antechamber'],
+        targetNumber: tn + 1,
+        backdropIndex: 2,
+        description: 'Rime-caked vaults hold the Frost-Seal Key needed to unbar the Sanctum.',
+        cleared: false,
+        visited: false,
+        choices: [],
+      },
+      antechamber: {
+        id: 'antechamber',
+        name: `Threshold of ${meta.bossName}`,
+        subtitle: 'Glacial Rune-Doors',
+        kind: 'STORY',
+        x: 64,
+        y: 34,
+        connections: ['shrine', 'crypt', 'sanctum'],
+        targetNumber: tn + 1,
+        backdropIndex: 2,
+        description: `Massive ice-bound bronze doors bar the way to ${meta.bossName}. Unlock them with the Frost-Seal Key or crack the rune-crystal.`,
+        cleared: true,
+        visited: false,
+        choices: [
+          {
+            id: 'ante_unlock_key',
+            label: 'Insert the Frost-Seal Key',
+            description: 'Unlocks the Floor Boss Vault immediately.',
+            stat: 'STR',
+            difficultyOffset: -4,
+            resolved: false,
+          },
+          {
+            id: 'ante_oathstone',
+            label: 'Crack Vael-Rime’s Frost-Crystal',
+            description: `INT check (TN ${tn + 1}) — Weakens ${meta.bossName} (-6 HP) before combat.`,
+            stat: 'INT',
+            difficultyOffset: 1,
+            resolved: false,
+          },
+        ],
+      },
+      sanctum: {
+        id: 'sanctum',
+        name: fl === 7 ? 'The Glacier Monarch’s Vault' : `Floor ${fl} Boss Vault`,
+        subtitle: meta.bossName,
+        kind: 'BOSS',
+        x: 50,
+        y: 12,
+        connections: ['antechamber'],
+        targetNumber: tn + 1,
+        backdropIndex: 2,
+        description:
+          fl === 7
+            ? 'Seven tiers beneath the glacier, Vael-Rime rises from a throne of translucent blue ice, frost-crown blazing!'
+            : `${meta.bossName} bars the frozen stairs descending to Floor ${fl + 1}!`,
+        cleared: false,
+        visited: false,
+        lockedBySeal: true,
+        choices: [],
+      },
+    };
+    return {
+      dungeonId: 'vael_rime',
+      title: `The Frostbound Citadel of Vael-Rime — ${meta.title}`,
+      currentRoomId: 'gate',
+      rooms,
+      hasSunKey: false,
+      bossWeakened: false,
+      sunBlessing: false,
+      megaFloor: fl,
+      maxMegaFloors: 7,
+      storyJournal: [
+        `Entered ${meta.title}. Defeat ${meta.bossName} to ${fl < 7 ? `unlock Checkpoint Floor ${fl + 1}` : 'vanquish the Glacier Monarch'}!`,
+      ],
+    };
+  }
+
   if (dungeonId === 'mor_kael') {
     const fl = (Math.max(1, Math.min(5, Math.floor(megaFloor || 1))) as 1 | 2 | 3 | 4 | 5);
     const meta = MOR_KAEL_FLOOR_META[fl];
@@ -755,6 +983,77 @@ export function buildEncounterForDungeonRoom(
       enemies: scaled.enemies,
     };
   };
+
+  // The Frostbound Citadel of Vael-Rime: 7 escalating icy northern Mega-Dungeon floors
+  if (dungeon.dungeonId === 'vael_rime') {
+    const fl = Math.max(1, Math.min(7, dungeon.megaFloor ?? 1)) as 1 | 2 | 3 | 4 | 5 | 6 | 7;
+    const meta = VAEL_RIME_FLOOR_META[fl];
+    const floorBoost = (e: Enemy): Enemy => ({
+      ...e,
+      maxHp: Math.round(e.maxHp * (1 + (fl - 1) * 0.22)),
+      hp: Math.round(e.maxHp * (1 + (fl - 1) * 0.22)),
+      attackBonus: e.attackBonus + Math.floor((fl - 1) * 0.75),
+      damageBonus: e.damageBonus + Math.floor((fl - 1) * 0.65),
+    });
+
+    if (roomId === 'guardhall') {
+      const ids =
+        fl <= 2
+          ? ['rime_wraith', 'glacier_stalker', 'rime_wraith']
+          : fl <= 4
+            ? ['frost_juggernaut', 'glacier_stalker', 'rime_wraith']
+            : ['frost_juggernaut', 'glacier_stalker', 'rime_wraith', 'frost_juggernaut'];
+      const pack = ids.slice(0, scale >= 3 ? ids.length : Math.min(3, ids.length)).map((id) => floorBoost(createEnemyFromBestiary(id)));
+      return finalize(pack, meta.baseTn, 2, null);
+    }
+
+    if (roomId === 'crypt') {
+      const ids =
+        fl <= 3
+          ? ['glacier_stalker', 'rime_wraith', 'frost_juggernaut']
+          : ['frost_juggernaut', 'frost_juggernaut', 'rime_wraith'];
+      const pack = ids.map((id) => floorBoost(createEnemyFromBestiary(id)));
+      return finalize(pack, meta.baseTn + 1, 2, {
+        name: 'Biting Glacial Gale',
+        everyNRounds: 2,
+        nextTriggerRound: 2,
+        targetZone: 'RANGED',
+        damage: 2 + Math.floor(fl / 2),
+        description: `Sub-zero winds lash the Ranged zone every 2 rounds (${2 + Math.floor(fl / 2)} DMG).`,
+      });
+    }
+
+    // Floor Boss Vault (Floors 1..7)
+    const bossId =
+      fl === 7
+        ? 'vael_rime_monarch'
+        : fl >= 4
+          ? 'frost_juggernaut'
+          : fl >= 2
+            ? 'glacier_stalker'
+            : 'rime_wraith';
+    const boss = floorBoost(
+      createEnemyFromBestiary(bossId, Math.random, {
+        name: meta.bossName,
+        isBoss: true,
+        zone: 'ENEMY_FRONTLINE',
+      })
+    );
+    boss.maxHp = Math.round(boss.maxHp * (fl === 7 ? 1.5 : 1.35)) - (dungeon.bossWeakened ? 6 : 0);
+    boss.hp = Math.max(12, boss.maxHp);
+    const escorts =
+      fl === 7
+        ? [floorBoost(createEnemyFromBestiary('frost_juggernaut')), floorBoost(createEnemyFromBestiary('rime_wraith'))]
+        : [floorBoost(createEnemyFromBestiary(fl >= 4 ? 'glacier_stalker' : 'rime_wraith'))];
+    return finalize([boss, ...escorts], meta.baseTn + 1, 2, {
+      name: 'Vael-Rime’s Hoarfrost Pulse',
+      everyNRounds: 2,
+      nextTriggerRound: 2,
+      targetZone: 'FORWARD',
+      damage: 2 + Math.floor(fl / 2),
+      description: `Razor ice shards sweep the Forward zone every 2 rounds (${2 + Math.floor(fl / 2)} DMG).`,
+    });
+  }
 
   // The Black Spire of Mor-Kael: 5 escalating haunted Mega-Dungeon floors
   if (dungeon.dungeonId === 'mor_kael') {

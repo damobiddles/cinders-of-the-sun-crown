@@ -48,7 +48,7 @@ interface Props {
     heroId?: string,
     itemId?: string
   ) => void;
-  onPlayGhostDice: (ghostId: string, heroId: string, wager: number) => void;
+  onPlayGhostDice: (ghostId: string, heroId: string, wager: number, onResult?: (res: unknown) => void) => void;
   onAcceptQuest: (questId: string) => void;
   onTurnInQuest: (questId: string, heroId: string) => void;
   onAcceptBounty: (bountyId: string) => void;

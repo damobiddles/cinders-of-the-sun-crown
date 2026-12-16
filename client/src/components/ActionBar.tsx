@@ -23,13 +23,14 @@ import {
 
 interface Props {
   activeHero: Hero | null;
+  heroes?: Hero[];
   enemies?: Enemy[];
   canControl: boolean;
   isBossFight?: boolean;
   selectedAbility: Ability | null;
   primaryAttackAbility?: Ability | null;
   onSelectAbility: (ability: Ability | null) => void;
-  onDrinkPotion?: (heroId: string, potionId?: string) => void;
+  onDrinkPotion?: (heroId: string, potionId?: string, targetHeroId?: string) => void;
   onRecovery: () => void;
   onFlee: () => void;
   onSpendHeroCoin: (mode: 'REROLL' | 'ULTIMATE') => void;
@@ -54,6 +55,7 @@ const kbdStyle: React.CSSProperties = {
 
 export const ActionBar: React.FC<Props> = React.memo(({
   activeHero,
+  heroes = [],
   enemies = [],
   canControl,
   isBossFight,
@@ -200,21 +202,59 @@ export const ActionBar: React.FC<Props> = React.memo(({
             </button>
           )}
           {activeHero.potions && activeHero.potions.length > 0 && onDrinkPotion && (
-            <button
-              className="btn"
-              disabled={Boolean(activeHero.potionUsedThisTurn)}
-              onClick={() => onDrinkPotion(activeHero.id, activeHero.potions![0].id)}
-              style={{
-                ...compactBtnStyle,
-                borderColor: '#2d9970',
-                backgroundColor: '#12382b',
-                color: '#d1fae5',
-              }}
-              title={`Free Action (1/turn): Drink ${activeHero.potions[0].name} (+${activeHero.potions[0].healAmount} HP & cleanse ailments) [P]`}
-            >
-              <FlaskConical size={13} /> {activeHero.potions[0].name} ({activeHero.potions.length})
-              <kbd style={kbdStyle}>P</kbd>
-            </button>
+            <>
+              <button
+                className="btn"
+                disabled={Boolean(activeHero.potionUsedThisTurn)}
+                onClick={() => onDrinkPotion(activeHero.id, activeHero.potions![0].id)}
+                style={{
+                  ...compactBtnStyle,
+                  borderColor: '#2d9970',
+                  backgroundColor: '#12382b',
+                  color: '#d1fae5',
+                }}
+                title={`Free Action (1/turn): Drink ${activeHero.potions[0].name} (+${activeHero.potions[0].healAmount} HP & cleanse ailments) [P]`}
+              >
+                <FlaskConical size={13} /> {activeHero.potions[0].name} ({activeHero.potions.length})
+                <kbd style={kbdStyle}>P</kbd>
+              </button>
+              {heroes
+                .filter(
+                  (ally) =>
+                    ally.id !== activeHero.id &&
+                    !ally.isDead &&
+                    ally.zone === activeHero.zone &&
+                    (ally.hp < ally.maxHp || ally.isUnconscious || ally.dyingTimer !== null)
+                )
+                .map((ally) => {
+                  const isDowned = ally.hp <= 0 || Boolean(ally.isUnconscious) || ally.dyingTimer !== null;
+                  return (
+                    <button
+                      key={`pour-${ally.id}`}
+                      className={isDowned ? 'btn btn-gold' : 'btn'}
+                      disabled={Boolean(activeHero.potionUsedThisTurn)}
+                      onClick={() => onDrinkPotion(activeHero.id, activeHero.potions![0].id, ally.id)}
+                      style={
+                        isDowned
+                          ? compactBtnStyle
+                          : {
+                              ...compactBtnStyle,
+                              borderColor: '#2d9970',
+                              backgroundColor: '#102c24',
+                              color: '#a7f3d0',
+                            }
+                      }
+                      title={
+                        isDowned
+                          ? `Free Action (1/turn): Pour ${activeHero.potions![0].name} to REVIVE ${ally.name} in ${activeHero.zone}!`
+                          : `Free Action (1/turn): Pour ${activeHero.potions![0].name} (+${activeHero.potions![0].healAmount} HP) for ${ally.name} in ${activeHero.zone}`
+                      }
+                    >
+                      <FlaskConical size={13} /> {isDowned ? `Revive ${ally.name}!` : `Pour → ${ally.name}`}
+                    </button>
+                  );
+                })}
+            </>
           )}
           <button
             className="btn"
@@ -226,7 +266,7 @@ export const ActionBar: React.FC<Props> = React.memo(({
             <HeartPulse size={13} /> Recovery
             <kbd style={kbdStyle}>R</kbd>
           </button>
-          {activeHero.dyingTimer === null && activeHero.hp > 0 && (
+          {activeHero.dyingTimer === null && !activeHero.isUnconscious && activeHero.hp > 0 && (
             <button
               className="btn"
               style={compactBtnStyle}
