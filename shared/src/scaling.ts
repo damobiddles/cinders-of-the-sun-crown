@@ -1,5 +1,6 @@
 import type { EliteAffix, Enemy, Hero, HeroClassId, LootRarity, StatKey } from './types.js';
 import { applyClassPerkToHero, getPendingMilestoneLevel, getPerksForMilestone } from './progression.js';
+import { syncHeroSpellbook } from './spellbook.js';
 
 const RARITY_SCORE: Record<LootRarity, number> = {
   WHITE: 0,
@@ -52,10 +53,11 @@ export function getAveragePartyLevel(heroes: Hero[]): number {
 export function awardHeroXp(
   hero: Hero,
   xpGained: number
-): { leveledUpTo: number | null } {
-  if (hero.level >= 20) return { leveledUpTo: null };
+): { leveledUpTo: number | null; learnedSpells: string[] } {
+  if (hero.level >= 20) return { leveledUpTo: null, learnedSpells: [] };
   hero.xp += xpGained;
   let leveledUpTo: number | null = null;
+  const learnedSpells: string[] = [];
 
   while (hero.xp >= hero.xpToNext && hero.level < 20) {
     hero.xp -= hero.xpToNext;
@@ -87,10 +89,13 @@ export function awardHeroXp(
       }
     }
 
+    const newSpells = syncHeroSpellbook(hero);
+    if (newSpells.length > 0) learnedSpells.push(...newSpells);
+
     leveledUpTo = hero.level;
   }
 
-  return { leveledUpTo };
+  return { leveledUpTo, learnedSpells };
 }
 
 export const DANGER_RING_META: Record<

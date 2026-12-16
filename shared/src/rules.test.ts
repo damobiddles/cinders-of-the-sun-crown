@@ -58,8 +58,13 @@ import {
   getDangerRingFromHub,
   getDangerRingRewardMult,
   getEffectiveAC,
+  MAGE_LEVEL_SPELLS,
+  CLERIC_LEVEL_PRAYERS,
   normalizeHeroVitals,
   pickSyncedBanter,
+  restoreHeroSpells,
+  runCompanionAiTurn,
+  syncHeroSpellbook,
   getExpeditionStreakMeta,
   getHexDistance,
   getHeroAllAbilities,
@@ -2509,5 +2514,90 @@ describe('Four Zones & ICRPG Rules Engine', () => {
         assert.ok(bossEnc.enemies[0].name.includes('Vael-Rime'), 'Floor 7 boss is Vael-Rime, The Glacier Monarch');
       }
     }
+  });
+
+  it('supports Roll-to-Cast magic: fail loses spell until Rest, Hero Coin rescues, fallbacks never burn out, 20 Lv-up spells & 6 Path capstones', () => {
+    const mage = createHeroFromDraft({ name: 'Lyra', classId: 'MAGE', bonusStat1: 'INT', bonusStat2: 'DEX', isAiCompanion: false, startingLootId: 'aether_focus' }, 'p1');
+    const cleric = createHeroFromDraft({ name: 'Sera', classId: 'CLERIC', bonusStat1: 'WIS', bonusStat2: 'CON', isAiCompanion: false, startingLootId: 'bulwark_buckler' }, 'p1');
+    const foe = createEnemyFromBestiary('bone_knight');
+
+    // 1. Successful cast keeps spell ready (no cooldown)
+    const okCast = resolveHeroAbility({ hero: mage, abilityId: 'ember_storm', targetId: foe.id, heroes: [mage, cleric], enemies: [foe], roomTarget: 10, round: 1, rng: () => 0.85 });
+    assert.equal(okCast.ok, true);
+    assert.equal(mage.lostSpells?.includes('ember_storm') ?? false, false);
+    const ember = mage.abilities.find((a) => a.id === 'ember_storm')!;
+    assert.equal(ember.cooldownRemaining, 0, 'Roll-to-Cast spells have no turn cooldown');
+
+    // 2. Failed cast burns out spell, sets evt.spellLost = true, and blocks recast
+    mage.actionRemaining = 1;
+    const failCast = resolveHeroAbility({ hero: mage, abilityId: 'ember_storm', targetId: foe.id, heroes: [mage, cleric], enemies: [foe], roomTarget: 18, round: 1, rng: () => 0.05 });
+    assert.equal(failCast.ok, true);
+    if (failCast.ok) {
+      assert.equal(failCast.events[0].spellLost, true, 'Failed cast should flag spellLost');
+    }
+    assert.equal(mage.lostSpells?.includes('ember_storm'), true, 'Failed spell added to lostSpells');
+    mage.actionRemaining = 1;
+    assert.equal(canHeroUseAbility(mage, ember).ok, false, 'Lost spell cannot be cast again before Rest');
+
+    // 3. Hero Coin Reroll success rescues the burned-out spell!
+    mage.heroCoins = 1;
+    const rescue = spendHeroCoin({ hero: mage, mode: 'REROLL', heroes: [mage, cleric], enemies: [foe], roomTarget: 18, round: 1, rng: () => 0.95 });
+    assert.equal(rescue.ok, true);
+    if (rescue.ok) {
+      assert.equal(rescue.event.spellRescued, true, 'Successful Hero Coin reroll flags spellRescued');
+    }
+    assert.equal(mage.lostSpells?.includes('ember_storm') ?? false, false, 'Rescued spell removed from lostSpells');
+
+    // 4. Fallback strike (Runed Staff Strike) never burns out on failure
+    foe.hp = foe.maxHp;
+    mage.zone = 'DEFENSIVE';
+    mage.actionRemaining = 1;
+    const staffFail = resolveHeroAbility({ hero: mage, abilityId: 'runed_staff_strike', targetId: foe.id, heroes: [mage, cleric], enemies: [foe], roomTarget: 20, round: 1, rng: () => 0.01 });
+    assert.equal(staffFail.ok, true);
+    assert.equal(mage.lostSpells?.includes('runed_staff_strike') ?? false, false, 'Fallback strike must never burn out');
+
+    // 5. Partial & Full Restore via restoreHeroSpells & makeWildCamp
+    mage.lostSpells = ['arcane_bolt', 'ember_storm', 'arcane_pulse'];
+    const partial = restoreHeroSpells([mage], 2);
+    assert.equal(partial, 2);
+    assert.equal(mage.lostSpells.length, 1);
+    const overland = buildOverlandState();
+    overland.scoutedHexId = overland.currentHexId;
+    makeWildCamp({ overland, heroes: [mage, cleric], rng: () => 0.9 });
+    assert.equal(mage.lostSpells.length, 0, 'Make Camp fully restores all lost spells');
+
+    // 6. Leveling Mage & Cleric to Lv 9 unlocks all 10 Mage spells & 10 Cleric prayers
+    assert.equal(MAGE_LEVEL_SPELLS.length, 10);
+    assert.equal(CLERIC_LEVEL_PRAYERS.length, 10);
+    mage.level = 9;
+    cleric.level = 9;
+    const mageLearned = syncHeroSpellbook(mage);
+    const clericLearned = syncHeroSpellbook(cleric);
+    assert.equal(mageLearned.length, 10, 'Lv 9 Mage unlocks all 10 level-up spells');
+    assert.equal(clericLearned.length, 10, 'Lv 9 Cleric unlocks all 10 level-up prayers');
+
+    // 7. Party-wide ALL_ALLIES heal (Mass Mend) revives downed ally & heals all living heroes
+    mage.hp = 0;
+    mage.isUnconscious = true;
+    cleric.hp = 4;
+    cleric.actionRemaining = 1;
+    const massMend = resolveHeroAbility({ hero: cleric, abilityId: 'cleric_mass_mend', heroes: [mage, cleric], enemies: [foe], roomTarget: 10, round: 1, rng: () => 0.85 });
+    assert.equal(massMend.ok, true);
+    assert.ok(mage.hp > 0 && !mage.isUnconscious, 'Mass Mend revives downed Mage');
+    assert.ok(cleric.hp > 4, 'Mass Mend heals Cleric too');
+
+    // 8. All 6 Path Skill Trees have a Roll-to-Cast Capstone spell/prayer on pieceIndex 6
+    for (const pathId of ALL_PATH_IDS) {
+      const capstone = PATH_CATALOG[pathId].items.find((i) => i.pieceIndex === 6);
+      assert.ok(capstone?.grantedAbility?.spellTier, `${pathId} piece 6 must grant a tiered Roll-to-Cast capstone spell/prayer`);
+    }
+
+    // 9. AI Companion skips lost spells cleanly without error
+    mage.zone = 'RANGED';
+    mage.moveRemaining = 1;
+    mage.actionRemaining = 1;
+    mage.lostSpells = mage.abilities.filter((a) => !a.isFallback).map((a) => a.id);
+    const aiEvents = runCompanionAiTurn({ hero: mage, heroes: [mage, cleric], enemies: [foe], roomTarget: 10, round: 1, rng: () => 0.8 });
+    assert.ok(aiEvents.length >= 1, 'AI Mage steps forward and uses fallback strike when all spells are lost');
   });
 });

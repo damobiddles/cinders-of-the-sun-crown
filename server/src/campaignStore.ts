@@ -7,6 +7,7 @@ import {
   SOOTFALL_SETTLEMENT,
   VAEL_RIME_DUNGEON,
   buildInitialPathLairs,
+  syncHeroSpellbook,
   type GameRoomState,
 } from '@four-zones/shared';
 
@@ -91,6 +92,11 @@ export function loadCampaignFromDisk(roomCode: string): GameRoomState | null {
         parsed.overland.hexes[VAEL_RIME_DUNGEON.hexId].dungeonId = VAEL_RIME_DUNGEON.id;
         parsed.overland.hexes[VAEL_RIME_DUNGEON.hexId].terrain = 'MOUNTAIN';
         parsed.overland.hexes[VAEL_RIME_DUNGEON.hexId].passable = true;
+      }
+    }
+    if (Array.isArray(parsed.heroes)) {
+      for (const h of parsed.heroes) {
+        syncHeroSpellbook(h);
       }
     }
     return parsed;

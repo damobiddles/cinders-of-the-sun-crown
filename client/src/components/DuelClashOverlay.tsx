@@ -531,6 +531,42 @@ export const DuelClashOverlay: React.FC<Props> = ({
                     </span>
                   )}
                 </div>
+                {event.spellLost && (
+                  <div
+                    style={{
+                      marginTop: 8,
+                      padding: '5px 12px',
+                      borderRadius: 4,
+                      background: 'rgba(115, 26, 34, 0.85)',
+                      border: '1px solid #f87171',
+                      color: '#fecaca',
+                      fontSize: '0.8rem',
+                      fontWeight: 800,
+                      letterSpacing: '0.06em',
+                      textTransform: 'uppercase',
+                    }}
+                  >
+                    🔒 {event.abilityName ? `${event.abilityName} ` : ''}FIZZLED — LOST UNTIL REST!
+                  </div>
+                )}
+                {event.spellRescued && (
+                  <div
+                    style={{
+                      marginTop: 8,
+                      padding: '5px 12px',
+                      borderRadius: 4,
+                      background: 'rgba(184, 147, 72, 0.25)',
+                      border: '1px solid #b89348',
+                      color: '#fde68a',
+                      fontSize: '0.8rem',
+                      fontWeight: 800,
+                      letterSpacing: '0.06em',
+                      textTransform: 'uppercase',
+                    }}
+                  >
+                    ✨ {event.abilityName ? `${event.abilityName} ` : 'SPELL'} SAVED BY HERO COIN!
+                  </div>
+                )}
                 <div className="clash-flourish-rule" />
               </div>
             )}

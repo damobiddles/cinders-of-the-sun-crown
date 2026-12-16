@@ -1,10 +1,12 @@
 import React, { useMemo } from 'react';
 import {
   canHeroUseAbility,
+  getAbilitySpellTier,
   getEffectiveAC,
   getHeroAllAbilities,
   getHeroCritThreshold,
   getHeroLifesteal,
+  isRollToCastAbility,
   type Ability,
   type Enemy,
   type Hero,
@@ -84,6 +86,13 @@ export const ActionBar: React.FC<Props> = React.memo(({
     () => (activeHero ? getHeroCritThreshold(activeHero) : 20),
     [activeHero]
   );
+  const spellStats = useMemo(() => {
+    const rtc = allAbilities.filter((a) => isRollToCastAbility(a));
+    if (rtc.length === 0) return null;
+    const lost = new Set(activeHero?.lostSpells ?? []);
+    const ready = rtc.filter((a) => !lost.has(a.id)).length;
+    return { ready, total: rtc.length };
+  }, [allAbilities, activeHero?.lostSpells]);
 
   // Auto-compact single-line strip during Enemy GM turns
   if (!activeHero) {
@@ -136,6 +145,9 @@ export const ActionBar: React.FC<Props> = React.memo(({
   const canReroll = Boolean(
     activeHero.heroCoins > 0 && last && lastAbility && !last.isHit && !last.rerolled
   );
+  const canRescueLostSpell = Boolean(
+    canReroll && lastAbility && (activeHero.lostSpells ?? []).includes(lastAbility.id)
+  );
   const hasLivingUltTarget = Boolean(
     last &&
       lastAbility &&
@@ -187,13 +199,24 @@ export const ActionBar: React.FC<Props> = React.memo(({
           </span>
           <span style={{ fontSize: 'var(--text-xs)', color: '#cbd5e1' }}>
             {activeHero.zone} • AC {getEffectiveAC(activeHero)} • Move {activeHero.moveRemaining} • Action {activeHero.actionRemaining}
+            {spellStats ? ` • Spellbook ${spellStats.ready}/${spellStats.total} Ready` : ''}
           </span>
         </div>
 
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
           {canReroll && (
-            <button className="btn btn-gold" style={compactBtnStyle} onClick={() => onSpendHeroCoin('REROLL')}>
-              <RotateCcw size={13} /> Reroll Miss
+            <button
+              className="btn btn-gold"
+              style={compactBtnStyle}
+              onClick={() => onSpendHeroCoin('REROLL')}
+              title={
+                canRescueLostSpell && lastAbility
+                  ? `Spend 1 Hero Coin to reroll ${lastAbility.name} — if it succeeds, the spell is SAVED!`
+                  : 'Spend 1 Hero Coin to reroll your missed d20 check'
+              }
+            >
+              <RotateCcw size={13} />{' '}
+              {canRescueLostSpell && lastAbility ? `Rescue ${lastAbility.name}!` : 'Reroll Miss'}
             </button>
           )}
           {canUltimate && (
@@ -302,6 +325,8 @@ export const ActionBar: React.FC<Props> = React.memo(({
                 ab.id === equippedWeapon.grantedAbility?.id)
           );
           const displayName = isWeaponAttack ? `${ab.name} (Equipped)` : ab.name;
+          const spellTier = getAbilitySpellTier(ab);
+          const isLostToday = Boolean((activeHero.lostSpells ?? []).includes(ab.id));
           return (
             <button
               key={ab.id}
@@ -312,38 +337,75 @@ export const ActionBar: React.FC<Props> = React.memo(({
                 flexDirection: 'column',
                 alignItems: 'flex-start',
                 textAlign: 'left',
-                borderColor:
-                  isWeaponAttack && !isSelected
+                borderColor: isLostToday
+                  ? '#731a22'
+                  : isWeaponAttack && !isSelected
                     ? 'rgba(250, 204, 21, 0.6)'
                     : isPrimaryDefault
                       ? 'rgba(196, 181, 253, 0.55)'
                       : undefined,
+                opacity: isLostToday ? 0.62 : undefined,
                 padding: '7px 10px',
                 height: '100%',
-                borderRadius: 9,
-                boxShadow: isSelected
-                  ? '0 0 18px rgba(159, 132, 212, 0.45)'
-                  : '0 3px 10px rgba(0, 0, 0, 0.28)',
               }}
-              title={check.ok ? ab.description : check.reason}
+              title={
+                isLostToday
+                  ? `${ab.name} fizzled and is LOST until you Rest (Town, Camp, Shrine, or Checkpoint).`
+                  : spellTier
+                    ? `Roll-to-Cast Tier ${spellTier}${spellTier > 1 ? ` (+${spellTier - 1} TN)` : ''}: Succeed to keep, Fail to lose until Rest. ${ab.description}`
+                    : check.ok
+                      ? ab.description
+                      : check.reason
+              }
             >
               <div style={{ display: 'flex', width: '100%', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
                 <span className="font-display" style={{ display: 'flex', alignItems: 'center', gap: 5, fontWeight: 700, fontSize: '0.84rem' }}>
                   {idx < 5 && <kbd style={{ ...kbdStyle, marginLeft: 0 }}>{idx + 1}</kbd>}
                   <Swords size={13} /> {displayName}
                 </span>
-                <span
-                  className="badge"
-                  style={{
-                    background: isSelected ? 'rgba(15, 23, 42, 0.25)' : 'rgba(167, 139, 250, 0.18)',
-                    border: '1px solid rgba(255,255,255,0.18)',
-                    fontSize: '0.66rem',
-                    padding: '1px 6px',
-                    whiteSpace: 'nowrap',
-                  }}
-                >
-                  {ab.stat} • d{ab.effortDie}
-                </span>
+                <div style={{ display: 'flex', gap: 4, alignItems: 'center', flexShrink: 0 }}>
+                  {isLostToday ? (
+                    <span
+                      className="badge"
+                      style={{
+                        background: '#731a22',
+                        border: '1px solid #f87171',
+                        color: '#fecaca',
+                        fontSize: '0.62rem',
+                        padding: '1px 6px',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      🔒 LOST
+                    </span>
+                  ) : spellTier ? (
+                    <span
+                      className="badge"
+                      style={{
+                        background: 'rgba(70, 39, 104, 0.55)',
+                        border: '1px solid #9268c7',
+                        color: '#e9d5ff',
+                        fontSize: '0.62rem',
+                        padding: '1px 5px',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      T{spellTier}{spellTier > 1 ? ` +${spellTier - 1} TN` : ''}
+                    </span>
+                  ) : null}
+                  <span
+                    className="badge"
+                    style={{
+                      background: isSelected ? 'rgba(15, 23, 42, 0.25)' : 'rgba(167, 139, 250, 0.18)',
+                      border: '1px solid rgba(255,255,255,0.18)',
+                      fontSize: '0.66rem',
+                      padding: '1px 6px',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    {ab.stat} • d{ab.effortDie}
+                  </span>
+                </div>
               </div>
               <div
                 style={{

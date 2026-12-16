@@ -14,6 +14,7 @@ import type {
   TravellingMerchantOffer,
 } from './types.js';
 import { getActiveRealmBlessings } from './progression.js';
+import { restoreHeroSpells } from './spellbook.js';
 import {
   addPotionToHero,
   applyLootToHero,
@@ -341,12 +342,14 @@ export function makeWildCamp(params: {
     h.isUnconscious = false;
   }
   normalizeHeroVitals(heroes);
+  const restoredSpells = restoreHeroSpells(heroes);
   overland.timeOfDay = 'DAWN';
   overland.scoutedHexId = null;
   const banter = CAMPFIRE_BANTER[overland.turnCount % CAMPFIRE_BANTER.length];
+  const spellNote = restoredSpells > 0 ? ` ✨ ${restoredSpells} lost spell/prayer(s) restored!` : '';
   const summary = hasSupplies
-    ? `Made Warm Camp (-1 Supply, ${overland.supplies} left): ${banter} (+${healAmt} HP to all heroes, Dawn breaks!)`
-    : `Cold Camp (0 Supplies): Shivering in the dark without torches (+2 HP only, Dawn breaks). Restock Supplies in Town!`;
+    ? `Made Warm Camp (-1 Supply, ${overland.supplies} left): ${banter} (+${healAmt} HP to all heroes, Dawn breaks!)${spellNote}`
+    : `Cold Camp (0 Supplies): Shivering in the dark without torches (+2 HP only, Dawn breaks).${spellNote} Restock Supplies in Town!`;
   overland.overlandLog.push(summary);
   return { ambushed: false, summary };
 }

@@ -9,6 +9,7 @@ import type {
 import { defaultRng, getHeroStat, rollDie, uid, type RngFn } from './rules.js';
 import { scaleEncounterForParty } from './scaling.js';
 import { createEnemyFromBestiary } from './bestiary.js';
+import { restoreHeroSpells } from './spellbook.js';
 
 export interface MorKaelFloorMeta {
   floor: 1 | 2 | 3 | 4 | 5;
@@ -1413,13 +1414,16 @@ export function resolveRoomChoice(params: {
   } else if (choice.id === 'shrine_brazier') {
     dungeon.sunBlessing = true;
     for (const h of heroes) {
+      if (h.isDead) continue;
       h.hp = Math.min(h.maxHp, h.hp + 4);
       h.dyingTimer = null;
+      h.isUnconscious = false;
     }
+    const restored = restoreHeroSpells(heroes, 2);
     dungeon.storyJournal.push(
-      'The Sun-Brazier roars to life! Warmth restores +4 HP to the party and grants the Sun-Blessing.'
+      `The Sun-Brazier roars to life! Warmth restores +4 HP to the party, grants the Sun-Blessing${restored > 0 ? `, and recovers ${restored} lost spell/prayer(s)` : ''}.`
     );
-    summary += ' +4 HP to all & Sun-Blessing!';
+    summary += ` +4 HP to all & Sun-Blessing${restored > 0 ? ` (+${restored} Spell/Prayer restored!)` : ''}!`;
   } else if (choice.id === 'shrine_altar') {
     hero.heroCoins = Math.min(3, hero.heroCoins + 1);
     dungeon.storyJournal.push(

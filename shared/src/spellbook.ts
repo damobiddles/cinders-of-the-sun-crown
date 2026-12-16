@@ -1,0 +1,450 @@
+import type { Ability, Hero, HeroClassId } from './types.js';
+
+/**
+ * 10 Level-Up Mage Spells (Levels 2, 3, 5, 7, 9) — Pure Roll-to-Cast Tiers 1..4
+ */
+export const MAGE_LEVEL_SPELLS: Ability[] = [
+  // Level 2
+  {
+    id: 'mage_frost_lance',
+    name: 'Frost Lance',
+    kind: 'RANGED_SPELL',
+    stat: 'INT',
+    effortDie: 8,
+    targetScope: 'ENEMY',
+    difficultyOffset: 0,
+    bonusDamage: 2,
+    appliesExposed: true,
+    cooldownMax: 0,
+    cooldownRemaining: 0,
+    spellTier: 1,
+    unlockLevel: 2,
+    description: 'Tier 1 Spell: Piercing shard of ice (d8+2 INT) that Exposes the target & interrupts wind-ups.',
+  },
+  {
+    id: 'mage_mirror_ward',
+    name: 'Mirror Ward',
+    kind: 'SUPPORT',
+    stat: 'INT',
+    effortDie: 4,
+    targetScope: 'SELF',
+    difficultyOffset: -2,
+    tempAcSelf: 3,
+    cooldownMax: 0,
+    cooldownRemaining: 0,
+    spellTier: 1,
+    unlockLevel: 2,
+    description: 'Tier 1 Spell: Weaves shimmering illusions around you (+3 temp AC this round).',
+  },
+  // Level 3
+  {
+    id: 'mage_chain_lightning',
+    name: 'Chain Lightning',
+    kind: 'RANGED_SPELL',
+    stat: 'INT',
+    effortDie: 8,
+    targetScope: 'ENEMY_LANE',
+    difficultyOffset: 0,
+    bonusDamage: 2,
+    cooldownMax: 0,
+    cooldownRemaining: 0,
+    spellTier: 2,
+    unlockLevel: 3,
+    description: 'Tier 2 Spell (+1 TN): Arcing bolts strike up to 2 enemies in a lane (d8+2 INT).',
+  },
+  {
+    id: 'mage_siphon_hex',
+    name: 'Siphon Hex',
+    kind: 'RANGED_SPELL',
+    stat: 'INT',
+    effortDie: 8,
+    targetScope: 'ENEMY',
+    difficultyOffset: 0,
+    bonusDamage: 1,
+    selfHeal: 3,
+    cooldownMax: 0,
+    cooldownRemaining: 0,
+    spellTier: 2,
+    unlockLevel: 3,
+    description: 'Tier 2 Spell (+1 TN): Drains arcane vitality (d8+1 INT) and restores +3 HP to the caster.',
+  },
+  // Level 5
+  {
+    id: 'mage_cinder_nova',
+    name: 'Cinder Nova',
+    kind: 'RANGED_SPELL',
+    stat: 'INT',
+    effortDie: 10,
+    targetScope: 'ENEMY_LANE',
+    difficultyOffset: 0,
+    bonusDamage: 3,
+    cooldownMax: 0,
+    cooldownRemaining: 0,
+    spellTier: 3,
+    unlockLevel: 5,
+    description: 'Tier 3 Spell (+2 TN): Volcanic detonation scorching up to 2 foes in a lane (d10+3 INT).',
+  },
+  {
+    id: 'mage_astral_lance',
+    name: 'Astral Lance',
+    kind: 'RANGED_SPELL',
+    stat: 'INT',
+    effortDie: 12,
+    targetScope: 'ENEMY',
+    difficultyOffset: 0,
+    bonusDamage: 2,
+    cooldownMax: 0,
+    cooldownRemaining: 0,
+    spellTier: 2,
+    unlockLevel: 5,
+    description: 'Tier 2 Spell (+1 TN): Concentrated star-beam piercing a single foe (d12+2 INT).',
+  },
+  // Level 7
+  {
+    id: 'mage_gravity_well',
+    name: 'Gravity Well',
+    kind: 'RANGED_SPELL',
+    stat: 'INT',
+    effortDie: 10,
+    targetScope: 'ENEMY_LANE',
+    difficultyOffset: 0,
+    bonusDamage: 2,
+    appliesExposed: true,
+    cooldownMax: 0,
+    cooldownRemaining: 0,
+    spellTier: 3,
+    unlockLevel: 7,
+    description: 'Tier 3 Spell (+2 TN): Crushes up to 2 foes in a lane (d10+2 INT) and Exposes them.',
+  },
+  {
+    id: 'mage_arcane_tempest',
+    name: 'Arcane Tempest',
+    kind: 'RANGED_SPELL',
+    stat: 'INT',
+    effortDie: 12,
+    targetScope: 'ENEMY_LANE',
+    difficultyOffset: 0,
+    bonusDamage: 3,
+    cooldownMax: 0,
+    cooldownRemaining: 0,
+    spellTier: 3,
+    unlockLevel: 7,
+    description: 'Tier 3 Spell (+2 TN): Howling vortex of raw ether tearing across a lane (d12+3 INT).',
+  },
+  // Level 9
+  {
+    id: 'mage_solar_cataclysm',
+    name: 'Solar Cataclysm',
+    kind: 'RANGED_SPELL',
+    stat: 'INT',
+    effortDie: 12,
+    targetScope: 'ENEMY_LANE',
+    difficultyOffset: 0,
+    bonusDamage: 6,
+    cooldownMax: 0,
+    cooldownRemaining: 0,
+    spellTier: 4,
+    unlockLevel: 9,
+    description: 'Tier 4 Masterwork (+3 TN): Calls down a miniature sun across the enemy lane (d12+6 INT).',
+  },
+  {
+    id: 'mage_rift_shatter',
+    name: 'Rift Shatter',
+    kind: 'RANGED_SPELL',
+    stat: 'INT',
+    effortDie: 12,
+    targetScope: 'ENEMY',
+    difficultyOffset: 0,
+    bonusDamage: 8,
+    cooldownMax: 0,
+    cooldownRemaining: 0,
+    spellTier: 4,
+    unlockLevel: 9,
+    description: 'Tier 4 Masterwork (+3 TN): Unravels reality around one target for devastating damage (d12+8 INT).',
+  },
+];
+
+/**
+ * 10 Level-Up Cleric Prayers (Levels 2, 3, 5, 7, 9) — Pure Roll-to-Cast Tiers 1..4
+ */
+export const CLERIC_LEVEL_PRAYERS: Ability[] = [
+  // Level 2
+  {
+    id: 'cleric_guiding_bolt',
+    name: 'Guiding Bolt',
+    kind: 'PRAYER',
+    stat: 'WIS',
+    effortDie: 8,
+    targetScope: 'ENEMY',
+    difficultyOffset: 0,
+    bonusDamage: 2,
+    appliesExposed: true,
+    cooldownMax: 0,
+    cooldownRemaining: 0,
+    spellTier: 1,
+    unlockLevel: 2,
+    description: 'Tier 1 Prayer: Radiant lance (d8+2 WIS) that illuminates & Exposes the foe (-3 TN).',
+  },
+  {
+    id: 'cleric_sanctuary_ward',
+    name: 'Sanctuary Ward',
+    kind: 'SUPPORT',
+    stat: 'WIS',
+    effortDie: 4,
+    targetScope: 'SELF',
+    difficultyOffset: -2,
+    tempAcSelf: 3,
+    cooldownMax: 0,
+    cooldownRemaining: 0,
+    spellTier: 1,
+    unlockLevel: 2,
+    description: 'Tier 1 Prayer: Invokes a Dawn shield (+3 temp AC this round).',
+  },
+  // Level 3
+  {
+    id: 'cleric_turn_undead_wave',
+    name: 'Turn Undead Wave',
+    kind: 'PRAYER',
+    stat: 'WIS',
+    effortDie: 8,
+    targetScope: 'ENEMY_LANE',
+    difficultyOffset: 0,
+    bonusDamage: 3,
+    cooldownMax: 0,
+    cooldownRemaining: 0,
+    spellTier: 2,
+    unlockLevel: 3,
+    description: 'Tier 2 Prayer (+1 TN): Sweeping Dawn wave hitting up to 2 foes in a lane (d8+3 WIS; lethal vs Undead).',
+  },
+  {
+    id: 'cleric_dawnfire_pillar',
+    name: 'Dawnfire Pillar',
+    kind: 'PRAYER',
+    stat: 'WIS',
+    effortDie: 10,
+    targetScope: 'ENEMY',
+    difficultyOffset: 0,
+    bonusDamage: 2,
+    cooldownMax: 0,
+    cooldownRemaining: 0,
+    spellTier: 2,
+    unlockLevel: 3,
+    description: 'Tier 2 Prayer (+1 TN): Calls a column of golden fire onto one foe (d10+2 WIS).',
+  },
+  // Level 5
+  {
+    id: 'cleric_mass_mend',
+    name: 'Mass Mend',
+    kind: 'HEAL_PRAYER',
+    stat: 'WIS',
+    effortDie: 6,
+    targetScope: 'ALL_ALLIES',
+    difficultyOffset: -1,
+    bonusDamage: 2,
+    cooldownMax: 0,
+    cooldownRemaining: 0,
+    spellTier: 3,
+    unlockLevel: 5,
+    description: 'Tier 3 Prayer (+2 TN): Warm light restores d6+WIS+2 HP to EVERY living ally & revives downed heroes!',
+  },
+  {
+    id: 'cleric_smite_wicked',
+    name: 'Smite the Wicked',
+    kind: 'PRAYER',
+    stat: 'WIS',
+    effortDie: 12,
+    targetScope: 'ENEMY',
+    difficultyOffset: 0,
+    bonusDamage: 2,
+    cooldownMax: 0,
+    cooldownRemaining: 0,
+    spellTier: 2,
+    unlockLevel: 5,
+    description: 'Tier 2 Prayer (+1 TN): Searing divine verdict striking one foe (d12+2 WIS).',
+  },
+  // Level 7
+  {
+    id: 'cleric_aegis_of_solis',
+    name: 'Aegis of Solis',
+    kind: 'HEAL_PRAYER',
+    stat: 'WIS',
+    effortDie: 10,
+    targetScope: 'ALLY',
+    difficultyOffset: -2,
+    bonusDamage: 3,
+    cleansesAilments: true,
+    cooldownMax: 0,
+    cooldownRemaining: 0,
+    spellTier: 3,
+    unlockLevel: 7,
+    description: 'Tier 3 Prayer (+2 TN): Restores d10+WIS+3 HP to an ally, revives Downed heroes, and cleanses all Ailments.',
+  },
+  {
+    id: 'cleric_judgment_of_ash',
+    name: 'Judgment of Ash',
+    kind: 'PRAYER',
+    stat: 'WIS',
+    effortDie: 12,
+    targetScope: 'ENEMY_LANE',
+    difficultyOffset: 0,
+    bonusDamage: 3,
+    cooldownMax: 0,
+    cooldownRemaining: 0,
+    spellTier: 3,
+    unlockLevel: 7,
+    description: 'Tier 3 Prayer (+2 TN): Radiant thunderbolts smite up to 2 foes in a lane (d12+3 WIS).',
+  },
+  // Level 9
+  {
+    id: 'cleric_sunburst_revival',
+    name: 'Sunburst Revival',
+    kind: 'HEAL_PRAYER',
+    stat: 'WIS',
+    effortDie: 10,
+    targetScope: 'ALL_ALLIES',
+    difficultyOffset: -1,
+    bonusDamage: 2,
+    cleansesAilments: true,
+    cooldownMax: 0,
+    cooldownRemaining: 0,
+    spellTier: 4,
+    unlockLevel: 9,
+    description: 'Tier 4 Masterwork (+3 TN): Blazing Dawn heals/revives EVERY ally for d10+WIS+2 HP & cleanses Ailments!',
+  },
+  {
+    id: 'cleric_miracle_of_dawn',
+    name: 'Miracle of the Dawn',
+    kind: 'PRAYER',
+    stat: 'WIS',
+    effortDie: 12,
+    targetScope: 'ENEMY',
+    difficultyOffset: 0,
+    bonusDamage: 7,
+    selfHeal: 4,
+    cooldownMax: 0,
+    cooldownRemaining: 0,
+    spellTier: 4,
+    unlockLevel: 9,
+    description: 'Tier 4 Masterwork (+3 TN): Shattering radiant judgment (d12+7 WIS) that also restores +4 HP to you.',
+  },
+];
+
+export const MAGE_FALLBACK_STRIKE: Ability = {
+  id: 'runed_staff_strike',
+  name: 'Runed Staff Strike',
+  kind: 'MELEE',
+  stat: 'INT',
+  effortDie: 4,
+  targetScope: 'ENEMY',
+  difficultyOffset: 0,
+  bonusDamage: 1,
+  cooldownMax: 0,
+  cooldownRemaining: 0,
+  isFallback: true,
+  description: 'Reliable staff whack (d4+1 INT Melee). Never lost on a failed roll.',
+};
+
+/** Returns true if this ability uses the Shadowdark-style Roll-to-Cast check (fail = lost until Rest). */
+export function isRollToCastAbility(ability: Ability): boolean {
+  if (ability.isFallback) return false;
+  if (ability.spellTier !== undefined) return true;
+  return (
+    ability.kind === 'RANGED_SPELL' ||
+    ability.kind === 'PRAYER' ||
+    ability.kind === 'HEAL_PRAYER'
+  );
+}
+
+/** Returns the effective Spell Tier (1..4) for a Roll-to-Cast ability, or null for non-magic abilities. */
+export function getAbilitySpellTier(ability: Ability): 1 | 2 | 3 | 4 | null {
+  if (!isRollToCastAbility(ability)) return null;
+  return ability.spellTier ?? 1;
+}
+
+/** Returns all class level-up spells/prayers unlocked at or below `level`. */
+export function getUnlockedClassSpells(classId: HeroClassId, level: number): Ability[] {
+  const catalog =
+    classId === 'MAGE'
+      ? MAGE_LEVEL_SPELLS
+      : classId === 'CLERIC'
+        ? CLERIC_LEVEL_PRAYERS
+        : [];
+  return catalog.filter((s) => (s.unlockLevel ?? 1) <= level).map((s) => ({ ...s }));
+}
+
+/** Returns upcoming class spells/prayers that will unlock at future levels. */
+export function getUpcomingClassSpells(classId: HeroClassId, level: number): Ability[] {
+  const catalog =
+    classId === 'MAGE'
+      ? MAGE_LEVEL_SPELLS
+      : classId === 'CLERIC'
+        ? CLERIC_LEVEL_PRAYERS
+        : [];
+  return catalog.filter((s) => (s.unlockLevel ?? 1) > level);
+}
+
+/**
+ * Ensures a hero's `abilities` array includes all level-up spells/prayers unlocked for their class & level,
+ * plus the Mage fallback strike (and strips legacy cooldowns on Roll-to-Cast spells).
+ * Returns the names of any newly learned spells/prayers!
+ */
+export function syncHeroSpellbook(hero: Hero): string[] {
+  const learned: string[] = [];
+  if (!hero.lostSpells) hero.lostSpells = [];
+
+  // Normalize any existing Roll-to-Cast spells on legacy saves to 0 turn cooldown
+  for (const ab of hero.abilities) {
+    if (isRollToCastAbility(ab)) {
+      ab.cooldownMax = 0;
+      ab.cooldownRemaining = 0;
+      if (ab.id === 'ember_storm' && !ab.spellTier) ab.spellTier = 2;
+      else if (!ab.spellTier) ab.spellTier = 1;
+    }
+    if (ab.id === 'sanctified_mace') {
+      ab.isFallback = true;
+    }
+  }
+
+  // Ensure Mages always have Runed Staff Strike fallback so they are never soft-locked
+  if (hero.classId === 'MAGE' && !hero.abilities.some((a) => a.id === MAGE_FALLBACK_STRIKE.id)) {
+    hero.abilities.push({ ...MAGE_FALLBACK_STRIKE });
+  }
+
+  const unlocked = getUnlockedClassSpells(hero.classId, hero.level ?? 1);
+  for (const spell of unlocked) {
+    if (!hero.abilities.some((a) => a.id === spell.id)) {
+      hero.abilities.push({ ...spell });
+      learned.push(spell.name);
+    }
+  }
+  return learned;
+}
+
+/**
+ * Restores lost spells & prayers for a party.
+ * - `maxPerHero === undefined` -> FULL RESTORE (Town Inn, Temple, Wild Camp)
+ * - `maxPerHero` set (e.g. 1 or 2) -> PARTIAL RESTORE (Dungeon Vigil Shrines, Mega-Dungeon Checkpoint Descent)
+ */
+export function restoreHeroSpells(
+  heroes: Hero[],
+  maxPerHero?: number,
+  rng: () => number = Math.random
+): number {
+  let totalRestored = 0;
+  for (const h of heroes) {
+    if (h.isDead) continue;
+    const lost = h.lostSpells;
+    if (!lost || lost.length === 0) continue;
+    if (maxPerHero === undefined || lost.length <= maxPerHero) {
+      totalRestored += lost.length;
+      h.lostSpells = [];
+    } else {
+      for (let i = 0; i < maxPerHero && lost.length > 0; i += 1) {
+        const idx = Math.floor(rng() * lost.length) % lost.length;
+        lost.splice(idx, 1);
+        totalRestored += 1;
+      }
+    }
+  }
+  return totalRestored;
+}

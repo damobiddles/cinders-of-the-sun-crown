@@ -2,12 +2,14 @@ import React, { useEffect, useState } from 'react';
 import {
   PATH_CATALOG,
   RARITY_META,
+  getAbilitySpellTier,
   getActiveZoneSynergy,
   getEffectiveAC,
   getHeroAllAbilities,
   getHeroStat,
   getPendingMilestoneLevel,
   getSalvageYield,
+  getUpcomingClassSpells,
   type Hero,
   type StatKey,
 } from '@four-zones/shared';
@@ -757,27 +759,57 @@ export const CharacterSheetModal: React.FC<Props> = ({
         </div>
 
         {/* Known Abilities / Spells / Prayers */}
-        <div style={{ padding: 12, borderRadius: 8, background: 'rgba(140,109,67,0.1)', border: '1px solid rgba(167, 139, 250, 0.28)' }}>
-          <strong style={{ fontSize: '0.9rem' }}>
-            <Swords size={14} style={{ verticalAlign: 'middle', marginRight: 5 }} />
-            Known Abilities, Spells & Prayers ({getHeroAllAbilities(hero).length})
-          </strong>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 8, marginTop: 8 }}>
-            {getHeroAllAbilities(hero).map((ab) => (
-              <div key={ab.id} style={{ padding: 8, borderRadius: 6, background: 'rgba(15, 20, 32, 0.78)', border: '1px solid #c4af89' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 700, fontSize: '0.82rem' }}>
-                  <span>
-                    <Sparkles size={12} style={{ verticalAlign: 'middle', marginRight: 4 }} />
-                    {ab.name}
-                  </span>
-                  <span style={{ fontSize: '0.68rem', color: '#fde68a' }}>
-                    {ab.stat} • d{ab.effortDie}
-                  </span>
-                </div>
-                <div style={{ fontSize: '0.73rem', color: '#cbd5e1', marginTop: 2 }}>{ab.description}</div>
-              </div>
-            ))}
+        <div style={{ padding: 12, borderRadius: 4, background: 'rgba(17, 15, 25, 0.72)', border: '1px solid rgba(146, 104, 199, 0.35)' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
+            <strong style={{ fontSize: '0.9rem', color: '#e3cea3' }}>
+              <Swords size={14} style={{ verticalAlign: 'middle', marginRight: 5 }} />
+              Spellbook, Prayers &amp; Combat Abilities ({getHeroAllAbilities(hero).length})
+            </strong>
+            {(hero.lostSpells?.length ?? 0) > 0 && (
+              <span
+                className="badge"
+                style={{ background: '#731a22', border: '1px solid #f87171', color: '#fecaca', fontSize: '0.7rem' }}
+              >
+                🔒 {hero.lostSpells!.length} Lost Until Rest
+              </span>
+            )}
           </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 8, marginTop: 8 }}>
+            {getHeroAllAbilities(hero).map((ab) => {
+              const tier = getAbilitySpellTier(ab);
+              const lost = (hero.lostSpells ?? []).includes(ab.id);
+              return (
+                <div
+                  key={ab.id}
+                  style={{
+                    padding: '8px 10px',
+                    borderRadius: 4,
+                    background: lost ? 'rgba(115, 26, 34, 0.22)' : 'rgba(15, 20, 32, 0.72)',
+                    border: lost ? '1px solid #731a22' : '1px solid rgba(148, 163, 184, 0.25)',
+                    fontSize: '0.78rem',
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                    <strong style={{ color: lost ? '#fca5a5' : '#f8fafc' }}>{ab.name}</strong>
+                    <span style={{ fontSize: '0.68rem', color: lost ? '#fecaca' : '#d8b4fe' }}>
+                      {lost ? '🔒 Lost' : tier ? `T${tier}${tier > 1 ? ` (+${tier - 1} TN)` : ''}` : `${ab.stat} d${ab.effortDie}`}
+                    </span>
+                  </div>
+                  <div style={{ fontSize: '0.72rem', color: '#cbd5e1', marginTop: 3 }}>{ab.description}</div>
+                </div>
+              );
+            })}
+          </div>
+          {(() => {
+            const upcoming = getUpcomingClassSpells(hero.classId, hero.level ?? 1);
+            if (upcoming.length === 0) return null;
+            return (
+              <div style={{ marginTop: 10, paddingTop: 8, borderTop: '1px solid rgba(255,255,255,0.1)', fontSize: '0.74rem', color: '#cbd5e1' }}>
+                <strong style={{ color: '#e3cea3' }}>Upcoming Level Unlocks:</strong>{' '}
+                {upcoming.slice(0, 4).map((u) => `Lv${u.unlockLevel} ${u.name} (T${u.spellTier ?? 1})`).join(' • ')}
+              </div>
+            );
+          })()}
         </div>
       </div>
     </div>

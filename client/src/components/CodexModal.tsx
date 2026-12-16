@@ -115,6 +115,14 @@ const UI_GUIDE_ENTRIES: UiGuideEntry[] = [
       'Dropping to 0 HP renders a character DOWNED (cannot act or flee). Revive them before combat ends with Cleric healing or a same-lane potion. Any character still Downed when a battle ends or the party flees must roll the Fate d12: 1–4 Permadeath, 5–10 Survive at Half HP, 11–12 Miracle Boon.',
   },
   {
+    id: 'roll-to-cast',
+    icon: '🔮',
+    title: 'Roll-to-Cast Spells, Prayers & Path Magic',
+    badge: 'T1–T4 • Fail = Lost',
+    summary:
+      'Spells, Prayers, and Path Magic have no spell slots or turn cooldowns — instead, you roll to cast! Succeed and it stays ready; fail and you lose access to that spell until you Rest (Town Inn, Temple, or Make Camp — Dungeon Shrines & Mega-Dungeon Checkpoints restore 1–2). Higher Tiers (T2 +1 TN, T3 +2 TN, T4 +3 TN) hit harder but risk burnout. Spend a Hero Coin to Reroll and SAVE a failed cast!',
+  },
+  {
     id: 'bestiary-mastery',
     icon: '📖',
     title: 'Bestiary Mastery',

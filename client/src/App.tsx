@@ -763,6 +763,24 @@ export default function App() {
             () => triggerBanner('NAT 20 ULTIMATE!', primaryEvt.summary, 'GOLD'),
             delayMs
           );
+        } else if (primaryEvt.spellRescued) {
+          soundEngine.playChoir();
+          triggerBanner(
+            'SPELL SAVED!',
+            `${primaryEvt.abilityName ?? 'Your spell'} was rescued by a Hero Coin!`,
+            'GOLD'
+          );
+        } else if (primaryEvt.spellLost && clashEvents.length === 0) {
+          const isPrayer = primaryEvt.vfxKind === 'PRAYER' || primaryEvt.vfxKind === 'HEAL_PRAYER';
+          soundEngine.playSpellFizzle(isPrayer ? 'PRAYER' : 'SPELL');
+          triggerBanner(
+            isPrayer ? 'PRAYER LOST UNTIL REST!' : 'SPELL LOST UNTIL REST!',
+            primaryEvt.summary,
+            'CRIMSON'
+          );
+        } else if (latest.summary.includes('Spells & Prayers Restored') || latest.summary.includes('lost spell/prayer(s) restored')) {
+          soundEngine.playChoir();
+          triggerBanner('SPELLS & PRAYERS RESTORED!', latest.summary, 'GOLD');
         } else if (latest.vfxKind === 'HAZARD') {
           triggerBanner('ROOM HAZARD!', latest.summary, 'CRIMSON');
         }
@@ -1370,7 +1388,7 @@ export default function App() {
       return;
     }
     soundEngine.playAbilityArm();
-    if (ability.targetScope === 'SELF') {
+    if (ability.targetScope === 'SELF' || ability.targetScope === 'ALL_ALLIES') {
       getSocket().emit(
         'combat:useAbility',
         { abilityId: ability.id },

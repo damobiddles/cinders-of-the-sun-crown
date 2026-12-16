@@ -16,3 +16,4 @@ export * from './bestiary.js';
 export * from './bleakmoor.js';
 export * from './barks.js';
 export * from './progression.js';
+export * from './spellbook.js';

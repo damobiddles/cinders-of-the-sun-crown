@@ -1101,6 +1101,12 @@ class SoundEngine {
         return;
       }
 
+      if (evt.spellLost) {
+        const isPrayer = evt.vfxKind === 'PRAYER' || evt.vfxKind === 'HEAL_PRAYER';
+        this.playSpellFizzle(isPrayer ? 'PRAYER' : 'SPELL');
+        return;
+      }
+
       if (evt.vfxKind === 'HEAL_PRAYER' || evt.vfxKind === 'RECOVERY') {
         this.playClip('/assets/audio/sfx/sfx-heal-prayer.mp3', 0.5);
         return;
@@ -1283,6 +1289,29 @@ class SoundEngine {
     } else {
       setTimeout(() => this.playClip('/assets/audio/sfx/sfx-goblin-hurt.mp3', 0.46), 160);
     }
+  }
+
+  playSpellFizzle(kind: 'SPELL' | 'PRAYER'): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = kind === 'PRAYER' ? 'triangle' : 'sawtooth';
+    const startFreq = kind === 'PRAYER' ? 392 : 520;
+    const endFreq = kind === 'PRAYER' ? 146 : 95;
+    osc.frequency.setValueAtTime(startFreq, t);
+    osc.frequency.exponentialRampToValueAtTime(endFreq, t + 0.42);
+    gain.gain.setValueAtTime(0.16, t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.44);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.onended = () => {
+      osc.disconnect();
+      gain.disconnect();
+    };
+    osc.start(t);
+    osc.stop(t + 0.46);
   }
 
   playTensionGong(): void {

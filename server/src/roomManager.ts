@@ -72,6 +72,7 @@ import {
   playGhostDiceGame,
   resolveHeroAbility,
   resolveRoomChoice,
+  restoreHeroSpells,
   runCompanionAiTurn,
   runEnemyAiTurn,
   sanitizeImportedHero,
@@ -775,7 +776,7 @@ export class RoomManager {
       const oldEffort = h.effortBonusLevel ?? 0;
       const oldStats = { ...h.stats };
 
-      const { leveledUpTo } = awardHeroXp(h, xpAmount);
+      const { leveledUpTo, learnedSpells } = awardHeroXp(h, xpAmount);
       const perks: string[] = [];
       if (leveledUpTo) {
         levelUps.push(`${h.name} reached Level ${leveledUpTo}!`);
@@ -785,6 +786,9 @@ export class RoomManager {
         }
         if ((h.effortBonusLevel ?? 0) > oldEffort) {
           perks.push(`+${(h.effortBonusLevel ?? 0) - oldEffort} Effort Damage`);
+        }
+        for (const sp of learnedSpells) {
+          perks.push(`Learned: ${sp}`);
         }
       }
 
@@ -3029,6 +3033,7 @@ export class RoomManager {
         for (const ab of h.abilities) ab.cooldownRemaining = 0;
       }
       normalizeHeroVitals(room.heroes);
+      const restoredSpells = restoreHeroSpells(room.heroes);
       const sName =
         room.overland.settlements[room.overland.activeSettlementId ?? '']?.name ?? 'Local Tavern';
       appendLog(room, {
@@ -3038,7 +3043,7 @@ export class RoomManager {
         actorName: sName,
         actorSide: 'GM',
         vfxKind: 'HEAL_PRAYER',
-        summary: `Party sleeps, rests & drinks at ${sName} (-15g split — Full HP & all cooldowns/effects cleared!).`,
+        summary: `Party sleeps, rests & drinks at ${sName} (-15g split — Full HP${restoredSpells > 0 ? `, ✨ ${restoredSpells} Spells & Prayers Restored` : ''} & all cooldowns cleared!).`,
       });
       saveCampaignToDisk(room);
       return { ok: true, room };
@@ -3056,6 +3061,7 @@ export class RoomManager {
       }
       normalizeHeroVitals(room.heroes);
       const cleansed = cleanseHeroAilments(room.heroes);
+      const restoredSpells = restoreHeroSpells(room.heroes);
       appendLog(room, {
         id: uid('evt'),
         timestamp: Date.now(),
@@ -3063,7 +3069,7 @@ export class RoomManager {
         actorName: 'Temple of the Dawn',
         actorSide: 'GM',
         vfxKind: 'HEAL_PRAYER',
-        summary: `Dawn-Priests restore the entire party to Full HP (-20g split)${cleansed > 0 ? ` and cleanse ${cleansed} Wild Ailment(s)` : ''}!`,
+        summary: `Dawn-Priests restore the entire party to Full HP (-20g split)${cleansed > 0 ? `, cleanse ${cleansed} Wild Ailment(s)` : ''}${restoredSpells > 0 ? `, and ✨ restore ${restoredSpells} Spells & Prayers` : ''}!`,
       });
       saveCampaignToDisk(room);
       return { ok: true, room };
@@ -3299,7 +3305,11 @@ export class RoomManager {
       if (h.isDead) continue;
       h.hp = Math.min(h.maxHp, h.hp + 4);
     }
+    const restoredOnDescent = restoreHeroSpells(room.heroes, 1);
     const nextDungeon = buildDungeonFloorplan(dId, nextFloor);
+    if (restoredOnDescent > 0) {
+      nextDungeon.storyJournal.push(`✨ Checkpoint respite restores ${restoredOnDescent} lost spell/prayer(s)!`);
+    }
     const gate = nextDungeon.rooms[nextDungeon.currentRoomId];
     room.dungeon = nextDungeon;
     room.room = {

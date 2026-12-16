@@ -18,6 +18,7 @@ import type {
   ZoneMeta,
 } from './types.js';
 import { getHeroPerks, type ActiveRealmBlessings } from './progression.js';
+import { getAbilitySpellTier, isRollToCastAbility } from './spellbook.js';
 
 export const AILMENT_META: Record<
   AilmentType,
@@ -459,6 +460,9 @@ export function canHeroUseAbility(
   if (ability.cooldownRemaining > 0) {
     return { ok: false, reason: `${ability.name} is on cooldown (${ability.cooldownRemaining}t).` };
   }
+  if (hero.lostSpells?.includes(ability.id)) {
+    return { ok: false, reason: `${ability.name} is lost for the day — Rest at Town or Camp to recover!` };
+  }
   const allowed = ZONE_META[hero.zone].allowedKinds;
   if (allowed !== 'ALL' && !allowed.includes(ability.kind)) {
     return {
@@ -728,13 +732,65 @@ export function resolveHeroAbility(params: {
     momentumBonus +
     terrainAtkBonus +
     darkPenalty;
-  const tn = roomTarget + ability.difficultyOffset;
+  const isRtc = isRollToCastAbility(ability);
+  const tierOffset = isRtc ? (getAbilitySpellTier(ability) ?? 1) - 1 : 0;
+  const tn = roomTarget + ability.difficultyOffset + tierOffset;
+  const burnSpellOnFail = (): boolean => {
+    if (!isRtc) return false;
+    if (!hero.lostSpells) hero.lostSpells = [];
+    if (!hero.lostSpells.includes(ability.id)) hero.lostSpells.push(ability.id);
+    return true;
+  };
+  const lostLabel =
+    ability.kind === 'PRAYER' || ability.kind === 'HEAL_PRAYER'
+      ? ' — PRAYER LOST UNTIL REST!'
+      : ' — SPELL LOST UNTIL REST!';
 
-  // SELF SUPPORT / SELF HEAL (e.g., Brace / Guard / Iron Grit)
+  // SELF SUPPORT / SELF HEAL (e.g., Brace / Guard / Iron Grit / Mirror Ward / Sanctuary Ward)
   if (ability.targetScope === 'SELF') {
     hero.actionRemaining -= 1;
     hero.momentumActive = false;
-    if (ability.cooldownMax > 0) ability.cooldownRemaining = ability.cooldownMax;
+    if (!isRtc && ability.cooldownMax > 0) ability.cooldownRemaining = ability.cooldownMax;
+    if (isRtc) {
+      const d20 = rollDie(20, rng);
+      const isCrit = d20 >= getHeroCritThreshold(hero, realmBlessings);
+      const total = d20 + statBonus;
+      const isHit = isCrit || (d20 !== 1 && total >= tn);
+      if (!isHit) {
+        burnSpellOnFail();
+        hero.lastAttempt = {
+          abilityId: ability.id,
+          targetId: hero.id,
+          isHit: false,
+          isCrit: false,
+          d20Roll: d20,
+          totalRoll: total,
+          targetNumber: tn,
+          damageDealt: 0,
+          rerolled: false,
+          ultimateAdded: false,
+        };
+        events.push({
+          id: uid('evt', rng),
+          timestamp: Date.now(),
+          round,
+          actorId: hero.id,
+          actorName: hero.name,
+          actorSide: 'HERO',
+          targetId: hero.id,
+          vfxKind: ability.kind,
+          abilityName: ability.name,
+          spellLost: true,
+          summary: `${hero.name} tries to cast ${ability.name}, but fails (${total} vs TN ${tn})${lostLabel}`,
+          d20Roll: d20,
+          statBonus,
+          targetNumber: tn,
+          isCrit: false,
+          isHit: false,
+        });
+        return { ok: true, events };
+      }
+    }
     if (ability.kind === 'HEAL_PRAYER') {
       const roll = rollDie(ability.effortDie, rng);
       const healAmt = Math.max(1, roll + (ability.bonusDamage ?? 0) + getHeroEffortBonus(hero, 'HEAL_PRAYER'));
@@ -772,6 +828,98 @@ export function resolveHeroAbility(params: {
     return { ok: true, events };
   }
 
+  // PARTY-WIDE HEAL PRAYER (e.g., Mass Mend, Sunburst Revival, Aegis of Dawn)
+  if (ability.kind === 'HEAL_PRAYER' && ability.targetScope === 'ALL_ALLIES') {
+    hero.actionRemaining -= 1;
+    hero.momentumActive = false;
+    if (!isRtc && ability.cooldownMax > 0) ability.cooldownRemaining = ability.cooldownMax;
+
+    const d20 = rollDie(20, rng);
+    const isCrit = d20 >= getHeroCritThreshold(hero, realmBlessings);
+    const total = d20 + statBonus;
+    const isHit = isCrit || (d20 !== 1 && total >= tn);
+
+    if (!isHit) {
+      const lost = burnSpellOnFail();
+      hero.lastAttempt = {
+        abilityId: ability.id,
+        targetId: hero.id,
+        isHit: false,
+        isCrit: false,
+        d20Roll: d20,
+        totalRoll: total,
+        targetNumber: tn,
+        damageDealt: 0,
+        rerolled: false,
+        ultimateAdded: false,
+      };
+      events.push({
+        id: uid('evt', rng),
+        timestamp: Date.now(),
+        round,
+        actorId: hero.id,
+        actorName: hero.name,
+        actorSide: 'HERO',
+        targetId: hero.id,
+        vfxKind: 'HEAL_PRAYER',
+        abilityName: ability.name,
+        spellLost: lost,
+        summary: `${hero.name} chants ${ability.name}, but misses (${total} vs TN ${tn})${lost ? lostLabel : '.'}`,
+        d20Roll: d20,
+        statBonus,
+        targetNumber: tn,
+        isCrit: false,
+        isHit: false,
+      });
+      return { ok: true, events };
+    }
+
+    const effDie: EffortDie = isCrit ? 12 : ability.effortDie;
+    const effortRoll = rollDie(effDie, rng);
+    const healAmount = Math.max(
+      1,
+      effortRoll +
+        getHeroStat(hero, ability.stat) +
+        (ability.bonusDamage ?? 0) +
+        getHeroEffortBonus(hero, ability.kind) -
+        (terrain === 'WITCHMOOR' ? 1 : 0)
+    );
+    const recipients = heroes.filter((h) => !h.isDead);
+    let revivedCount = 0;
+    for (const ally of recipients) {
+      if (ally.hp <= 0 || ally.isUnconscious) revivedCount += 1;
+      ally.hp = Math.min(ally.maxHp, Math.max(0, ally.hp) + healAmount);
+      ally.dyingTimer = null;
+      ally.isUnconscious = false;
+      if (ability.cleansesAilments && ally.ailments?.length) {
+        ally.ailments = [];
+      }
+    }
+    if (isCrit && hero.heroCoins < 3) hero.heroCoins += 1;
+    events.push({
+      id: uid('evt', rng),
+      timestamp: Date.now(),
+      round,
+      actorId: hero.id,
+      actorName: hero.name,
+      actorSide: 'HERO',
+      targetId: hero.id,
+      targetIds: recipients.map((r) => r.id),
+      vfxKind: 'HEAL_PRAYER',
+      abilityName: ability.name,
+      summary: `✦ ${hero.name} casts ${ability.name}, restoring +${healAmount} HP to all ${recipients.length} heroes${revivedCount > 0 ? ` (REVIVED ${revivedCount}!)` : ''}${ability.cleansesAilments ? ' & cleansing ailments' : ''}!`,
+      d20Roll: d20,
+      statBonus,
+      targetNumber: tn,
+      isCrit,
+      isHit: true,
+      effortRoll,
+      effortDie: effDie,
+      finalValue: healAmount,
+    });
+    return { ok: true, events };
+  }
+
   // HEAL PRAYER
   if (ability.kind === 'HEAL_PRAYER' && ability.targetScope === 'ALLY') {
     // Clerics can channel Healing Prayers offensively to sear/turn UNDEAD enemies!
@@ -781,13 +929,26 @@ export function resolveHeroAbility(params: {
         : undefined;
     if (undeadTarget) {
       hero.actionRemaining -= 1;
-      if (ability.cooldownMax > 0) ability.cooldownRemaining = ability.cooldownMax;
+      if (!isRtc && ability.cooldownMax > 0) ability.cooldownRemaining = ability.cooldownMax;
       const d20 = rollDie(20, rng);
       const isCrit = d20 >= getHeroCritThreshold(hero, realmBlessings);
       const radiantStat = statBonus + 2;
       const total = d20 + radiantStat;
       const isHit = isCrit || (d20 !== 1 && total >= tn);
       if (!isHit) {
+        const lost = burnSpellOnFail();
+        hero.lastAttempt = {
+          abilityId: ability.id,
+          targetId: undeadTarget.id,
+          isHit: false,
+          isCrit: false,
+          d20Roll: d20,
+          totalRoll: total,
+          targetNumber: tn,
+          damageDealt: 0,
+          rerolled: false,
+          ultimateAdded: false,
+        };
         events.push({
           id: uid('evt', rng),
           timestamp: Date.now(),
@@ -797,7 +958,9 @@ export function resolveHeroAbility(params: {
           actorSide: 'HERO',
           targetId: undeadTarget.id,
           vfxKind: 'PRAYER',
-          summary: `${hero.name} channels ${ability.name} to turn ${undeadTarget.name}, but the shadow resists (${total} vs TN ${tn}).`,
+          abilityName: ability.name,
+          spellLost: lost,
+          summary: `${hero.name} channels ${ability.name} to turn ${undeadTarget.name}, but the shadow resists (${total} vs TN ${tn})${lost ? lostLabel : '.'}`,
           d20Roll: d20,
           statBonus: radiantStat,
           targetNumber: tn,
@@ -836,7 +999,7 @@ export function resolveHeroAbility(params: {
 
     hero.actionRemaining -= 1;
     hero.momentumActive = false;
-    if (ability.cooldownMax > 0) ability.cooldownRemaining = ability.cooldownMax;
+    if (!isRtc && ability.cooldownMax > 0) ability.cooldownRemaining = ability.cooldownMax;
 
     const d20 = rollDie(20, rng);
     const isCrit = d20 >= getHeroCritThreshold(hero);
@@ -844,6 +1007,7 @@ export function resolveHeroAbility(params: {
     const isHit = isCrit || (d20 !== 1 && total >= tn);
 
     if (!isHit) {
+      const lost = burnSpellOnFail();
       hero.lastAttempt = {
         abilityId: ability.id,
         targetId: ally.id,
@@ -865,7 +1029,9 @@ export function resolveHeroAbility(params: {
         actorSide: 'HERO',
         targetId: ally.id,
         vfxKind: 'HEAL_PRAYER',
-        summary: `${hero.name} chants ${ability.name} for ${ally.name}, but misses the Target (${total} vs TN ${tn}).`,
+        abilityName: ability.name,
+        spellLost: lost,
+        summary: `${hero.name} chants ${ability.name} for ${ally.name}, but misses the Target (${total} vs TN ${tn})${lost ? lostLabel : '.'}`,
         d20Roll: d20,
         statBonus,
         targetNumber: tn,
@@ -881,12 +1047,16 @@ export function resolveHeroAbility(params: {
       1,
       effortRoll +
         getHeroStat(hero, ability.stat) +
+        (ability.bonusDamage ?? 0) +
         getHeroEffortBonus(hero, ability.kind) -
         (terrain === 'WITCHMOOR' ? 1 : 0)
     );
     const wasDying = ally.hp <= 0 || Boolean(ally.isUnconscious);
     if (ally.isDead) {
       return { ok: false, reason: `${ally.name} has already crossed through the veil of death.` };
+    }
+    if (ability.cleansesAilments && ally.ailments?.length) {
+      ally.ailments = [];
     }
     ally.hp = Math.min(ally.maxHp, Math.max(0, ally.hp) + healAmount);
     ally.bleedRounds = 0;
@@ -942,7 +1112,7 @@ export function resolveHeroAbility(params: {
 
     hero.actionRemaining -= 1;
     hero.momentumActive = false;
-    if (ability.cooldownMax > 0) ability.cooldownRemaining = ability.cooldownMax;
+    if (!isRtc && ability.cooldownMax > 0) ability.cooldownRemaining = ability.cooldownMax;
 
     const laneMastery = chosen.bestiaryId
       ? getBestiaryMastery(bestiaryKills?.[chosen.bestiaryId] ?? 0)
@@ -955,6 +1125,7 @@ export function resolveHeroAbility(params: {
     const isHit = isCrit || (d20 !== 1 && total >= tn);
 
     if (!isHit) {
+      const lost = burnSpellOnFail();
       hero.lastAttempt = {
         abilityId: ability.id,
         targetId: chosen.id,
@@ -977,7 +1148,9 @@ export function resolveHeroAbility(params: {
         targetId: chosen.id,
         targetIds: laneTargets.map((t) => t.id),
         vfxKind: ability.kind,
-        summary: `${hero.name} unleashes ${ability.name}, but misses (${total} vs TN ${tn}).`,
+        abilityName: ability.name,
+        spellLost: lost,
+        summary: `${hero.name} unleashes ${ability.name}, but misses (${total} vs TN ${tn})${lost ? lostLabel : '.'}`,
         d20Roll: d20,
         statBonus: laneStatBonus,
         targetNumber: tn,
@@ -1005,8 +1178,12 @@ export function resolveHeroAbility(params: {
       const clericUndeadBonus = hero.classId === 'CLERIC' && enemy.family === 'UNDEAD' ? 3 : 0;
       const actualDmg = Math.max(1, dmg + clericUndeadBonus - (enemy.affix === 'ARMORED' ? 1 : 0));
       enemy.hp = Math.max(0, enemy.hp - actualDmg);
+      if (ability.appliesExposed && enemy.hp > 0) {
+        enemy.exposedRounds = 1;
+        enemy.telegraphedStrike = undefined;
+      }
     }
-    const steal = getHeroLifesteal(hero);
+    const steal = getHeroLifesteal(hero) + (ability.selfHeal ?? 0);
     if (steal > 0) {
       hero.hp = Math.min(hero.maxHp, hero.hp + steal);
     }
@@ -1065,7 +1242,7 @@ export function resolveHeroAbility(params: {
 
   hero.actionRemaining -= 1;
   hero.momentumActive = false;
-  if (ability.cooldownMax > 0) ability.cooldownRemaining = ability.cooldownMax;
+  if (!isRtc && ability.cooldownMax > 0) ability.cooldownRemaining = ability.cooldownMax;
   if (ability.tempAcSelf) hero.tempAcBonus += ability.tempAcSelf;
 
   const wasExposed = (target.exposedRounds ?? 0) > 0;
@@ -1084,6 +1261,7 @@ export function resolveHeroAbility(params: {
   const isHit = isCrit || (d20 !== 1 && total >= effectiveTn);
 
   if (!isHit) {
+    const lost = burnSpellOnFail();
     hero.lastAttempt = {
       abilityId: ability.id,
       targetId: target.id,
@@ -1105,7 +1283,9 @@ export function resolveHeroAbility(params: {
       actorSide: 'HERO',
       targetId: target.id,
       vfxKind: ability.kind,
-      summary: `${hero.name} ${getActionVerbs(ability.kind, ability.name).miss} ${target.name} with ${ability.name} and misses (${total} vs TN ${effectiveTn}).`,
+      abilityName: ability.name,
+      spellLost: lost,
+      summary: `${hero.name} ${getActionVerbs(ability.kind, ability.name).miss} ${target.name} with ${ability.name} and misses (${total} vs TN ${effectiveTn})${lost ? lostLabel : '.'}`,
       d20Roll: d20,
       statBonus: effectiveStatBonus,
       targetNumber: effectiveTn,
@@ -1214,7 +1394,7 @@ export function resolveHeroAbility(params: {
     target.exposedRounds = 0;
   }
 
-  const steal = getHeroLifesteal(hero);
+  const steal = getHeroLifesteal(hero) + (ability.selfHeal ?? 0);
   if (steal > 0) {
     hero.hp = Math.min(hero.maxHp, hero.hp + steal);
   }
@@ -1331,7 +1511,15 @@ export function spendHeroCoin(params: {
         zoneDmgMod
     );
 
-    if (ability.kind === 'HEAL_PRAYER') {
+    if (ability.kind === 'HEAL_PRAYER' && ability.targetScope === 'ALL_ALLIES') {
+      for (const ally of heroes) {
+        if (ally.isDead) continue;
+        ally.hp = Math.min(ally.maxHp, Math.max(0, ally.hp) + val);
+        ally.dyingTimer = null;
+        ally.isUnconscious = false;
+        if (ability.cleansesAilments && ally.ailments?.length) ally.ailments = [];
+      }
+    } else if (ability.kind === 'HEAL_PRAYER') {
       const ally = heroes.find((h) => h.id === last.targetId);
       if (ally && !ally.isDead) {
         ally.hp = Math.min(ally.maxHp, ally.hp + val);
@@ -1339,7 +1527,10 @@ export function spendHeroCoin(params: {
           ally.dyingTimer = null;
           ally.isUnconscious = false;
         }
+        if (ability.cleansesAilments && ally.ailments?.length) ally.ailments = [];
       }
+    } else if (ability.targetScope === 'SELF') {
+      if (ability.tempAcSelf) hero.tempAcBonus += ability.tempAcSelf;
     } else if (ability.targetScope === 'ENEMY_LANE') {
       const living = enemies.filter((e) => e.hp > 0);
       for (const foe of living) foe.hp = Math.max(0, foe.hp - val);
@@ -1358,6 +1549,13 @@ export function spendHeroCoin(params: {
       }
     }
 
+    // Hero Coin Rescue: if this spell/prayer had just burned out on the failed roll, restore it!
+    let spellRescued = false;
+    if (hero.lostSpells && hero.lostSpells.includes(ability.id)) {
+      hero.lostSpells = hero.lostSpells.filter((id) => id !== ability.id);
+      spellRescued = true;
+    }
+
     last.isHit = true;
     last.isCrit = isCrit;
     last.damageDealt = val;
@@ -1373,7 +1571,9 @@ export function spendHeroCoin(params: {
         actorSide: 'HERO',
         targetId: last.targetId,
         vfxKind: ability.kind,
-        summary: `${hero.name} spends a Hero Coin to reroll ${ability.name} and HITS for ${val}!`,
+        abilityName: ability.name,
+        spellRescued,
+        summary: `${hero.name} spends a Hero Coin to reroll ${ability.name} and ${ability.targetScope === 'SELF' ? 'SUCCEEDS' : `HITS for ${val}`}!${spellRescued ? ' [SPELL SAVED!]' : ''}`,
         d20Roll: d20,
         statBonus,
         targetNumber: tn,

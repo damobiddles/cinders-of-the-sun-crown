@@ -163,10 +163,18 @@ export function runCompanionAiTurn(params: {
 
   // 2. Cleric healing priority if an ally is Dying or < 50% HP
   if (hero.classId === 'CLERIC') {
-    const heal = hero.abilities.find((a) => a.kind === 'HEAL_PRAYER' && a.cooldownRemaining === 0);
     const injured = [...heroes]
-      .filter((h) => h.hp === 0 || h.hp <= Math.floor(h.maxHp * 0.5))
+      .filter((h) => !h.isDead && (h.hp === 0 || h.hp <= Math.floor(h.maxHp * 0.5)))
       .sort((a, b) => a.hp - b.hp);
+    const readyHeals = getHeroAllAbilities(hero).filter(
+      (a) =>
+        a.kind === 'HEAL_PRAYER' &&
+        a.cooldownRemaining === 0 &&
+        !(hero.lostSpells ?? []).includes(a.id)
+    );
+    const heal =
+      (injured.length >= 2 ? readyHeals.find((a) => a.targetScope === 'ALL_ALLIES') : undefined) ??
+      readyHeals[0];
     if (heal && injured.length > 0) {
       const res = resolveHeroAbility({
         hero,
@@ -185,11 +193,12 @@ export function runCompanionAiTurn(params: {
     }
   }
 
-  // 3. Pick best usable offensive ability (including equipped weapons & gear-granted abilities!)
+  // 3. Pick best usable offensive ability (skipping Roll-to-Cast spells lost for the day!)
   const allAbilities = getHeroAllAbilities(hero);
-  const usable = allAbilities.filter(
+  let usable = allAbilities.filter(
     (a) =>
       a.cooldownRemaining === 0 &&
+      !(hero.lostSpells ?? []).includes(a.id) &&
       a.targetScope !== 'SELF' &&
       a.kind !== 'HEAL_PRAYER' &&
       (hero.zone !== 'RANGED' ||
@@ -197,6 +206,20 @@ export function runCompanionAiTurn(params: {
         a.kind === 'RANGED_SPELL' ||
         a.kind === 'PRAYER')
   );
+  // If a Ranged caster burned out all ranged spells, step forward to Defensive to use fallback Melee strike
+  if (usable.length === 0 && hero.zone === 'RANGED' && hero.moveRemaining > 0) {
+    const mv = moveHeroToZone(hero, 'DEFENSIVE', round, rng);
+    if (mv.ok) {
+      events.push(mv.event);
+      usable = allAbilities.filter(
+        (a) =>
+          a.cooldownRemaining === 0 &&
+          !(hero.lostSpells ?? []).includes(a.id) &&
+          a.targetScope !== 'SELF' &&
+          a.kind !== 'HEAL_PRAYER'
+      );
+    }
+  }
 
   // Priority A: Interrupt an enemy currently winding up a Telegraphed Strike!
   const chargingEnemies = enemies.filter((e) => e.hp > 0 && e.telegraphedStrike);

@@ -13,7 +13,7 @@ export type AbilityKind =
   | 'SUPPORT';
 
 export type EffortDie = 4 | 6 | 8 | 10 | 12;
-export type TargetScope = 'ENEMY' | 'ALLY' | 'ENEMY_LANE' | 'SELF';
+export type TargetScope = 'ENEMY' | 'ALLY' | 'ENEMY_LANE' | 'SELF' | 'ALL_ALLIES';
 export type GameMode = 'CAMPAIGN' | 'DUNGEON' | 'SKIRMISH';
 export type RoomPhase =
   | 'LOBBY'
@@ -59,6 +59,16 @@ export interface Ability {
   exposedBonusDamage?: number;
   cooldownMax: number;
   cooldownRemaining: number;
+  /** Roll-to-Cast Spell/Prayer Tier (1..4): adds (tier - 1) to cast TN; failing loses it until Rest */
+  spellTier?: 1 | 2 | 3 | 4;
+  /** Basic caster fallback strike (never burns out on failure) */
+  isFallback?: boolean;
+  /** Class level at which this spell/prayer is automatically learned */
+  unlockLevel?: number;
+  /** Also heals the caster by a flat amount on hit (e.g. Siphon Hex) */
+  selfHeal?: number;
+  /** Also cleanses wild ailments from the healed target(s) */
+  cleansesAilments?: boolean;
   description: string;
   lore?: string;
 }
@@ -230,6 +240,8 @@ export interface Hero {
   pathItems?: PathItem[]; // Dedicated 6-Slot Path Altar
   pathTitle?: string | null; // Earned at 6/6 Path Mastery
   ailments: AilmentType[];
+  /** Spell, Prayer, and Path Skill IDs burned out by a failed Roll-to-Cast check until Rest */
+  lostSpells?: string[];
   darkCurse?: DarkCurseState | null;
   bleedRounds?: number;
   poisonRounds?: number;
@@ -338,6 +350,11 @@ export interface CombatEvent {
   zoneDmgMod?: number;
   finalValue?: number;
   isFinalBlow?: boolean;
+  /** True when a failed Roll-to-Cast check burned out this spell/prayer until Rest */
+  spellLost?: boolean;
+  /** True when a Hero Coin Reroll rescued a burned-out spell/prayer */
+  spellRescued?: boolean;
+  abilityName?: string;
   targetSnapshot?: {
     id: string;
     name: string;
