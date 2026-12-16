@@ -159,12 +159,7 @@ export const LobbyScreen: React.FC<Props> = ({
             </button>
             <button
               type="button"
-              className="btn"
-              style={{
-                background: 'linear-gradient(180deg, #b91c1c 0%, #7f1d1d 100%)',
-                borderColor: '#f87171',
-                color: '#fff',
-              }}
+              className="btn btn-danger"
               onClick={confirmDelete}
             >
               <Trash2 size={14} /> Delete Permanently

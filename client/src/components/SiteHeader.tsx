@@ -109,8 +109,8 @@ export const SiteHeader: React.FC = () => {
                 padding: '6px 12px',
                 fontSize: 'var(--text-xs)',
                 minHeight: 36,
-                borderColor: 'rgba(159, 132, 212, 0.55)',
-                color: '#e9d5ff',
+                borderColor: '#c8a253',
+                color: '#fde68a',
               }}
               title="Install Cinders of the Sun-Crown as a standalone Chrome App"
             >

@@ -206,8 +206,8 @@ export const ActionBar: React.FC<Props> = React.memo(({
               onClick={() => onDrinkPotion(activeHero.id, activeHero.potions![0].id)}
               style={{
                 ...compactBtnStyle,
-                borderColor: 'rgba(52, 211, 153, 0.65)',
-                background: 'linear-gradient(180deg, rgba(16, 185, 129, 0.34), rgba(6, 78, 59, 0.65))',
+                borderColor: '#2d9970',
+                backgroundColor: '#12382b',
                 color: '#d1fae5',
               }}
               title={`Free Action (1/turn): Drink ${activeHero.potions[0].name} (+${activeHero.potions[0].healAmount} HP & cleanse ailments) [P]`}

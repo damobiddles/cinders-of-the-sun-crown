@@ -39,7 +39,7 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--gold-bright); o
   top: 10px;
   z-index: 200;
   padding: 10px 16px;
-  border-radius: 8px;
+  border-radius: 2px;
   background: #facc15;
   color: #0b0d14;
   font-weight: 800;
@@ -101,22 +101,25 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--gold-bright); o
   align-items: center;
   gap: 6px;
   padding: 7px 14px;
-  border-radius: 9px;
+  border-radius: 2px;
   text-decoration: none;
   font-size: 0.8rem;
   font-weight: 700;
-  color: #f5f3ff;
-  background: linear-gradient(180deg, #52397e 0%, #38245b 100%);
-  border: 1px solid #9f84d4;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(237, 233, 254, 0.24);
+  letter-spacing: 0.02em;
+  color: #fffaf0;
+  background-color: #8c6222;
+  border: 1px solid #d4a650;
+  box-shadow: inset 0 0 0 1px rgba(255, 244, 214, 0.18);
   min-height: 36px;
-  transition: transform 0.1s ease, border-color 0.12s ease, background 0.12s ease, box-shadow 0.12s ease;
+  transition: background-color 0.1s ease, border-color 0.1s ease, color 0.1s ease, transform 0.08s ease;
 }
 .kofi-btn:hover {
-  background: linear-gradient(180deg, #624696 0%, #452d70 100%);
-  border-color: #bfa7ee;
-  box-shadow: 0 6px 18px rgba(159, 132, 212, 0.3);
-  transform: translateY(-1px);
+  background-color: #a6762a;
+  border-color: #f3ce7a;
+  color: #ffffff;
+}
+.kofi-btn:active {
+  transform: translateY(1px);
 }
 
 .page-wrap {
@@ -159,20 +162,23 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--gold-bright); o
   align-items: center;
   gap: 8px;
   padding: 10px 18px;
-  border-radius: 9px;
+  border-radius: 2px;
   text-decoration: none;
   font-weight: 700;
-  color: #f5f3ff;
-  background: linear-gradient(180deg, #52397e 0%, #38245b 100%);
-  border: 1px solid #9f84d4;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(237, 233, 254, 0.24);
-  transition: transform 0.1s ease, border-color 0.12s ease, background 0.12s ease, box-shadow 0.12s ease;
+  letter-spacing: 0.02em;
+  color: #fffaf0;
+  background-color: #8c6222;
+  border: 1px solid #d4a650;
+  box-shadow: inset 0 0 0 1px rgba(255, 244, 214, 0.18);
+  transition: background-color 0.1s ease, border-color 0.1s ease, color 0.1s ease, transform 0.08s ease;
 }
 .play-btn:hover {
-  background: linear-gradient(180deg, #624696 0%, #452d70 100%);
-  border-color: #bfa7ee;
-  box-shadow: 0 6px 18px rgba(159, 132, 212, 0.3);
-  transform: translateY(-1px);
+  background-color: #a6762a;
+  border-color: #f3ce7a;
+  color: #ffffff;
+}
+.play-btn:active {
+  transform: translateY(1px);
 }
 
 table { width: 100%; border-collapse: collapse; margin-top: 10px; }
