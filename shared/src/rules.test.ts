@@ -2285,5 +2285,44 @@ describe('Four Zones & ICRPG Rules Engine', () => {
     const enc5 = buildEncounterForDungeonRoom('sanctum', 4, f5, 12, 8);
     assert.ok(enc5.enemies[0].maxHp > enc1.enemies[0].maxHp * 2, 'Floor 5 Mor-Kael boss must dwarf Floor 1 boss');
     assert.ok(enc5.enemies[0].name.includes('Mor-Kael'));
+
+    // Every Mor-Kael floor (1..5) builds valid encounters for every room with escalating TNs
+    let prevTn = 0;
+    for (const floor of [1, 2, 3, 4, 5] as const) {
+      const fp = buildDungeonFloorplan('mor_kael', floor);
+      assert.equal(fp.megaFloor, floor);
+      assert.ok(fp.rooms.sanctum.targetNumber >= prevTn, `Floor ${floor} sanctum TN should escalate`);
+      prevTn = fp.rooms.sanctum.targetNumber;
+      const bossEnc = buildEncounterForDungeonRoom('sanctum', 4, fp, 6 + floor, 5 + floor);
+      assert.ok(bossEnc.enemies.length >= 1, `Floor ${floor} sanctum must spawn enemies`);
+    }
+  });
+
+  it('validates all 44 Bestiary templates and full 6-Shard Sun-Crown Reforging blessings', () => {
+    const entries = Object.values(BESTIARY);
+    assert.equal(entries.length, 44);
+    for (const enemy of entries) {
+      assert.ok(enemy.id && enemy.name && enemy.family, `Bestiary entry missing identity: ${enemy.id}`);
+      const spawned = createEnemyFromBestiary(enemy.id);
+      assert.ok(spawned.maxHp > 0, `Bestiary ${enemy.id} must spawn with positive maxHp`);
+      assert.ok(spawned.hp === spawned.maxHp, `Bestiary ${enemy.id} must spawn at full hp`);
+      assert.ok(spawned.attackBonus >= 0, `Bestiary ${enemy.id} must have non-negative attackBonus`);
+    }
+
+    const overland = buildOverlandState();
+    for (const shard of SUN_CROWN_SHARDS) {
+      overland.dungeons[shard.dungeonId].cleared = true;
+    }
+    const full = getActiveRealmBlessings(overland);
+    assert.equal(full.shardsLit, 6);
+    assert.equal(full.maxSuppliesBonus, 2);
+    assert.equal(full.acBonus, 1);
+    assert.equal(full.economyDiscountMult, 0.75);
+    assert.equal(full.scoutBonusRadius, 1);
+    assert.equal(full.rangedSpellEffort, 1);
+    assert.equal(full.meleeEffort, 1);
+    assert.equal(full.maxHpBonus, 4);
+    assert.equal(full.startingMomentum, 1);
+    assert.equal(full.crit19, true);
   });
 });

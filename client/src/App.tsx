@@ -2358,7 +2358,7 @@ export default function App() {
             }
             onForceVote={(optionId) =>
               getSocket().emit(
-                'coop:forceVote',
+                'coop:leaderForceVote',
                 { optionId },
                 (r: { ok: boolean; error?: string }) => showError(r?.error)
               )

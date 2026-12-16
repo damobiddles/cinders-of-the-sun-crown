@@ -67,7 +67,7 @@ export const CrookedRavenLounge: React.FC<Props> = ({
   onBuyGhostRound,
   onLeave,
 }) => {
-  const [bgSrc, setBgSrc] = useState('/assets/art/crooked-raven-interior.webp');
+  const [bgSrc, setBgSrc] = useState('/assets/art/crooked-raven.webp');
   const [videoFailed, setVideoFailed] = useState(false);
   const prefersReducedMotion =
     typeof window !== 'undefined' &&

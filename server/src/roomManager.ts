@@ -1231,7 +1231,7 @@ export class RoomManager {
                 round: room.room.round,
                 actorName: 'AI Game Master',
                 actorSide: 'GM',
-                summary: 'REALM CONQUERED! All four dungeons have fallen and peace returns to the realm!',
+                summary: 'REALM CONQUERED! All six Sun-Crown Shards have been relit and the Sun-Crown is reforged!',
               });
             } else {
               room.phase = 'OVERLAND';

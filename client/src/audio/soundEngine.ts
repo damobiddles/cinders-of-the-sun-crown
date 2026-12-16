@@ -316,6 +316,13 @@ class SoundEngine {
           this.exploreTrackIdx = (this.exploreTrackIdx + 1) % EXPLORE_TRACKS.length;
           this.syncMusic();
         };
+      } else if (this.currentMusicState === 'MORKAEL_EXPLORE') {
+        this.musicAudio.loop = false;
+        this.musicAudio.onended = () => {
+          if (this.currentMusicState !== 'MORKAEL_EXPLORE' || this.tavernActive || this.muted) return;
+          this.morKaelTrackIdx = (this.morKaelTrackIdx + 1) % MORKAEL_EXPLORE_TRACKS.length;
+          this.syncMusic();
+        };
       } else {
         this.musicAudio.loop = true;
       }

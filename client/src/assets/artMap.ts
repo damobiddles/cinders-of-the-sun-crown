@@ -158,7 +158,7 @@ export function getEnemyPortrait(
     return '/assets/art/enemy-goblin.webp';
   }
   if (n.includes('mor-kael') || n.includes('hollow sovereign')) {
-    return '/assets/art/boss-ignis.webp';
+    return '/assets/art/boss-valkor.webp';
   }
   if (n.includes('revenant')) {
     return '/assets/art/enemy-bone-knight.webp';
