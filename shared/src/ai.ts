@@ -42,7 +42,40 @@ export function runEnemyAiTurn(params: {
     }
   }
 
-  // 2. Bosses, Elites & Zone-Specialists may telegraph a heavy Zone Strike for next turn
+  // 2. Lateral Backline Threat: Enemy Casters in the Backline can Dark-Mend wounded allies if unpressured!
+  if (
+    enemy.zone === 'ENEMY_BACKLINE' &&
+    enemy.attackKind === 'RANGED_SPELL' &&
+    enemy.attackBonus >= 4 &&
+    allEnemies &&
+    allEnemies.length > 1
+  ) {
+    const woundedAlly = [...allEnemies]
+      .filter((e) => e.id !== enemy.id && e.hp > 0 && e.hp <= Math.floor(e.maxHp * 0.6))
+      .sort((a, b) => a.hp - b.hp)[0];
+    if (woundedAlly && rng() < 0.35) {
+      const mendAmt = Math.min(woundedAlly.maxHp - woundedAlly.hp, 6);
+      if (mendAmt > 0) {
+        woundedAlly.hp += mendAmt;
+        events.push({
+          id: `evt_emend_${round}_${enemy.id}`,
+          timestamp: Date.now(),
+          round,
+          actorId: enemy.id,
+          actorName: enemy.name,
+          actorSide: 'ENEMY',
+          targetId: woundedAlly.id,
+          vfxKind: 'HEAL_PRAYER',
+          finalValue: mendAmt,
+          isHit: true,
+          summary: `✦ ${enemy.name} channels Dark Mend from the Backline, restoring +${mendAmt} HP to ${woundedAlly.name} (${woundedAlly.hp}/${woundedAlly.maxHp})!`,
+        });
+        return events;
+      }
+    }
+  }
+
+  // 2b. Bosses, Elites & Zone-Specialists may telegraph a heavy Zone Strike for next turn
   const windup = tryWindUpTelegraphedStrike({ enemy, heroes, round, rng });
   if (windup) {
     events.push(windup);

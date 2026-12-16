@@ -201,6 +201,24 @@ export const ActionBar: React.FC<Props> = React.memo(({
             {activeHero.zone} • AC {getEffectiveAC(activeHero)} • Move {activeHero.moveRemaining} • Action {activeHero.actionRemaining}
             {spellStats ? ` • Spellbook ${spellStats.ready}/${spellStats.total} Ready` : ''}
           </span>
+          {(activeHero.armorBreakRounds ?? 0) > 0 && (
+            <span
+              className="badge"
+              style={{ background: '#731a22', border: '1px solid #f87171', color: '#fecaca', fontSize: '0.68rem' }}
+              title="Cracked armor from a heavy enemy blow: -2 AC"
+            >
+              🛡 Guard Broken -2 AC ({activeHero.armorBreakRounds}r)
+            </span>
+          )}
+          {(activeHero.hexedPenaltyRounds ?? 0) > 0 && (
+            <span
+              className="badge"
+              style={{ background: '#462768', border: '1px solid #c084fc', color: '#f3e8ff', fontSize: '0.68rem' }}
+              title="Hexed by an enemy caster: -2 on d20 rolls"
+            >
+              🔮 Hexed -2 Atk ({activeHero.hexedPenaltyRounds}r)
+            </span>
+          )}
         </div>
 
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>

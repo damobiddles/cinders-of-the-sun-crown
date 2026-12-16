@@ -4,7 +4,7 @@ import {
   RARITY_META,
   getAbilitySpellTier,
   getActiveZoneSynergy,
-  getEffectiveAC,
+  getHeroACBreakdown,
   getHeroAllAbilities,
   getHeroStat,
   getPendingMilestoneLevel,
@@ -179,7 +179,21 @@ export const CharacterSheetModal: React.FC<Props> = ({
                 )}
               </h2>
               <div style={{ fontSize: '0.82rem', color: '#cbd5e1', marginTop: 2 }}>
-                HP: <strong>{hero.hp}/{hero.maxHp}</strong> • AC: <strong>{getEffectiveAC(hero)}</strong> • Zone: <strong>{hero.zone}</strong> • XP: <strong>{hero.xp ?? 0}/{hero.xpToNext ?? 100}</strong> • Gold: <strong style={{ color: '#fde047' }}>{hero.gold ?? 0}g</strong>
+                {(() => {
+                  const acInfo = getHeroACBreakdown(hero);
+                  return (
+                    <>
+                      HP: <strong>{hero.hp}/{hero.maxHp}</strong> • AC:{' '}
+                      <strong>{acInfo.effectiveAc}</strong>
+                      {acInfo.overflowAc > 0 && (
+                        <span style={{ color: '#e3cea3', fontSize: '0.75rem' }}>
+                          {' '}(Cap 20 • +{acInfo.overflowHpBonus} Overflow HP)
+                        </span>
+                      )}
+                      {' '}• Zone: <strong>{hero.zone}</strong> • XP: <strong>{hero.xp ?? 0}/{hero.xpToNext ?? 100}</strong> • Gold: <strong style={{ color: '#fde047' }}>{hero.gold ?? 0}g</strong>
+                    </>
+                  );
+                })()}
               </div>
               {synergy && (
                 <div style={{ fontSize: '0.74rem', fontWeight: 700, color: '#6ee7b7', marginTop: 2 }}>

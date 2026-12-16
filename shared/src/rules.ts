@@ -398,12 +398,23 @@ export function isLastStandActive(hero: Hero, heroes: Hero[]): boolean {
   return standingCount === 1 && dyingCount >= 1;
 }
 
-export function getEffectiveAC(
+export const PERMANENT_AC_CAP = 20;
+export const TEMP_AC_CAP = 22;
+
+export interface HeroAcBreakdown {
+  rawPermanentAc: number;
+  cappedPermanentAc: number;
+  overflowAc: number;
+  overflowHpBonus: number;
+  effectiveAc: number;
+}
+
+export function getHeroACBreakdown(
   hero: Hero,
   allHeroes?: Hero[],
   terrain?: TerrainType,
   realmBlessings?: ActiveRealmBlessings
-): number {
+): HeroAcBreakdown {
   const allGear = [...hero.loot, ...(hero.pathItems ?? [])];
   const lootAc = allGear.reduce((sum, item) => sum + (item.acBonus ?? 0), 0);
   const perks = getHeroPerks(hero);
@@ -425,7 +436,8 @@ export function getEffectiveAC(
   const mirePenalty = hero.ailments?.includes('MIRE_ROT') ? 1 : 0;
   const werewolfPenalty =
     hero.darkCurse?.stage === 'TRANSFORMED' && hero.darkCurse.kind === 'WEREWOLF' ? 1 : 0;
-  return (
+
+  const rawPermanentAc =
     10 +
     con +
     hero.armorBonus +
@@ -433,14 +445,56 @@ export function getEffectiveAC(
     perkAc +
     realmAc +
     boonAc +
-    hero.tempAcBonus +
     ZONE_META[hero.zone].acMod +
     synergyAc +
     lastStandAc +
     terrainAc -
     mirePenalty -
-    werewolfPenalty
-  );
+    werewolfPenalty;
+
+  const cappedPermanentAc = Math.min(PERMANENT_AC_CAP, rawPermanentAc);
+  const overflowAc = Math.max(0, rawPermanentAc - PERMANENT_AC_CAP);
+  const overflowHpBonus = overflowAc * 2;
+  const withTemp = Math.min(TEMP_AC_CAP, cappedPermanentAc + (hero.tempAcBonus ?? 0));
+  const armorBreakPenalty = (hero.armorBreakRounds ?? 0) > 0 ? 2 : 0;
+  const effectiveAc = Math.max(5, withTemp - armorBreakPenalty);
+
+  return {
+    rawPermanentAc,
+    cappedPermanentAc,
+    overflowAc,
+    overflowHpBonus,
+    effectiveAc,
+  };
+}
+
+/**
+ * Keeps hero.maxHp synced with any permanent AC overflow above 20 (+2 Max HP per +1 AC over cap).
+ * Idempotent: tracks `hero.appliedAcOverflowHp` so calling it repeatedly never double-counts.
+ */
+export function syncHeroAcOverflowHp(hero: Hero, realmBlessings?: ActiveRealmBlessings): number {
+  const { overflowHpBonus } = getHeroACBreakdown(hero, undefined, undefined, realmBlessings);
+  const prev = hero.appliedAcOverflowHp ?? 0;
+  const delta = overflowHpBonus - prev;
+  if (delta !== 0) {
+    hero.maxHp = Math.max(6, hero.maxHp + delta);
+    if (delta > 0 && !hero.isDead && hero.hp > 0) {
+      hero.hp = Math.min(hero.maxHp, hero.hp + delta);
+    } else if (hero.hp > hero.maxHp) {
+      hero.hp = hero.maxHp;
+    }
+    hero.appliedAcOverflowHp = overflowHpBonus;
+  }
+  return overflowHpBonus;
+}
+
+export function getEffectiveAC(
+  hero: Hero,
+  allHeroes?: Hero[],
+  terrain?: TerrainType,
+  realmBlessings?: ActiveRealmBlessings
+): number {
+  return getHeroACBreakdown(hero, allHeroes, terrain, realmBlessings).effectiveAc;
 }
 
 export function isRangedProtected(heroes: Hero[]): boolean {
@@ -721,6 +775,7 @@ export function resolveHeroAbility(params: {
     (terrain === 'ELVEN_WOODS' && ability.kind === 'RANGED_SPELL' ? 1 : 0) +
     ((terrain === 'FOREST' || terrain === 'MOUNTAIN') && ability.kind === 'BALLISTIC' ? 1 : 0);
   const darkPenalty = isOffensive && inTheDark ? -2 : 0;
+  const hexPenalty = (hero.hexedPenaltyRounds ?? 0) > 0 ? -2 : 0;
   const terrainEffortBonus =
     ((terrain === 'CAVE_PEAKS' || terrain === 'MOUNTAIN') && ability.kind === 'MELEE' ? 1 : 0) +
     ((terrain === 'RIVER' || terrain === 'LAKE') && ability.kind === 'RANGED_SPELL' ? 2 : 0) +
@@ -731,7 +786,8 @@ export function resolveHeroAbility(params: {
     escalationBonus +
     momentumBonus +
     terrainAtkBonus +
-    darkPenalty;
+    darkPenalty +
+    hexPenalty;
   const isRtc = isRollToCastAbility(ability);
   const tierOffset = isRtc ? (getAbilitySpellTier(ability) ?? 1) - 1 : 0;
   const tn = roomTarget + ability.difficultyOffset + tierOffset;
@@ -2177,6 +2233,8 @@ export function clearHeroCombatStatuses(heroes: Hero[]): void {
     h.bleedRounds = 0;
     h.poisonRounds = 0;
     h.webbedRounds = 0;
+    h.armorBreakRounds = 0;
+    h.hexedPenaltyRounds = 0;
   }
 }
 
@@ -2203,6 +2261,12 @@ export function tickHeroCombatStatuses(
     hero.moveRemaining = 0;
     hero.webbedRounds = (hero.webbedRounds ?? 1) - 1;
     notes.push('Webbed (0 Move)');
+  }
+  if ((hero.armorBreakRounds ?? 0) > 0) {
+    hero.armorBreakRounds = Math.max(0, (hero.armorBreakRounds ?? 1) - 1);
+  }
+  if ((hero.hexedPenaltyRounds ?? 0) > 0) {
+    hero.hexedPenaltyRounds = Math.max(0, (hero.hexedPenaltyRounds ?? 1) - 1);
   }
 
   if (notes.length === 0) return null;
@@ -2406,6 +2470,32 @@ export function resolveEnemyAttack(params: {
     }
   }
 
+  // Lateral Lv 5+ Tactical Threats (bypass passive AC without HP sponges!)
+  let snuffedTorch = false;
+  if (
+    targetHero.hp > 0 &&
+    enemy.attackKind === 'MELEE' &&
+    (enemy.effortDie >= 10 || enemy.isBoss || enemy.affix === 'ARMORED' || enemy.affix === 'ENRAGED') &&
+    rng() < 0.35
+  ) {
+    targetHero.armorBreakRounds = Math.max(targetHero.armorBreakRounds ?? 0, 2);
+    traitNotes.push('GUARD BROKEN -2 AC (2r)');
+  }
+  if (targetHero.hp > 0 && enemy.attackKind === 'RANGED_SPELL' && enemy.attackBonus >= 5 && rng() < 0.3) {
+    targetHero.hexedPenaltyRounds = Math.max(targetHero.hexedPenaltyRounds ?? 0, 1);
+    traitNotes.push('HEXED -2 Atk (1r)');
+  }
+  if (
+    targetHero.hp > 0 &&
+    (enemy.family === 'UNDEAD' || enemy.family === 'WITCHCRAFT') &&
+    (enemy.isBoss || Boolean(enemy.affix)) &&
+    enemy.attackBonus >= 6 &&
+    rng() < 0.25
+  ) {
+    snuffedTorch = true;
+    traitNotes.push('🕯 TORCH SNUFFED (-1 Supply)');
+  }
+
   const traitSuffix = traitNotes.length > 0 ? ` [${traitNotes.join(' • ')}]` : '';
 
   return {
@@ -2426,6 +2516,7 @@ export function resolveEnemyAttack(params: {
       targetNumber: ac,
       isHit: true,
       isCrit,
+      snuffedTorch: snuffedTorch || undefined,
       effortRoll,
       effortDie: effDie,
       finalValue: dmg,

@@ -36,6 +36,9 @@ export const SiteFooter: React.FC<Props> = ({ onOpenCookieSettings, onOpenBugRep
         <strong className="font-display" style={{ color: 'var(--gold-bright)', fontSize: 'var(--text-sm)' }}>
           {SITE_CONFIG.siteName}
         </strong>
+        <span style={{ fontSize: '0.75rem', color: '#e3cea3' }}>
+          ☕ <a href={SITE_CONFIG.kofiUrl} target="_blank" rel="noopener noreferrer" style={{ color: '#fde68a', textDecoration: 'underline' }}>Support on Ko-fi</a> — One dollar in every $10 donated goes to charity (TBC) after server &amp; running costs are met.
+        </span>
 
         <nav aria-label="Legal and policies" style={{ display: 'flex', gap: 16, flexWrap: 'wrap', alignItems: 'center' }}>
           <a href="/privacy-policy" style={{ color: '#fde68a', textDecoration: 'underline' }}>

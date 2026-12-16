@@ -131,12 +131,15 @@ export function scaleEncounterForParty(
     19,
     baseTN + Math.floor((lvl - 1) / 4) + Math.floor(gearScore / 3) + ringMeta.tnBonus
   );
-  const levelHpMult = 1 + (lvl - 1) * 0.24 + gearScore * 0.16;
+  // Tapered HP curve above Lv 5 prevents late-game bullet-sponge bloat while keeping fights punchy (3–5 rounds)
+  const levelHpMult =
+    1 + Math.min(4, lvl - 1) * 0.2 + Math.max(0, lvl - 5) * 0.08 + gearScore * 0.1;
   // Rebalanced for 4-hero parties (who have 4x actions, heals & combos)
   const sizeHpMult = size === 1 ? 0.78 : size === 2 ? 1.0 : size === 3 ? 1.35 : 1.75;
   const partyAtkBonus = size >= 4 ? 1 : 0;
+  // Bounded against the permanent AC 20 cap so enemies stay dangerous without runaway attack bonuses
   const atkBonusScale =
-    Math.floor((lvl - 1) / 3) + Math.floor(gearScore / 2) + partyAtkBonus + ringMeta.atkBonus;
+    Math.floor((lvl - 1) / 4) + Math.floor(gearScore / 3) + partyAtkBonus + ringMeta.atkBonus;
   const dmgBonusScale = Math.floor((lvl - 1) / 5) + ringMeta.dmgBonus;
 
   let list = enemies.map((e) => ({ ...e }));

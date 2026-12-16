@@ -123,6 +123,14 @@ const UI_GUIDE_ENTRIES: UiGuideEntry[] = [
       'Spells, Prayers, and Path Magic have no spell slots or turn cooldowns — instead, you roll to cast! Succeed and it stays ready; fail and you lose access to that spell until you Rest (Town Inn, Temple, or Make Camp — Dungeon Shrines & Mega-Dungeon Checkpoints restore 1–2). Higher Tiers (T2 +1 TN, T3 +2 TN, T4 +3 TN) hit harder but risk burnout. Spend a Hero Coin to Reroll and SAVE a failed cast!',
   },
   {
+    id: 'bounded-ac',
+    icon: '🛡️',
+    title: 'Bounded Armour Class (Cap 20) & Tactical Threats',
+    badge: 'Cap 20 • Overflow → HP',
+    summary:
+      'Permanent AC caps at 20 (up to 22 with temporary wards like Mirror Ward or Barkskin) so combat stays sharp and tactical at every level. Any AC over 20 automatically converts into +2 Max HP per point! At Lv 5+ and outer Rings, foes add Guard-Break (-2 AC), Backline Dark-Menders, Hexes (-2 Atk), and Shadow Torch-Snuffing.',
+  },
+  {
     id: 'bestiary-mastery',
     icon: '📖',
     title: 'Bestiary Mastery',

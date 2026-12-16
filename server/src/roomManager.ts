@@ -79,6 +79,7 @@ import {
   sellBackpackItem,
   spendHeroCoin,
   splitGoldAcrossParty,
+  syncHeroAcOverflowHp,
   syncPartyGoldTotal,
   tickDyingHero,
   transferGoldBetweenHeroes,
@@ -650,6 +651,10 @@ export class RoomManager {
 
   private prepareActiveHeroTurn(room: GameRoomState): void {
     normalizeHeroVitals(room.heroes);
+    const blessings = getActiveRealmBlessings(room.overland);
+    for (const h of room.heroes) {
+      syncHeroAcOverflowHp(h, blessings);
+    }
     const actor = room.turnOrder[room.activeTurnIndex];
     if (!actor || actor.side !== 'HERO') return;
     const hero = room.heroes.find((h) => h.id === actor.id);
@@ -2155,6 +2160,12 @@ export class RoomManager {
           realmBlessings: getActiveRealmBlessings(room.overland),
         });
         appendLog(room, ...events);
+        if (events.some((e) => e.snuffedTorch) && room.overland && (room.overland.supplies ?? 0) > 0) {
+          room.overland.supplies = Math.max(0, (room.overland.supplies ?? 0) - 1);
+          if (room.overland.supplies === 0) {
+            room.room.inTheDark = true;
+          }
+        }
         this.processZeroHpHeroes(room, enemy.name);
         hasClash = events.some(
           (e) =>

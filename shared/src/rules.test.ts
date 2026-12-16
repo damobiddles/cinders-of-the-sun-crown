@@ -58,13 +58,18 @@ import {
   getDangerRingFromHub,
   getDangerRingRewardMult,
   getEffectiveAC,
+  getHeroACBreakdown,
   MAGE_LEVEL_SPELLS,
   CLERIC_LEVEL_PRAYERS,
   normalizeHeroVitals,
+  PERMANENT_AC_CAP,
   pickSyncedBanter,
   restoreHeroSpells,
   runCompanionAiTurn,
+  runEnemyAiTurn,
+  syncHeroAcOverflowHp,
   syncHeroSpellbook,
+  TEMP_AC_CAP,
   getExpeditionStreakMeta,
   getHexDistance,
   getHeroAllAbilities,
@@ -2599,5 +2604,49 @@ describe('Four Zones & ICRPG Rules Engine', () => {
     mage.lostSpells = mage.abilities.filter((a) => !a.isFallback).map((a) => a.id);
     const aiEvents = runCompanionAiTurn({ hero: mage, heroes: [mage, cleric], enemies: [foe], roomTarget: 10, round: 1, rng: () => 0.8 });
     assert.ok(aiEvents.length >= 1, 'AI Mage steps forward and uses fallback strike when all spells are lost');
+  });
+
+  it('enforces ICRPG Bounded AC Cap (20 permanent / 22 temp), Overflow-to-HP, Guard-Break, Hexed, Backline Menders & tapered Lv 6+ HP', () => {
+    const tank = createHeroFromDraft({ name: 'Kaelen', classId: 'WARRIOR', bonusStat1: 'CON', bonusStat2: 'STR', isAiCompanion: false, startingLootId: 'bulwark_buckler' }, 'p1');
+    tank.zone = 'DEFENSIVE';
+    tank.stats.CON = 6;
+    tank.armorBonus = 4;
+    tank.loot.push({ id: 'plate_test', name: 'Test Plate', slot: 'ARMOR', description: '+5 AC', acBonus: 5 });
+
+    // Permanent AC caps at 20; overflow converts to +2 Max HP per point over 20
+    const brk = getHeroACBreakdown(tank);
+    assert.ok(brk.rawPermanentAc > PERMANENT_AC_CAP, 'Raw AC exceeds 20');
+    assert.equal(brk.cappedPermanentAc, PERMANENT_AC_CAP, 'Permanent AC capped at 20');
+    assert.equal(brk.overflowHpBonus, brk.overflowAc * 2, 'Overflow AC converts to +2 Max HP per point');
+    const baseMaxHp = tank.maxHp;
+    syncHeroAcOverflowHp(tank);
+    assert.equal(tank.maxHp, baseMaxHp + brk.overflowHpBonus, 'syncHeroAcOverflowHp adds overflow HP');
+    syncHeroAcOverflowHp(tank);
+    assert.equal(tank.maxHp, baseMaxHp + brk.overflowHpBonus, 'syncHeroAcOverflowHp is idempotent');
+
+    // Temporary wards can raise AC up to 22 max
+    tank.tempAcBonus = 5;
+    assert.equal(getEffectiveAC(tank), TEMP_AC_CAP, 'Temporary wards cap total AC at 22');
+
+    // Guard-Break reduces effective AC by -2 and ticks down cleanly
+    tank.tempAcBonus = 0;
+    tank.armorBreakRounds = 2;
+    assert.equal(getEffectiveAC(tank), PERMANENT_AC_CAP - 2, 'Guard-Break subtracts 2 AC');
+    tickHeroCombatStatuses(tank, 2);
+    assert.equal(tank.armorBreakRounds, 1, 'Guard-Break ticks down by 1 round');
+
+    // Tapered Lv 10 enemy HP avoids bullet-sponge bloat
+    const baseFoe = createEnemyFromBestiary('bone_knight');
+    const lv10Scaled = scaleEncounterForParty([baseFoe], 12, 10, 4, 2, 3);
+    assert.ok(lv10Scaled.enemies[0].maxHp < Math.round(baseFoe.maxHp * 10), 'Lv 10 HP stays bounded & non-spongey');
+
+    // Backline enemy caster Dark-Mends a wounded ally when unpressured
+    const shaman = createEnemyFromBestiary('goblin_shaman', Math.random, { zone: 'ENEMY_BACKLINE', attackKind: 'RANGED_SPELL', attackBonus: 5 });
+    const bruised = createEnemyFromBestiary('orc_brute', Math.random, { zone: 'ENEMY_FRONTLINE' });
+    bruised.hp = Math.floor(bruised.maxHp * 0.4);
+    const beforeHp = bruised.hp;
+    const enemyEvts = runEnemyAiTurn({ enemy: shaman, heroes: [tank], allEnemies: [shaman, bruised], round: 1, rng: () => 0.1 });
+    assert.ok(bruised.hp > beforeHp, 'Backline caster Dark-Mends wounded ally');
+    assert.ok(enemyEvts.some((e) => e.summary.includes('Dark Mend')));
   });
 });

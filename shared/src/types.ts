@@ -246,6 +246,12 @@ export interface Hero {
   bleedRounds?: number;
   poisonRounds?: number;
   webbedRounds?: number;
+  /** Guard-Broken by a heavy foe (-2 AC for remaining rounds) */
+  armorBreakRounds?: number;
+  /** Hexed by an enemy caster (-2 on d20 rolls for remaining rounds) */
+  hexedPenaltyRounds?: number;
+  /** Tracked bonus Max HP currently applied from AC overflow above the permanent cap (20) */
+  appliedAcOverflowHp?: number;
   lastAttempt: LastAttemptInfo | null;
 }
 
@@ -354,6 +360,8 @@ export interface CombatEvent {
   spellLost?: boolean;
   /** True when a Hero Coin Reroll rescued a burned-out spell/prayer */
   spellRescued?: boolean;
+  /** True when a Shadow/Undead elite snuffed 1 Party Torch on hit */
+  snuffedTorch?: boolean;
   abilityName?: string;
   targetSnapshot?: {
     id: string;
