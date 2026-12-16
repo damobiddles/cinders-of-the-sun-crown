@@ -649,9 +649,38 @@ class SoundEngine {
   /** Pure, natural voice playback — zero ghost/reverb filter */
   playGhostVoice(url: string, volume = 0.62): void {
     if (this.muted || !this.unlocked) return;
+    // Stop any currently playing ambient or patron voice line so voices never overlap
+    if (this.tavernVoiceTimer) {
+      clearTimeout(this.tavernVoiceTimer);
+      this.tavernVoiceTimer = null;
+    }
+    if (this.tavernVoiceAudio) {
+      this.tavernVoiceAudio.pause();
+      this.tavernVoiceAudio.onended = null;
+      this.tavernVoiceAudio.onerror = null;
+      this.tavernVoiceAudio = null;
+    }
     const audio = new Audio(url);
     audio.volume = Math.max(0, Math.min(1, volume));
-    void audio.play().catch(() => {});
+    audio.onended = () => {
+      if (this.tavernVoiceAudio === audio) this.tavernVoiceAudio = null;
+      if (this.tavernActive && this.tavernVoicePool !== 'NONE') {
+        this.scheduleNextTavernVoice(false);
+      }
+    };
+    audio.onerror = () => {
+      if (this.tavernVoiceAudio === audio) this.tavernVoiceAudio = null;
+      if (this.tavernActive && this.tavernVoicePool !== 'NONE') {
+        this.scheduleNextTavernVoice(false);
+      }
+    };
+    this.tavernVoiceAudio = audio;
+    void audio.play().catch(() => {
+      if (this.tavernVoiceAudio === audio) this.tavernVoiceAudio = null;
+      if (this.tavernActive && this.tavernVoicePool !== 'NONE') {
+        this.scheduleNextTavernVoice(false);
+      }
+    });
   }
 
   getTavernTrackTitle(): string {

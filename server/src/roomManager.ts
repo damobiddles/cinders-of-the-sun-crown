@@ -3472,8 +3472,16 @@ export class RoomManager {
     }
     room.partyGold = charge.totalRemaining;
     for (const h of room.heroes) {
+      if (h.isDead) continue;
+      h.hp = h.maxHp;
+      h.dyingTimer = null;
+      h.isUnconscious = false;
+      h.bleedRounds = 0;
+      h.poisonRounds = 0;
+      h.webbedRounds = 0;
       h.heroCoins = Math.min(3, h.heroCoins + 1);
     }
+    cleanseHeroAilments(room.heroes);
     appendLog(room, {
       id: uid('evt'),
       timestamp: Date.now(),
@@ -3481,7 +3489,7 @@ export class RoomManager {
       actorName: 'The Crooked Raven',
       actorSide: 'GM',
       summary:
-        'Stefan, Banjo, Mellion, Liblo, Stink & Kagool raise a spectral toast! Every hero gains +1 Hero Coin (-15g)!',
+        'Xian, Stephan, Banjo, Mellion, Liblo, Stink & the whole Crooked Raven raise a glass! Full HP restored, ailments cleansed & +1 Hero Coin for every character (-15g)!',
     });
     saveCampaignToDisk(room);
     return { ok: true, room };

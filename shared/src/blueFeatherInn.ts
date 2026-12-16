@@ -333,8 +333,8 @@ export function playGhostDiceGame(params: {
   const { ghostId, hero, wager, partyGold } = params;
   const rng = params.rng ?? defaultRng;
 
-  if (wager !== 10 && wager !== 25) {
-    return { ok: false, reason: 'Wager must be 10g or 25g.' };
+  if (wager !== 5 && wager !== 10 && wager !== 25) {
+    return { ok: false, reason: 'Wager must be 5g, 10g, or 25g.' };
   }
   if (partyGold < wager) {
     return { ok: false, reason: `Need ${wager}g to wager (have ${partyGold}g).` };

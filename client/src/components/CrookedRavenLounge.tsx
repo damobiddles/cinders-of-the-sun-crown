@@ -82,10 +82,39 @@ export const CrookedRavenLounge: React.FC<Props> = ({
   const [trackTitle, setTrackTitle] = useState<string>(() => soundEngine.getTavernTrackTitle());
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const prevDiceLineRef = useRef<string | undefined>(undefined);
   const selectedHero = heroes.find((h) => h.id === selectedHeroId) ?? heroes[0];
   const latestDiceLine = [...recentLog]
     .reverse()
     .find((line) => line.includes('Dice') || line.includes('2d6') || line.includes('wager') || line.includes('Liblo'));
+
+  const showToast = (msg: string) => {
+    setToastNote(msg);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => {
+      setToastNote(null);
+      toastTimerRef.current = null;
+    }, 4800);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
+  }, []);
+
+  // Celebrate new 2d6 Dice results with audio + toast feedback
+  useEffect(() => {
+    if (!latestDiceLine) return;
+    if (prevDiceLineRef.current !== undefined && prevDiceLineRef.current !== latestDiceLine) {
+      if (latestDiceLine.includes('wins') || latestDiceLine.includes('WIN')) {
+        soundEngine.playLoot();
+      }
+      showToast(latestDiceLine);
+    }
+    prevDiceLineRef.current = latestDiceLine;
+  }, [latestDiceLine]);
 
   // Start ambient tavern music + random unattributed natural voice chatter on mount
   useEffect(() => {
@@ -219,30 +248,10 @@ export const CrookedRavenLounge: React.FC<Props> = ({
         overflow: 'hidden',
       }}
     >
-      {/* Full-Bleed Tavern Artwork (Static Fallback & Poster) */}
-      <img
-        src={bgSrc}
-        alt="The Crooked Raven Tavern"
-        onError={() => {
-          if (bgSrc !== '/assets/art/crooked-raven.webp') {
-            setBgSrc('/assets/art/crooked-raven.webp');
-          }
-        }}
-        style={{
-          position: 'absolute',
-          inset: 0,
-          width: '100%',
-          height: '100%',
-          objectFit: 'cover',
-          filter: 'brightness(0.84) saturate(1.06)',
-        }}
-      />
-
-      {/* Living Ambient Tavern Video Loop (muted, faststart, iPad Safari playsInline) */}
-      {!prefersReducedMotion && !videoFailed && (
+      {/* Living Ambient Tavern Video Loop (with static fallback only if reduced-motion or video error) */}
+      {!prefersReducedMotion && !videoFailed ? (
         <video
           src="/assets/art/crooked-raven-loop.mp4"
-          poster={bgSrc}
           autoPlay
           loop
           muted
@@ -256,6 +265,24 @@ export const CrookedRavenLounge: React.FC<Props> = ({
             height: '100%',
             objectFit: 'cover',
             pointerEvents: 'none',
+            filter: 'brightness(0.84) saturate(1.06)',
+          }}
+        />
+      ) : (
+        <img
+          src={bgSrc}
+          alt="The Crooked Raven Tavern"
+          onError={() => {
+            if (bgSrc !== '/assets/art/crooked-raven.webp') {
+              setBgSrc('/assets/art/crooked-raven.webp');
+            }
+          }}
+          style={{
+            position: 'absolute',
+            inset: 0,
+            width: '100%',
+            height: '100%',
+            objectFit: 'cover',
             filter: 'brightness(0.84) saturate(1.06)',
           }}
         />
@@ -352,6 +379,35 @@ export const CrookedRavenLounge: React.FC<Props> = ({
           </button>
         </div>
       </div>
+
+      {/* Floating Celebratory Tavern Feedback Toast (Buy a Round, Dice Wins, Quests, Memorial Toasts) */}
+      {toastNote && (
+        <div
+          role="status"
+          aria-live="polite"
+          style={{
+            position: 'absolute',
+            top: 96,
+            left: '50%',
+            transform: 'translateX(-50%)',
+            zIndex: 8,
+            maxWidth: 'min(560px, calc(100vw - 32px))',
+            padding: '10px 18px',
+            borderRadius: 12,
+            background: 'linear-gradient(135deg, rgba(16, 20, 32, 0.95), rgba(38, 28, 16, 0.94))',
+            border: '1px solid rgba(250, 204, 21, 0.65)',
+            boxShadow: '0 12px 32px rgba(0, 0, 0, 0.7), 0 0 18px rgba(250, 204, 21, 0.2)',
+            color: '#fef08a',
+            fontSize: '0.86rem',
+            fontWeight: 700,
+            textAlign: 'center',
+            pointerEvents: 'none',
+            animation: 'barkSlideUp 0.25s ease-out both',
+          }}
+        >
+          {toastNote}
+        </div>
+      )}
 
       {/* Compact Floating Corner Drawer: 2d6 Tavern Dice */}
       {drawer === 'DICE' && (
@@ -635,7 +691,7 @@ export const CrookedRavenLounge: React.FC<Props> = ({
                     style={{ padding: '4px 8px', fontSize: '0.7rem', minHeight: 28, whiteSpace: 'nowrap' }}
                     onClick={() => {
                       soundEngine.playChoir();
-                      setToastNote(`The tavern raises a glass to ${m.heroName}. May their cinder never fade.`);
+                      showToast(`🍺 The tavern raises a glass to ${m.heroName}. May their cinder never fade.`);
                     }}
                   >
                     🍺 Toast
@@ -698,8 +754,13 @@ export const CrookedRavenLounge: React.FC<Props> = ({
           type="button"
           className="btn"
           disabled={partyGold < 15}
-          title="Buy a round for the tavern (15g) — restores party HP & cleanses ailments!"
-          onClick={onBuyGhostRound}
+          title="Buy a round for the tavern (15g) — Full HP, cleanses Wild Ailments & +1 Hero Coin for everyone!"
+          onClick={() => {
+            soundEngine.playHeroCoin();
+            soundEngine.playChoir();
+            showToast('🍺 Round bought (-15g)! Full HP restored, ailments cleansed & +1 Hero Coin for every character!');
+            onBuyGhostRound();
+          }}
         >
           <Beer size={15} /> Buy a Round (15g)
         </button>
