@@ -493,7 +493,7 @@ export default function App() {
         const latestHistorical = nextRoom.combatLog[nextRoom.combatLog.length - 1];
         lastSeenEventIdRef.current = latestHistorical?.id ?? null;
         seenFinalBlowIdRef.current =
-          nextRoom.combatLog.slice(-5).find((e) => e.isFinalBlow)?.id ?? null;
+          [...nextRoom.combatLog].reverse().find((e) => e.isFinalBlow)?.id ?? null;
         seenVictoryIdRef.current = nextRoom.lastVictorySummary?.id ?? null;
         lastRoundRef.current = nextRoom.room.round;
         prevPhaseRef.current = nextRoom.phase;
@@ -514,10 +514,14 @@ export default function App() {
         return;
       }
 
-      // Preserve Final Blow clash even after phase transitions out of COMBAT (scan last 16 events so victory/loot logs never push it out!)
-      const recentFinalBlow = nextRoom.combatLog
-        .slice(-16)
-        .find((e) => e.isFinalBlow && e.id !== seenFinalBlowIdRef.current);
+      // Preserve Final Blow clash only when transitioning out of or inside COMBAT (never replay historical Final Blows on Overland/Town!)
+      const inOrLeavingCombat = prevPhaseRef.current === 'COMBAT' || nextRoom.phase === 'COMBAT';
+      const recentFinalBlow = inOrLeavingCombat
+        ? [...nextRoom.combatLog]
+            .slice(-16)
+            .reverse()
+            .find((e) => e.isFinalBlow && e.id !== seenFinalBlowIdRef.current)
+        : undefined;
       if (recentFinalBlow) {
         seenFinalBlowIdRef.current = recentFinalBlow.id;
         setDuelQueue((prev) =>
