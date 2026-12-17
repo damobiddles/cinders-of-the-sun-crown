@@ -1715,7 +1715,7 @@ export const OverlandMap: React.FC<Props> = React.memo(({
                     style={{ width: 20, height: 20, borderRadius: '50%', objectFit: 'cover' }}
                   />
                   <strong>{h.name}</strong>
-                  <span>Lv{h.level}</span>
+                  <span>Tier {h.milestonesEarned ?? Math.max(0, Math.min(4, Math.floor(((h.level ?? 1) - 1) / 2)))}</span>
                   <span style={{ color: '#fca5a5' }}>{h.hp}/{h.maxHp}</span>
                   {pendingPerkLvl && onOpenPerkHero && (
                     <button
@@ -1724,7 +1724,7 @@ export const OverlandMap: React.FC<Props> = React.memo(({
                       onClick={() => onOpenPerkHero(h.id)}
                       style={{ padding: '2px 7px', fontSize: '0.68rem', minHeight: 24 }}
                     >
-                      ✨ Lv{pendingPerkLvl} Perk!
+                      ✨ Tier {Math.max(1, Math.min(4, Math.floor(pendingPerkLvl / 2)))} Perk!
                     </button>
                   )}
                 </div>
@@ -1775,7 +1775,7 @@ export const OverlandMap: React.FC<Props> = React.memo(({
                 }}
               >
                 {d.cleared ? '✓ ' : '• '}
-                {d.name} (Lv{d.recommendedLevel}+)
+                {d.name} (Tier {Math.min(4, d.recommendedLevel)})
               </div>
             ))}
           </div>

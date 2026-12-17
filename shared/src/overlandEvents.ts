@@ -304,8 +304,8 @@ export function scoutWildHex(params: {
   revealFn(overland.currentHexId, (success ? 2 : 1) + blessings.scoutBonusRadius);
 
   const summary = success
-    ? `${scout?.name ?? 'Scout'} surveys the ridge (d20 ${roll}+${bonus}=${total} vs TN 11): 2-hex radius charted & camp secured against night ambushes (+15 XP)!`
-    : `${scout?.name ?? 'Scout'} checks the perimeter (d20 ${roll}+${bonus}=${total} vs TN 11): local tracks spotted & camp secured (+5 XP).`;
+    ? `${scout?.name ?? 'Scout'} surveys the ridge (d20 ${roll}+${bonus}=${total} vs TN 11): 2-hex radius charted & camp secured against night ambushes!`
+    : `${scout?.name ?? 'Scout'} checks the perimeter (d20 ${roll}+${bonus}=${total} vs TN 11): local tracks spotted & camp secured.`;
 
   overland.overlandLog.push(summary);
   return { ok: true, success, xpGain: success ? 15 : 5, summary };
@@ -915,7 +915,7 @@ export function rollOverlandD100(params: {
         isAmbush: false,
         xpGain: 15,
         goldGain: strayGold,
-        summary: `[d100=${roll}] ${flavor} You spot a weathered coin-pouch along the verge (+${strayGold}g, +15 XP).`,
+        summary: `[d100=${roll}] ${flavor} You spot a weathered coin-pouch along the verge (+${strayGold}g).`,
         pendingEvent: null,
       };
     }
@@ -929,7 +929,7 @@ export function rollOverlandD100(params: {
         isAmbush: false,
         xpGain: 18,
         goldGain: 0,
-        summary: `[d100=${roll}] ${flavor} Wild tonic-herbs restore +2 HP to the party (+18 XP).`,
+        summary: `[d100=${roll}] ${flavor} Wild tonic-herbs restore +2 HP to the party.`,
         pendingEvent: null,
       };
     }
@@ -939,7 +939,7 @@ export function rollOverlandD100(params: {
       isAmbush: false,
       xpGain: 15,
       goldGain: 0,
-      summary: `[d100=${roll}] ${flavor} (+15 XP).`,
+      summary: `[d100=${roll}] ${flavor}`,
       pendingEvent: null,
     };
   }
@@ -1053,7 +1053,7 @@ export function rollOverlandD100(params: {
         isAmbush: false,
         xpGain: 25,
         goldGain: 0,
-        summary: `[d100=${roll}] ${hazardText} (+25 XP).${ailmentNote}`,
+        summary: `[d100=${roll}] ${hazardText}.${ailmentNote}`,
         pendingEvent: null,
       };
     }

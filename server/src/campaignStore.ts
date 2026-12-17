@@ -161,37 +161,3 @@ export function loadCampaignFromDisk(roomCode: string): GameRoomState | null {
     return null;
   }
 }
-
-export function listSavedCampaigns(): SavedCampaignMeta[] {
-  ensureDir();
-  const files = fs.readdirSync(DATA_DIR).filter((f) => f.endsWith('.json'));
-  const out: SavedCampaignMeta[] = [];
-  for (const file of files) {
-    try {
-      const state = JSON.parse(
-        fs.readFileSync(path.join(DATA_DIR, file), 'utf8')
-      ) as GameRoomState;
-      const avgLevel =
-        state.heroes.length > 0
-          ? Math.round(
-              state.heroes.reduce((s, h) => s + (h.level ?? 1), 0) / state.heroes.length
-            )
-          : 1;
-      const clearedDungeons = state.overland
-        ? Object.values(state.overland.dungeons).filter((d) => d.cleared).length
-        : 0;
-      const stat = fs.statSync(path.join(DATA_DIR, file));
-      out.push({
-        roomCode: state.roomCode,
-        partySummary: state.heroes.map((h) => `${h.name} (Tier ${h.milestonesEarned ?? 0})`).join(', '),
-        avgLevel,
-        gold: state.partyGold ?? 0,
-        clearedDungeons,
-        savedAt: stat.mtime.toISOString(),
-      });
-    } catch {
-      // skip corrupt file
-    }
-  }
-  return out.sort((a, b) => b.savedAt.localeCompare(a.savedAt));
-}

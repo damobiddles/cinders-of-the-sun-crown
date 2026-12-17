@@ -950,33 +950,6 @@ export const TownHubModal: React.FC<Props> = ({
 
         {!inCrookedRaven && (tab === 'MERCHANT' || tab === 'WIZARD') && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-            {heroes.some((h) => (h.scars?.length ?? 0) > 0) && onCleanseScar && (
-              <div className="parchment-card" style={{ padding: 16, borderColor: 'rgba(196, 181, 253, 0.5)' }}>
-                <strong style={{ color: '#e9d5ff' }}>Altar of Restoration — Cleanse Battle Scars</strong>
-                <div style={{ fontSize: '0.82rem', color: '#cbd5e1', marginBottom: 10 }}>
-                  Purify permanent Battle Scars (50g × Hero Level) to restore +1 Max HP per scar cleansed.
-                </div>
-                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                  {heroes
-                    .filter((h) => (h.scars?.length ?? 0) > 0)
-                    .map((h) => {
-                      const cost = 50 * Math.max(1, h.level ?? 1);
-                      return (
-                        <button
-                          key={h.id}
-                          type="button"
-                          className="btn btn-gold"
-                          disabled={(h.gold ?? 0) < cost}
-                          onClick={() => onCleanseScar(h.id)}
-                        >
-                          ☀ Cleanse {h.name}'s Scar ({h.scars!.length} left) — {cost}g
-                        </button>
-                      );
-                    })}
-                </div>
-              </div>
-            )}
-
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 10 }}>
               {filteredItems.map((item) => (
                 <div key={item.id} className="parchment-card" style={{ padding: 12, display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 8 }}>

@@ -1147,6 +1147,45 @@ export default function App() {
   };
 
   const handleLeaveRoom = () => {
+    // Flush latest hero & campaign snapshot immediately so leaving within 800ms never drops localStorage progress
+    if (room && playerId) {
+      const myHeroes = room.heroes.filter(
+        (h) => !h.isAiCompanion && (h.ownerPlayerId === playerId || h.originalOwnerPlayerId === playerId)
+      );
+      for (const h of myHeroes) upsertMyHero(h);
+      const existing = loadMyCampaigns().find((c) => c.roomCode === room.roomCode);
+      if (existing) {
+        const isRoomHost = Boolean(room.players.find((p) => p.playerId === playerId)?.isHost);
+        const totalGold =
+          room.heroes.length > 0
+            ? room.heroes.reduce((sum, h) => sum + (h.gold ?? 0), 0)
+            : existing.gold;
+        const allDungeons = Object.values(room.overland?.dungeons ?? {});
+        const megaIds = new Set(['mor_kael', 'vael_rime']);
+        const standardDungeons = allDungeons.filter((d) => !megaIds.has(d.id));
+        const megaDungeons = allDungeons.filter((d) => megaIds.has(d.id));
+        upsertMyCampaign({
+          ...existing,
+          tableName: existing.tableName || room.tableName,
+          role: isRoomHost ? 'HOST' : existing.role ?? 'GUEST',
+          partySummary:
+            room.heroes.length > 0
+              ? room.heroes.map((h) => `${h.name} (Tier ${getHeroMilestoneTier(h)})`).join(', ')
+              : existing.partySummary,
+          avgLevel:
+            room.heroes.length > 0
+              ? Math.round(room.heroes.reduce((sum, h) => sum + getHeroMilestoneTier(h), 0) / room.heroes.length)
+              : existing.avgLevel,
+          gold: totalGold,
+          clearedDungeons: standardDungeons.filter((d) => d.cleared).length,
+          clearedMegaDungeons: megaDungeons.filter((d) => d.cleared).length,
+          totalDungeons: standardDungeons.length || 6,
+          totalMegaDungeons: megaDungeons.length || 2,
+          savedAt: new Date().toISOString(),
+          snapshot: isRoomHost ? buildCompactCampaignSnapshot(room) : existing.snapshot,
+        });
+      }
+    }
     getSocket().emit('room:leave', () => {});
     sessionStorage.removeItem('fz_roomCode');
     sessionStorage.removeItem('fz_playerId');
