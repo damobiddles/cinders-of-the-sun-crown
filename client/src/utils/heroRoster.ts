@@ -133,6 +133,9 @@ export interface PrivateSavedCampaign {
   avgLevel: number;
   gold: number;
   clearedDungeons: number;
+  clearedMegaDungeons?: number;
+  totalDungeons?: number;
+  totalMegaDungeons?: number;
   savedAt: string;
   /** Portable full campaign snapshot stored privately on the host's device so saves survive Render redeploys */
   snapshot?: GameRoomState;

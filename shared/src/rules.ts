@@ -801,7 +801,7 @@ function getAbilityGearAttackBonus(hero: Hero, kind: AbilityKind): number {
   return gear + perkAtk + synergyAtk - ashPenalty;
 }
 
-function getHeroEffortBonus(
+export function getHeroEffortBonus(
   hero: Hero,
   kind: AbilityKind,
   realmBlessings?: ActiveRealmBlessings
@@ -1238,13 +1238,17 @@ export function resolveHeroAbility(params: {
     }
     const ally = heroes.find((h) => h.id === targetId);
     if (!ally) return { ok: false, reason: 'Select an ally to heal.' };
+    if (ally.isDead) {
+      return { ok: false, reason: `${ally.name} has already crossed through the veil of death.` };
+    }
 
     hero.actionRemaining -= 1;
     hero.momentumActive = false;
     if (!isRtc && ability.cooldownMax > 0) ability.cooldownRemaining = ability.cooldownMax;
 
     const d20 = rollDie(20, rng);
-    const isCrit = d20 >= getHeroCritThreshold(hero);
+    if (d20 === 20) hero.nat20Count = (hero.nat20Count ?? 0) + 1;
+    const isCrit = d20 >= getHeroCritThreshold(hero, realmBlessings);
     const total = d20 + statBonus;
     const isHit = isCrit || (d20 !== 1 && total >= tn);
 
@@ -1285,18 +1289,19 @@ export function resolveHeroAbility(params: {
 
     const effDie: EffortDie = isCrit ? 12 : ability.effortDie;
     const effortRoll = rollDie(effDie, rng);
+    // Cleric Mastery II (Elemental Vessel, 40 Nat 20s): WIS Prayers & Heals echo +3 HP!
+    const vesselBonus =
+      hero.classId === 'CLERIC' && getHeroMasteryInfo(hero).tier >= 2 && ability.stat === 'WIS' ? 3 : 0;
     const healAmount = Math.max(
       1,
       effortRoll +
         getHeroStat(hero, ability.stat) +
         (ability.bonusDamage ?? 0) +
-        getHeroEffortBonus(hero, ability.kind) -
+        getHeroEffortBonus(hero, ability.kind, realmBlessings) +
+        vesselBonus -
         (terrain === 'WITCHMOOR' ? 1 : 0)
     );
     const wasDying = ally.hp <= 0 || Boolean(ally.isUnconscious);
-    if (ally.isDead) {
-      return { ok: false, reason: `${ally.name} has already crossed through the veil of death.` };
-    }
     if (ability.cleansesAilments && ally.ailments?.length) {
       ally.ailments = [];
     }
@@ -1306,6 +1311,7 @@ export function resolveHeroAbility(params: {
     if (wasDying && ally.hp > 0) {
       ally.dyingTimer = null;
       ally.isUnconscious = false;
+      ally.isStabilized = false;
     }
     if (isCrit && hero.heroCoins < MAX_HERO_COINS) {
       hero.heroCoins += 1;
@@ -2921,7 +2927,7 @@ export function resolveEnemyAttack(params: {
   const hasBaseIntactArmor = !targetHero.crackedArmor && targetHero.armorBonus > 0;
   const wouldDropToZero = targetHero.hp > 0 && targetHero.hp - dmg <= 0;
 
-  if (wouldDropToZero && equippedArmorLootIdx >= 0) {
+  if (wouldDropToZero && equippedArmorLootIdx >= 0 && targetHero.hp - dmg > -20) {
     const candidate = targetHero.loot[equippedArmorLootIdx];
     if (candidate.reinforced && !targetHero.crackedArmor) {
       // Reinforced armor cracks first instead of shattering permanently!
@@ -2931,6 +2937,7 @@ export function resolveEnemyAttack(params: {
     } else {
       // Permanently shatter the equipped Shield/Armor item to absorb the lethal blow and survive at 1 HP!
       const [sacrificed] = targetHero.loot.splice(equippedArmorLootIdx, 1);
+      removeItemMaxHp(targetHero, sacrificed);
       targetHero.hp = 1;
       traitNotes.push(`💥 SACRIFICED ${sacrificed.name} (DESTROYED!) — SURVIVED AT 1 HP!`);
     }
@@ -2956,17 +2963,21 @@ export function resolveEnemyAttack(params: {
   }
 
   // ICRPG Master Edition Permanent Gear Destruction (p. 109): Nat 20 Crit or Massive Damage (20+) by Corrosive/Armored/Undead/Boss shatters equipped armor!
-  const canSunderGear =
-    traits.includes('CORROSIVE') ||
-    enemy.affix === 'ARMORED' ||
-    enemy.family === 'UNDEAD' ||
-    Boolean(enemy.isBoss) ||
-    Boolean(enemy.chunks?.some((c) => !c.destroyed && c.effect === 'SUNDER_CLAW'));
+  // If a Boss has a SUNDER_CLAW chunk, breaking that chunk explicitly disables its Gear Sunder power.
+  const hasSunderClawChunk = Boolean(enemy.chunks?.some((c) => c.effect === 'SUNDER_CLAW'));
+  const activeSunderClaw = Boolean(enemy.chunks?.some((c) => !c.destroyed && c.effect === 'SUNDER_CLAW'));
+  const canSunderGear = hasSunderClawChunk
+    ? activeSunderClaw
+    : traits.includes('CORROSIVE') ||
+      enemy.affix === 'ARMORED' ||
+      enemy.family === 'UNDEAD' ||
+      Boolean(enemy.isBoss);
   if (targetHero.hp > 0 && canSunderGear) {
     if ((isCrit || dmg >= 20) && targetHero.loot.some((i) => i.slot === 'ARMOR' || (i.acBonus ?? 0) > 0)) {
       const shatterIdx = targetHero.loot.findIndex((i) => i.slot === 'ARMOR' || (i.acBonus ?? 0) > 0);
       if (shatterIdx >= 0) {
         const [broken] = targetHero.loot.splice(shatterIdx, 1);
+        removeItemMaxHp(targetHero, broken);
         traitNotes.push(`💥 GEAR SHATTERED! ${enemy.name} permanently destroys ${broken.name}!`);
       }
     } else if (total >= ac + 4) {
@@ -2987,7 +2998,7 @@ export function resolveEnemyAttack(params: {
     targetHero.webbedRounds = Math.max(targetHero.webbedRounds ?? 0, 1);
     traitNotes.push('Webbed');
   }
-  if (traits.includes('LIFE_DRAIN')) {
+  if (traits.includes('LIFE_DRAIN') && enemy.hp > 0) {
     const drained = Math.max(2, Math.floor(dmg / 2));
     const before = enemy.hp;
     enemy.hp = Math.min(enemy.maxHp, enemy.hp + drained);
@@ -3121,8 +3132,10 @@ function canEquipInSlot(hero: Hero, slot: LootCard['slot']): boolean {
 
 function addItemMaxHp(hero: Hero, item: LootCard): void {
   if (item.maxHpBonus) {
-    hero.maxHp += item.maxHpBonus;
-    hero.hp += item.maxHpBonus;
+    const prevMax = hero.maxHp;
+    hero.maxHp = Math.min(MAX_HERO_HP_CAP, hero.maxHp + item.maxHpBonus);
+    const delta = hero.maxHp - prevMax;
+    if (delta > 0) hero.hp = Math.min(hero.maxHp, hero.hp + delta);
   }
 }
 
@@ -3141,6 +3154,15 @@ export function addPotionToHero(
   rng: RngFn = defaultRng
 ): { ok: true; potion: PotionItem } | { ok: false; reason: string } {
   if (!hero.potions) hero.potions = [];
+  if (hero.potions.length === 0) {
+    const usage = getHeroSlotUsage(hero);
+    if (usage.equippedUsed >= usage.equippedMax) {
+      return {
+        ok: false,
+        reason: `${hero.name}'s Equipped Slots are full (${usage.equippedUsed}/${usage.equippedMax}). Stow an item or spell before carrying a potion pouch!`,
+      };
+    }
+  }
   if (hero.potions.length >= MAX_HERO_POTIONS) {
     return {
       ok: false,
@@ -3343,6 +3365,9 @@ export function drinkHeroPotion(
   inCombat: boolean,
   targetHero?: Hero | null
 ): { ok: true; potion: PotionItem; healed: number; cleansed: number; revived: boolean; summary: string } | { ok: false; reason: string } {
+  if (hero.isDead || hero.hp <= 0 || hero.isUnconscious || hero.dyingTimer !== null) {
+    return { ok: false, reason: `${hero.name} is incapacitated and cannot drink or pour a potion.` };
+  }
   if (!hero.potions || hero.potions.length === 0) {
     return { ok: false, reason: `${hero.name} has no potions in their backpack.` };
   }
@@ -3368,6 +3393,7 @@ export function drinkHeroPotion(
   recipient.hp = Math.min(recipient.maxHp, beforeHp + potion.healAmount);
   recipient.dyingTimer = null;
   recipient.isUnconscious = false;
+  recipient.isStabilized = false;
   const healed = recipient.hp - beforeHp;
   let cleansed = 0;
   if (potion.cleansesAilments && recipient.ailments && recipient.ailments.length > 0) {

@@ -53,26 +53,62 @@ function ensureDir(): void {
 }
 
 const pendingSaveTimers = new Map<string, NodeJS.Timeout>();
+const pendingSaveRooms = new Map<string, GameRoomState>();
+
+function sanitizeRoomCode(roomCode: string): string {
+  return String(roomCode ?? '').toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+}
 
 export function saveCampaignToDisk(room: GameRoomState): void {
   if (room.mode !== 'CAMPAIGN') return;
-  const code = room.roomCode;
+  const code = sanitizeRoomCode(room.roomCode);
+  if (!code) return;
   const existing = pendingSaveTimers.get(code);
   if (existing) clearTimeout(existing);
-  // Debounced async compact JSON write so button presses never block on disk I/O
+  pendingSaveRooms.set(code, room);
+  // Debounced async atomic JSON write so button presses never block on disk I/O
   const timer = setTimeout(() => {
     pendingSaveTimers.delete(code);
+    const snapshot = pendingSaveRooms.get(code) ?? room;
+    pendingSaveRooms.delete(code);
     ensureDir();
     const filePath = path.join(DATA_DIR, `${code}.json`);
-    const payload = JSON.stringify({ ...room, _schemaVersion: MASTER_EDITION_SCHEMA_VERSION });
-    void fs.promises.writeFile(filePath, payload, 'utf8').catch(() => {});
+    const tmpPath = `${filePath}.tmp`;
+    const payload = JSON.stringify({ ...snapshot, _schemaVersion: MASTER_EDITION_SCHEMA_VERSION });
+    void fs.promises
+      .writeFile(tmpPath, payload, 'utf8')
+      .then(() => fs.promises.rename(tmpPath, filePath))
+      .catch(() => {});
   }, 450);
   pendingSaveTimers.set(code, timer);
 }
 
+export function flushPendingSavesSync(): void {
+  if (pendingSaveTimers.size === 0) return;
+  ensureDir();
+  for (const [code, timer] of pendingSaveTimers.entries()) {
+    clearTimeout(timer);
+    const snapshot = pendingSaveRooms.get(code);
+    if (!snapshot) continue;
+    try {
+      const filePath = path.join(DATA_DIR, `${code}.json`);
+      const tmpPath = `${filePath}.tmp`;
+      const payload = JSON.stringify({ ...snapshot, _schemaVersion: MASTER_EDITION_SCHEMA_VERSION });
+      fs.writeFileSync(tmpPath, payload, 'utf8');
+      fs.renameSync(tmpPath, filePath);
+    } catch {
+      // ignore flush error on shutdown
+    }
+  }
+  pendingSaveTimers.clear();
+  pendingSaveRooms.clear();
+}
+
 export function loadCampaignFromDisk(roomCode: string): GameRoomState | null {
   ensureDir();
-  const filePath = path.join(DATA_DIR, `${roomCode.toUpperCase()}.json`);
+  const safeCode = sanitizeRoomCode(roomCode);
+  if (!safeCode) return null;
+  const filePath = path.join(DATA_DIR, `${safeCode}.json`);
   if (!fs.existsSync(filePath)) return null;
   try {
     const raw = fs.readFileSync(filePath, 'utf8');

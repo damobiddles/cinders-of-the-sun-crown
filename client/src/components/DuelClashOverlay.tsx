@@ -209,18 +209,6 @@ export const DuelClashOverlay: React.FC<Props> = ({
   }, [stage, canContinue, isFinalBlow, canOfferHeroCoinReroll, timing.autoContinue, triggerContinue]);
 
   const primaryTargetId = event.targetId ?? event.targetIds?.[0];
-  if (!primaryTargetId || (event.actorSide !== 'HERO' && event.actorSide !== 'ENEMY')) {
-    return null;
-  }
-  if (
-    event.vfxKind === 'HEAL_PRAYER' ||
-    event.vfxKind === 'MOVE' ||
-    event.vfxKind === 'RECOVERY' ||
-    event.vfxKind === 'HAZARD'
-  ) {
-    return null;
-  }
-
   const isHeroAttack = event.actorSide === 'HERO';
   const heroAttacker = isHeroAttack ? heroes.find((h) => h.id === event.actorId) : null;
   const enemyTarget = isHeroAttack
@@ -229,8 +217,24 @@ export const DuelClashOverlay: React.FC<Props> = ({
   const enemyAttacker = !isHeroAttack ? enemies.find((e) => e.id === event.actorId) : null;
   const heroTarget = !isHeroAttack ? heroes.find((h) => h.id === primaryTargetId) : null;
 
-  if (isHeroAttack && (!heroAttacker || !enemyTarget)) return null;
-  if (!isHeroAttack && (!enemyAttacker || !heroTarget)) return null;
+  const isRenderableClash =
+    Boolean(primaryTargetId) &&
+    (event.actorSide === 'HERO' || event.actorSide === 'ENEMY') &&
+    event.vfxKind !== 'HEAL_PRAYER' &&
+    event.vfxKind !== 'MOVE' &&
+    event.vfxKind !== 'RECOVERY' &&
+    event.vfxKind !== 'HAZARD' &&
+    (isHeroAttack ? Boolean(heroAttacker && enemyTarget) : Boolean(enemyAttacker && heroTarget));
+
+  useEffect(() => {
+    if (!isRenderableClash) {
+      triggerContinue();
+    }
+  }, [isRenderableClash, triggerContinue]);
+
+  if (!isRenderableClash) {
+    return null;
+  }
 
   const leftName = isHeroAttack ? heroAttacker!.name : enemyAttacker!.name;
   const leftSrc = isHeroAttack

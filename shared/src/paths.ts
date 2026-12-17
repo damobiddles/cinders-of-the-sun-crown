@@ -950,8 +950,10 @@ export function socketPathItemOnHero(
   hero.pathItems.push(copy);
 
   if (item.maxHpBonus) {
-    hero.maxHp += item.maxHpBonus;
-    hero.hp += item.maxHpBonus;
+    const prevMax = hero.maxHp;
+    hero.maxHp = Math.min(40, hero.maxHp + item.maxHpBonus);
+    const delta = hero.maxHp - prevMax;
+    if (delta > 0) hero.hp = Math.min(hero.maxHp, hero.hp + delta);
   }
 
   const def = PATH_CATALOG[item.pathId];
@@ -971,7 +973,7 @@ export function socketPathItemOnHero(
 export function switchHeroPathAndShatter(
   hero: Hero,
   newItem: PathItem
-): { ok: true; shatteredCount: number; xpGain: number; summary: string } {
+): { ok: true; shatteredCount: number; xpGain: number; dustGain: number; summary: string } {
   const oldItems = hero.pathItems ?? [];
   const oldPathName = hero.activePathId ? PATH_CATALOG[hero.activePathId].name : 'Old Path';
 
@@ -984,9 +986,10 @@ export function switchHeroPathAndShatter(
   }
 
   const shatteredCount = oldItems.length;
-  const xpGain = shatteredCount * 25;
-  if (xpGain > 0) {
-    awardHeroXp(hero, xpGain);
+  // Pure Master Edition: shattering old Path relics refunds Cinder Dust (+25/relic) instead of Milestone Feats
+  const dustGain = shatteredCount * 25;
+  if (dustGain > 0) {
+    hero.cinderDust = (hero.cinderDust ?? 0) + dustGain;
   }
   hero.heroCoins = Math.min(1, (hero.heroCoins ?? 0) + 1);
 
@@ -996,9 +999,9 @@ export function switchHeroPathAndShatter(
 
   socketPathItemOnHero(hero, newItem);
   const newDef = PATH_CATALOG[newItem.pathId];
-  const summary = `PATH FORSAKEN! ${hero.name} shattered ${shatteredCount} ${oldPathName} relic(s) to ash (+${xpGain} XP & +1 Hero Coin) and began the Path of the ${newDef.name} (1/6: ${newItem.name})!`;
+  const summary = `PATH FORSAKEN! ${hero.name} shattered ${shatteredCount} ${oldPathName} relic(s) to ash (+${dustGain} Cinder Dust & +1 Hero Coin) and began the Path of the ${newDef.name} (1/6: ${newItem.name})!`;
 
-  return { ok: true, shatteredCount, xpGain, summary };
+  return { ok: true, shatteredCount, xpGain: 0, dustGain, summary };
 }
 
 const VALID_CLASSES: HeroClassId[] = ['WARRIOR', 'RANGER', 'MAGE', 'CLERIC'];
@@ -1040,8 +1043,9 @@ export function sanitizeImportedHero(
     CHA: clampInt(rawStats.CHA, -2, 10, 0),
   };
 
-  const level = clampInt(obj.level, 1, 10, 1);
-  const milestonesEarned = clampInt(obj.milestonesEarned, 0, 4, Math.max(0, Math.min(4, Math.floor((level - 1) / 2))));
+  const rawLevel = clampInt(obj.level, 1, 8, 1);
+  const milestonesEarned = clampInt(obj.milestonesEarned, 0, 4, Math.max(0, Math.min(4, Math.floor((rawLevel - 1) / 2))));
+  const level = milestonesEarned > 0 ? milestonesEarned * 2 : 1;
   const maxHp = clampInt(obj.maxHp, 10, 40, 10);
   const rawHp = clampInt(obj.hp, 1, maxHp, maxHp);
   const zone: PlayerZone = VALID_ZONES.includes(obj.zone as PlayerZone)
@@ -1098,8 +1102,8 @@ export function sanitizeImportedHero(
     stats,
     level,
     milestonesEarned,
-    xp: clampInt(obj.xp, 0, 100000, 0),
-    xpToNext: clampInt(obj.xpToNext, 50, 100000, 100),
+    xp: clampInt(obj.xp, 0, 10, 0),
+    xpToNext: milestonesEarned >= 4 ? 0 : clampInt(obj.xpToNext, 1, 4, milestonesEarned + 1),
     effortBonusLevel: clampInt(obj.effortBonusLevel, 0, 8, 0),
     maxHp,
     hp: rawHp,
@@ -1118,6 +1122,15 @@ export function sanitizeImportedHero(
     equippedSpellIds: Array.isArray(obj.equippedSpellIds)
       ? obj.equippedSpellIds.filter((s): s is string => typeof s === 'string').slice(0, 10)
       : undefined,
+    chosenPerks: Array.isArray(obj.chosenPerks)
+      ? obj.chosenPerks.filter((s): s is string => typeof s === 'string').slice(0, 8)
+      : undefined,
+    potions: Array.isArray(obj.potions) ? (obj.potions as Hero['potions'])!.slice(0, 5) : [],
+    utilityRelic: (obj.utilityRelic as Hero['utilityRelic']) ?? undefined,
+    ownedRelics: Array.isArray(obj.ownedRelics) ? (obj.ownedRelics as Hero['ownedRelics']) : undefined,
+    cinderDust: clampInt(obj.cinderDust, 0, 99999, 0),
+    scars: Array.isArray(obj.scars) ? (obj.scars as Hero['scars']) : undefined,
+    crackedArmor: Boolean(obj.crackedArmor),
     loot: rawLoot.slice(0, 4).map((l) => ({ ...l })),
     backpack: rawBackpack.slice(0, 12).map((b) => ({ ...b })),
     activePathId,

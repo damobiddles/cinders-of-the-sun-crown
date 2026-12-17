@@ -122,8 +122,8 @@ export const SHOP_ITEMS: ShopItem[] = [
     name: 'Silver-Weave Hauberk',
     category: 'ARMOR',
     cost: 120,
-    minLevel: 5,
-    description: '+3 Armour Class & +10 Max HP.',
+    minLevel: 4,
+    description: '+3 Armour Class & +10 Max HP (Tier 2+).',
     loot: {
       id: 'shop_mithril_mail',
       name: 'Silver-Weave Hauberk',
@@ -139,8 +139,8 @@ export const SHOP_ITEMS: ShopItem[] = [
     name: 'Ashbane Greatsword',
     category: 'WEAPON',
     cost: 180,
-    minLevel: 7,
-    description: '+3 Melee/Ballistic Attack & +4 Effort.',
+    minLevel: 6,
+    description: '+3 Melee/Ballistic Attack & +4 Effort (Tier 3+).',
     loot: {
       id: 'shop_dragonslayer',
       name: 'Ashbane Greatsword',

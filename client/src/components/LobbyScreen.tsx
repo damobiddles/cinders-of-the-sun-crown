@@ -290,7 +290,7 @@ export const LobbyScreen: React.FC<Props> = React.memo(({
             </div>
           )}
           <div style={{ fontSize: '0.74rem', color: '#cbd5e1', marginTop: 2 }}>
-            Tier {c.avgLevel} • {c.gold}g • {c.clearedDungeons}/6 Dungeons
+            Tier {c.avgLevel} • {c.gold}g • {c.clearedDungeons}/{c.totalDungeons ?? 6} Dungeons • {c.clearedMegaDungeons ?? 0}/{c.totalMegaDungeons ?? 2} Mega
           </div>
           <div style={{ fontSize: '0.72rem', color: '#94a3b8', marginTop: 1 }}>
             {c.partySummary.replace(/\(Lv(\d+)\)/g, '(Tier $1)')}
@@ -336,7 +336,7 @@ export const LobbyScreen: React.FC<Props> = React.memo(({
                 kind: 'CAMPAIGN',
                 id: c.roomCode,
                 title: `Delete Saved Table "${displayName}"?`,
-                subtitle: `#${c.roomCode} • Tier ${c.avgLevel} • ${c.gold}g • ${c.clearedDungeons}/6 Dungeons (${c.partySummary.replace(/\(Lv(\d+)\)/g, '(Tier $1)')})`,
+                subtitle: `#${c.roomCode} • Tier ${c.avgLevel} • ${c.gold}g • ${c.clearedDungeons}/${c.totalDungeons ?? 6} Dungeons • ${c.clearedMegaDungeons ?? 0}/${c.totalMegaDungeons ?? 2} Mega (${c.partySummary.replace(/\(Lv(\d+)\)/g, '(Tier $1)')})`,
               })
             }
           >

@@ -1150,12 +1150,13 @@ describe('Four Zones & ICRPG Rules Engine', () => {
     assert.equal(hero.pathTitle, 'Oath-Knight of Dawn');
     assert.ok(getEffectiveAC(hero) > baseAc);
 
-    // Switch Path -> Shatter to Ash destroys all 6 old relics (+150 XP & +1 Hero Coin) & starts Druid 1/6
+    // Switch Path -> Shatter to Ash destroys all 6 old relics (+150 Cinder Dust & +1 Hero Coin) & starts Druid 1/6
     const hpBeforeSwitch = hero.maxHp;
     const sw = switchHeroPathAndShatter(hero, PATH_CATALOG.DRUID.items[0]);
     assert.equal(sw.ok, true);
     assert.equal(sw.shatteredCount, 6);
-    assert.equal(sw.xpGain, 150);
+    assert.equal(sw.dustGain, 150);
+    assert.equal(sw.xpGain, 0);
     assert.equal(hero.activePathId, 'DRUID');
     assert.equal(hero.pathItems?.length, 1);
     assert.equal(hero.pathTitle, null);
@@ -1176,6 +1177,8 @@ describe('Four Zones & ICRPG Rules Engine', () => {
     const tampered = {
       ...veteran,
       level: 99,
+      milestonesEarned: 99,
+      xp: 3,
       stats: { ...veteran.stats, STR: 999 },
       gold: 9999999,
     };
@@ -1185,10 +1188,11 @@ describe('Four Zones & ICRPG Rules Engine', () => {
     if (res.ok) {
       assert.equal(res.hero.ownerPlayerId, 'new_player_99');
       assert.equal(res.hero.isAiCompanion, false);
-      assert.equal(res.hero.level, 10); // clamped to Master Edition ceiling
+      assert.equal(res.hero.milestonesEarned, 4); // clamped to Tier 4 Master Edition ceiling
+      assert.equal(res.hero.level, 8); // Tier 4 -> Level 8 ceiling
       assert.equal(res.hero.stats.STR, 10); // clamped to ICRPG +10 Stat Cap
       assert.equal(res.hero.gold, 99999); // clamped
-      assert.equal(res.hero.xp, 420); // preserved
+      assert.equal(res.hero.xp, 3); // Heroic Feats preserved
       assert.equal(res.hero.activePathId, 'PALADIN');
       assert.equal(res.hero.pathItems?.length, 6);
       assert.equal(res.hero.pathTitle, 'Oath-Knight of Dawn');
@@ -2982,7 +2986,11 @@ describe('Four Zones & ICRPG Rules Engine', () => {
     mage.nat20Count = 20;
     const scholarUsage = getHeroSlotUsage(mage);
     assert.equal(scholarUsage.spellScholarFree, true);
-    assert.equal(scholarUsage.equippedSpellCount, 0, 'Spell Scholar Mastery makes INT spells occupy 0 slots (p. 42)');
+    assert.equal(
+      scholarUsage.equippedSpellCount,
+      Math.max(0, baseUsage.equippedSpellCount - 2),
+      'Spell Scholar Mastery grants +2 free Equipped Spell Slots'
+    );
 
     // 2. Milestone Progression + "+1 Heart Container" choice (1 Heart -> 2 Hearts)
     assert.equal(ally.maxHp, 10);
@@ -3222,6 +3230,78 @@ describe('Four Zones & ICRPG Rules Engine', () => {
 
         tickRoomTimerEndOfRound({ room, heroes, round, rng });
       }
+    }
+  });
+
+  it('QA Audit Regressions: awardHeroXp sub-100 guard, Path Shatter Cinder Dust, Task Heart per-round tick, incapacitated potion guard, Spell Scholar +2 cap & Tier 4 Capstone Perks', () => {
+    // 1. Legacy sub-100 overland XP values (15, 30, 45) award 0 Heroic Feats (no instant max tier!)
+    const warrior = createHeroFromDraft(
+      { name: 'Aldric', classId: 'WARRIOR', bonusStat1: 'STR', bonusStat2: 'CON', isAiCompanion: false, startingLootId: 'bulwark_buckler' },
+      'p1'
+    );
+    awardHeroXp(warrior, 30);
+    awardHeroXp(warrior, 45);
+    assert.equal(warrior.milestonesEarned ?? 0, 0, 'Legacy overland XP < 100 must grant 0 Heroic Feats');
+
+    // Direct 1 Heroic Feat advances to Tier 1 cleanly
+    const featRes = awardHeroXp(warrior, 1);
+    assert.equal(featRes.leveledUpTo, 1, '1 direct Heroic Feat should unlock Tier 1');
+
+    // 2. Task Heart (roomObjective) ticks every single round even when roomTimer.roundsLeft > 0
+    const room = buildEncounterForDungeonRoom('sanctum', 1, buildDungeonFloorplan('ashenfell', 1), 1).room;
+    room.roomTimer = {
+      roundsLeft: 4,
+      maxRounds: 4,
+      threatName: 'Falling Masonry',
+      threatIcon: '🪨',
+      threatSaveStat: 'DEX',
+      threatDamage: 5,
+      threatDescription: 'Dodge rocks',
+      treat: { id: 't1', name: 'Brazier', icon: '🔥', stat: 'STR', description: 'Kick brazier', effectKind: 'OIL_FRONTLINE', used: false },
+    };
+    const testObj = {
+      id: 'obj_test',
+      name: 'Disrupt Altar',
+      icon: '🕯️',
+      stat: 'INT' as const,
+      hearts: 1,
+      effortCurrent: 0,
+      effortMax: 10,
+      roundsLeft: 3,
+      maxRounds: 3,
+      rewardSummary: 'Drop Room TN',
+      penaltySummary: 'Raise Room TN',
+      completed: false,
+      failed: false,
+    };
+    room.roomObjective = testObj;
+    tickRoomTimerEndOfRound({ room, heroes: [warrior], round: 1, rng: () => 0.5 });
+    assert.equal(testObj.roundsLeft, 2, 'Task Heart must tick every round independent of Room Timer');
+
+    // 3. Incapacitated / Downed heroes cannot drink or pour potions
+    warrior.potions = [{ id: 'pot_qa', name: 'Healing Draught', description: '+6 HP', healAmount: 6 }];
+    warrior.hp = 0;
+    warrior.dyingTimer = 2;
+    warrior.isUnconscious = true;
+    const downedDrink = drinkHeroPotion(warrior, 'pot_qa', true, warrior);
+    assert.equal(downedDrink.ok, false, 'Downed hero must not be able to drink their own potion');
+
+    // 4. Mage Spell Scholar grants +2 free Equipped Spell Slots (bounded, not unlimited 0-slot)
+    const mage = createHeroFromDraft(
+      { name: 'Fazel', classId: 'MAGE', bonusStat1: 'INT', bonusStat2: 'DEX', isAiCompanion: false, startingLootId: 'aether_focus' },
+      'p1'
+    );
+    mage.milestonesEarned = 4;
+    mage.level = 8;
+    mage.nat20Count = 60; // Unlocks Spell Scholar Mastery
+    syncHeroSpellbook(mage);
+    const usage = getHeroSlotUsage(mage);
+    assert.ok(usage.equippedUsed <= usage.equippedMax, `Mage equipped slots (${usage.equippedUsed}) must stay <= ${usage.equippedMax}`);
+
+    // 5. All former Level-10 Class Perks are now reachable in the Tier 4 (milestoneLevel 8) Capstone pool
+    for (const cls of ['WARRIOR', 'RANGER', 'MAGE', 'CLERIC'] as const) {
+      const capstones = getPerksForMilestone(cls, 8);
+      assert.ok(capstones.length >= 6, `${cls} Tier 4 Capstone pool should include merged Lv8 + Lv10 perks`);
     }
   });
 });

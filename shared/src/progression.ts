@@ -1,6 +1,6 @@
 import type { Hero, HeroClassId, OverlandState, StatKey } from './types.js';
 
-export const MILESTONE_LEVELS = [2, 4, 6, 8, 10] as const;
+export const MILESTONE_LEVELS = [2, 4, 6, 8] as const;
 export type MilestoneLevel = (typeof MILESTONE_LEVELS)[number];
 
 export interface ClassPerkDef {
@@ -150,7 +150,7 @@ export const CLASS_PERKS: ClassPerkDef[] = [
   {
     id: 'war_10_warlord',
     classId: 'WARRIOR',
-    milestoneLevel: 10,
+    milestoneLevel: 8,
     name: 'Sun-Crown Warlord',
     icon: '☀️',
     summary: '+2 Melee Atk, +2 Effort & +6 Max HP',
@@ -161,7 +161,7 @@ export const CLASS_PERKS: ClassPerkDef[] = [
   {
     id: 'war_10_immortal',
     classId: 'WARRIOR',
-    milestoneLevel: 10,
+    milestoneLevel: 8,
     name: 'Immortal Sentinel',
     icon: '🛡️',
     summary: '+2 AC, +12 Max HP & Lifesteal +2',
@@ -172,7 +172,7 @@ export const CLASS_PERKS: ClassPerkDef[] = [
   {
     id: 'war_10_slayer',
     classId: 'WARRIOR',
-    milestoneLevel: 10,
+    milestoneLevel: 8,
     name: 'Colossus Slayer',
     icon: '⚡',
     summary: '+4 DMG vs Wounded/Exposed & Crit 19–20',
@@ -304,7 +304,7 @@ export const CLASS_PERKS: ClassPerkDef[] = [
   {
     id: 'rng_10_starbow',
     classId: 'RANGER',
-    milestoneLevel: 10,
+    milestoneLevel: 8,
     name: 'Starlit Marksman',
     icon: '🌟',
     summary: '+2 Ballistic Atk, +3 Ranged DMG & Crit 19–20',
@@ -315,7 +315,7 @@ export const CLASS_PERKS: ClassPerkDef[] = [
   {
     id: 'rng_10_phantom',
     classId: 'RANGER',
-    milestoneLevel: 10,
+    milestoneLevel: 8,
     name: 'Phantom Strider',
     icon: '👻',
     summary: '+2 AC, +8 Max HP & Lifesteal +2',
@@ -326,7 +326,7 @@ export const CLASS_PERKS: ClassPerkDef[] = [
   {
     id: 'rng_10_finisher',
     classId: 'RANGER',
-    milestoneLevel: 10,
+    milestoneLevel: 8,
     name: 'Wyrm-Piercer',
     icon: '🐉',
     summary: '+4 DMG vs Wounded/Exposed & +2 Effort',
@@ -458,7 +458,7 @@ export const CLASS_PERKS: ClassPerkDef[] = [
   {
     id: 'mag_10_archmage',
     classId: 'MAGE',
-    milestoneLevel: 10,
+    milestoneLevel: 8,
     name: 'Archmage of the Crown',
     icon: '👑',
     summary: '+2 Magic Atk, +3 Effort & Crit 19–20',
@@ -469,7 +469,7 @@ export const CLASS_PERKS: ClassPerkDef[] = [
   {
     id: 'mag_10_astral',
     classId: 'MAGE',
-    milestoneLevel: 10,
+    milestoneLevel: 8,
     name: 'Astral Citadel',
     icon: '🌌',
     summary: '+2 AC, +10 Max HP & Lifesteal +2',
@@ -480,7 +480,7 @@ export const CLASS_PERKS: ClassPerkDef[] = [
   {
     id: 'mag_10_cinder_lord',
     classId: 'MAGE',
-    milestoneLevel: 10,
+    milestoneLevel: 8,
     name: 'Ember Sovereign',
     icon: '🔥',
     summary: '+4 Ranged DMG & +2 INT',
@@ -613,7 +613,7 @@ export const CLASS_PERKS: ClassPerkDef[] = [
   {
     id: 'clr_10_seraph',
     classId: 'CLERIC',
-    milestoneLevel: 10,
+    milestoneLevel: 8,
     name: 'Herald of the Dawn',
     icon: '☀️',
     summary: '+4 Healing Prayer, +2 WIS & +8 Max HP',
@@ -624,7 +624,7 @@ export const CLASS_PERKS: ClassPerkDef[] = [
   {
     id: 'clr_10_wrath',
     classId: 'CLERIC',
-    milestoneLevel: 10,
+    milestoneLevel: 8,
     name: 'Wrath of the Crown',
     icon: '⚡',
     summary: '+2 Magic Atk, +3 Effort & Crit 19–20',
@@ -635,7 +635,7 @@ export const CLASS_PERKS: ClassPerkDef[] = [
   {
     id: 'clr_10_undying',
     classId: 'CLERIC',
-    milestoneLevel: 10,
+    milestoneLevel: 8,
     name: 'Undying Light',
     icon: '🕊️',
     summary: '+2 AC, +12 Max HP & Lifesteal +2',

@@ -6,6 +6,7 @@ import cors from 'cors';
 import { Server } from 'socket.io';
 import type { GameMode, GameRoomState, HeroClassId, HeroDraftInput, PlayerZone } from '@four-zones/shared';
 import { RoomManager } from './roomManager.js';
+import { flushPendingSavesSync } from './campaignStore.js';
 
 function publicRoom(room: GameRoomState, compactCombat = false): GameRoomState & { _preserveOverland?: boolean } {
   const { hostToken: _secret, ...safe } = room;
@@ -48,34 +49,49 @@ app.get('/api/campaigns', (_req, res) => {
 const clientDist = path.resolve(__dirname, '../../client/dist');
 app.use(express.static(clientDist));
 
+function clearRoomTimer(roomCode: string): void {
+  const existing = activeTimers.get(roomCode);
+  if (existing) {
+    clearTimeout(existing);
+    activeTimers.delete(roomCode);
+  }
+}
+
 function broadcastAndScheduleAi(roomCode: string): void {
   const room = rooms.getRoom(roomCode);
-  if (!room) return;
+  if (!room) {
+    clearRoomTimer(roomCode);
+    return;
+  }
   io.to(room.roomCode).emit('room:state', publicRoom(room, true));
 
-  if (room.phase !== 'COMBAT') return;
-
-  // Safety watchdog: if awaitingClashAck stays stuck for >10s (e.g. dropped client ack), auto-resume combat!
-  if (room.awaitingClashAck) {
-    if (!activeTimers.has(room.roomCode)) {
-      const watchdog = setTimeout(() => {
-        activeTimers.delete(room.roomCode);
-        const cur = rooms.getRoom(room.roomCode);
-        if (cur && cur.phase === 'COMBAT' && cur.awaitingClashAck) {
-          cur.awaitingClashAck = false;
-          broadcastAndScheduleAi(cur.roomCode);
-        }
-      }, 10_000);
-      activeTimers.set(room.roomCode, watchdog);
-    }
+  if (room.phase !== 'COMBAT') {
+    clearRoomTimer(room.roomCode);
     return;
   }
 
-  // Clear any prior watchdog before scheduling the actual AI turn
-  const existingTimer = activeTimers.get(room.roomCode);
-  if (existingTimer) {
-    clearTimeout(existingTimer);
-    activeTimers.delete(room.roomCode);
+  // Pause combat automatically when 0 human players remain connected (prevents unattended offline permadeath)
+  const hasConnectedHuman = room.players.some((p) => p.connected);
+  if (!hasConnectedHuman) {
+    clearRoomTimer(room.roomCode);
+    return;
+  }
+
+  // Always clear prior timer before arming a fresh watchdog or AI turn
+  clearRoomTimer(room.roomCode);
+
+  // Safety watchdog: if awaitingClashAck stays stuck for >10s (e.g. dropped client ack), auto-resume combat!
+  if (room.awaitingClashAck) {
+    const watchdog = setTimeout(() => {
+      activeTimers.delete(room.roomCode);
+      const cur = rooms.getRoom(room.roomCode);
+      if (cur && cur.phase === 'COMBAT' && cur.awaitingClashAck) {
+        rooms.forceClearClashAck(cur.roomCode);
+        broadcastAndScheduleAi(cur.roomCode);
+      }
+    }, 10_000);
+    activeTimers.set(room.roomCode, watchdog);
+    return;
   }
 
   const actor = room.turnOrder[room.activeTurnIndex];
@@ -92,6 +108,8 @@ function broadcastAndScheduleAi(roomCode: string): void {
   const delayMs = actor.side === 'ENEMY' ? 850 : 650;
   const timer = setTimeout(() => {
     activeTimers.delete(room.roomCode);
+    const curRoom = rooms.getRoom(room.roomCode);
+    if (!curRoom || !curRoom.players.some((p) => p.connected)) return;
     const { acted } = rooms.stepAutomatedTurn(room.roomCode);
     if (acted) {
       broadcastAndScheduleAi(room.roomCode);
@@ -182,15 +200,18 @@ io.on('connection', (socket) => {
     'room:reconnect',
     (
       payload: { roomCode: string; playerId: string },
-      cb: (res: { ok: boolean; error?: string }) => void
+      cb?: (res: { ok: boolean; error?: string }) => void
     ) => {
+      if (!payload?.roomCode || !payload?.playerId) {
+        return cb?.({ ok: false, error: 'Missing reconnect details.' });
+      }
       const room = rooms.reconnectPlayer(payload.roomCode, payload.playerId);
-      if (!room) return cb({ ok: false, error: 'Session expired.' });
+      if (!room) return cb?.({ ok: false, error: 'Session expired.' });
       boundRoom = room.roomCode;
       boundPlayerId = payload.playerId;
       socket.join(room.roomCode);
-      cb({ ok: true });
-      io.to(room.roomCode).emit('room:state', publicRoom(room));
+      cb?.({ ok: true });
+      broadcastAndScheduleAi(room.roomCode);
     }
   );
 
@@ -514,20 +535,23 @@ io.on('connection', (socket) => {
     'campaign:load',
     (
       payload: { roomCode: string; playerName: string; hostToken?: string; snapshot?: GameRoomState },
-      cb: (res: { ok: boolean; roomCode?: string; playerId?: string; error?: string }) => void
+      cb?: (res: { ok: boolean; roomCode?: string; playerId?: string; error?: string }) => void
     ) => {
+      if (!payload?.roomCode || !payload?.playerName) {
+        return cb?.({ ok: false, error: 'Missing campaign code or player name.' });
+      }
       const res = rooms.loadSavedCampaign(
         payload.roomCode,
         payload.playerName,
         payload.hostToken,
         payload.snapshot
       );
-      if (!res.ok) return cb({ ok: false, error: res.reason });
+      if (!res.ok) return cb?.({ ok: false, error: res.reason });
       boundRoom = res.room.roomCode;
       boundPlayerId = res.playerId;
       socket.join(res.room.roomCode);
-      cb({ ok: true, roomCode: res.room.roomCode, playerId: res.playerId });
-      io.to(res.room.roomCode).emit('room:state', publicRoom(res.room));
+      cb?.({ ok: true, roomCode: res.room.roomCode, playerId: res.playerId });
+      broadcastAndScheduleAi(res.room.roomCode);
     }
   );
 
@@ -1254,6 +1278,16 @@ io.on('connection', (socket) => {
       if (room) broadcastAndScheduleAi(room.roomCode);
     }
   });
+});
+
+process.on('SIGTERM', () => {
+  flushPendingSavesSync();
+  process.exit(0);
+});
+
+process.on('SIGINT', () => {
+  flushPendingSavesSync();
+  process.exit(0);
 });
 
 process.on('unhandledRejection', (reason) => {

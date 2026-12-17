@@ -421,7 +421,9 @@ export function getHeroSlotUsage(hero: Hero): HeroSlotUsage {
   const equippedGearCount = hero.loot.length + (hero.pathItems?.length ?? 0);
   const equippedUtilityCount =
     (hero.utilityRelic ? 1 : 0) + ((hero.potions?.length ?? 0) > 0 ? 1 : 0);
-  const equippedSpellCount = spellScholarFree ? 0 : equippedSpells.length;
+  // Mage Mastery (Spell Scholar): grants +2 free Equipped Spell Slots (bounded instead of unlimited 0-slot)
+  const freeSpellSlots = spellScholarFree ? 2 : 0;
+  const equippedSpellCount = Math.max(0, equippedSpells.length - freeSpellSlots);
   const equippedUsed = equippedGearCount + equippedUtilityCount + equippedSpellCount;
 
   const carriedGearCount = hero.backpack.length;
@@ -468,13 +470,16 @@ export function toggleHeroEquippedSpell(
   const idx = hero.equippedSpellIds.indexOf(abilityId);
   const usage = getHeroSlotUsage(hero);
   if (idx >= 0) {
-    if (usage.carriedUsed >= MAX_CARRIED_SLOTS) {
-      return { ok: false, reason: `Carried pack is full (${usage.carriedUsed}/${MAX_CARRIED_SLOTS}). Drop or sell an item first.` };
+    if (usage.carriedUsed >= usage.carriedMax) {
+      return { ok: false, reason: `Carried pack is full (${usage.carriedUsed}/${usage.carriedMax}). Drop or sell an item first.` };
     }
     hero.equippedSpellIds.splice(idx, 1);
     return { ok: true, equipped: false, abilityName: ability.name };
   } else {
-    const slotCost = usage.spellScholarFree ? 0 : 1;
+    const currentlyPreparedCount = hero.abilities.filter(
+      (a) => isRollToCastAbility(a) && hero.equippedSpellIds!.includes(a.id)
+    ).length;
+    const slotCost = usage.spellScholarFree && currentlyPreparedCount < 2 ? 0 : 1;
     if (usage.equippedUsed + slotCost > MAX_EQUIPPED_SLOTS) {
       return {
         ok: false,
@@ -527,7 +532,11 @@ export function syncHeroSpellbook(hero: Hero): string[] {
       learned.push(spell.name);
       // Auto-equip if there is room in the 10 Equipped Slots; otherwise stows in Carried!
       const usage = getHeroSlotUsage(hero);
-      if (usage.spellScholarFree || usage.equippedUsed < MAX_EQUIPPED_SLOTS) {
+      const curPrepared = hero.abilities.filter(
+        (a) => isRollToCastAbility(a) && hero.equippedSpellIds!.includes(a.id)
+      ).length;
+      const slotCost = usage.spellScholarFree && curPrepared < 2 ? 0 : 1;
+      if (usage.equippedUsed + slotCost <= MAX_EQUIPPED_SLOTS) {
         hero.equippedSpellIds.push(spell.id);
       }
     }
@@ -535,7 +544,7 @@ export function syncHeroSpellbook(hero: Hero): string[] {
 
   // Enforce strict 10-Equipped cap on any hero (auto-stow excess prepared spells into Carried)
   let check = getHeroSlotUsage(hero);
-  while (check.equippedUsed > MAX_EQUIPPED_SLOTS && hero.equippedSpellIds.length > 0 && !check.spellScholarFree) {
+  while (check.equippedUsed > MAX_EQUIPPED_SLOTS && hero.equippedSpellIds.length > 0) {
     hero.equippedSpellIds.pop();
     check = getHeroSlotUsage(hero);
   }

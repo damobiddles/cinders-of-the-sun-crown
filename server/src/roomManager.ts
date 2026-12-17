@@ -63,6 +63,8 @@ import {
   executeTwoWayTrade,
   getAverageGearScore,
   getAveragePartyLevel,
+  getHeroMilestoneTier,
+  syncHeroSpellbook,
   getRegionForHex,
   giveItemToAlly,
   givePotionToAlly,
@@ -717,7 +719,13 @@ export class RoomManager {
       if (ab.cooldownRemaining > 0) ab.cooldownRemaining -= 1;
     }
     const statusEvt = tickHeroCombatStatuses(hero, room.room.round);
-    if (statusEvt) appendLog(room, statusEvt);
+    if (statusEvt) {
+      appendLog(room, statusEvt);
+      if (hero.hp <= 0 && !hero.isDead) {
+        this.processZeroHpHeroes(room, 'Bleed / Poison');
+        this.checkEncounterOutcome(room);
+      }
+    }
   }
 
   private applyPathMasteryCombatStart(room: GameRoomState): void {
@@ -1220,6 +1228,8 @@ export class RoomManager {
           const goldGain = Math.round((90 + lvl * 15) * streakMult * floorMult);
           // Pure ICRPG Milestone Moment: First-time Dungeon / Mega-Dungeon Floor Boss clears grant +1 Heroic Feat (no boss farming!)
           const heroSummaries = this.grantVictoryRewards(room, xpGain, goldGain);
+          this.reviveSurvivingDownedHeroes(room);
+          room.awaitingClashAck = false;
 
           // Special Multi-Floor Mega-Dungeon Boss flow (Mor-Kael 5-Floor & Vael-Rime 7-Floor)
           if ((isMorKael || isVaelRime) && room.mode === 'CAMPAIGN' && room.overland) {
@@ -1339,7 +1349,7 @@ export class RoomManager {
               if (room.dungeon.dungeonId === 'deep_delve') {
                 for (const h of room.heroes) {
                   if (h.isDead) continue;
-                  h.maxHp += 4;
+                  h.maxHp = Math.min(40, h.maxHp + 4);
                   h.hp = Math.min(h.maxHp, h.hp + 4);
                 }
               }
@@ -1543,10 +1553,65 @@ export class RoomManager {
     return false;
   }
 
+  private reviveSurvivingDownedHeroes(room: GameRoomState, bonusHeal = 0): void {
+    for (const h of room.heroes) {
+      if (h.isDead) continue;
+      if (h.hp <= 0 || h.isUnconscious || h.dyingTimer !== null) {
+        h.hp = 1;
+        h.dyingTimer = null;
+        h.isUnconscious = false;
+        h.isStabilized = false;
+      } else if (bonusHeal > 0) {
+        h.hp = Math.min(h.maxHp, h.hp + bonusHeal);
+        h.dyingTimer = null;
+      }
+    }
+  }
+
+  private recordHeroPermadeath(room: GameRoomState, hero: Hero, killerName: string): void {
+    if (!room.memorialHall) room.memorialHall = [];
+    if (room.memorialHall.some((m) => m.heroName === hero.name && m.classId === hero.classId && m.cause === killerName)) {
+      return;
+    }
+    const tier = getHeroMilestoneTier(hero);
+    room.memorialHall.unshift({
+      id: uid('mem'),
+      heroName: hero.name,
+      classId: hero.classId,
+      level: hero.level ?? 1,
+      portraitId: hero.portraitId,
+      cause: killerName,
+      finalDeed: `Fell to ${killerName} at Tier ${tier} (${hero.maxHp} Max HP).`,
+      fallenAt: new Date().toISOString(),
+    });
+    this.pushChronicle(
+      room,
+      'DEATH',
+      `${hero.name} Crossed the Veil`,
+      `Fell in battle against ${killerName}. Immortalized in The Crooked Raven Memorial Hall.`
+    );
+    this.stampHexTrace(room, {
+      kind: 'TOMBSTONE',
+      title: `${hero.name} (Tier ${tier} ${hero.classId.charAt(0) + hero.classId.slice(1).toLowerCase()})`,
+      epitaph: `Fell to ${killerName} on Turn ${room.overland?.turnCount ?? 1}.`,
+      classId: hero.classId,
+    });
+    const survivors = room.heroes.filter((h) => h.id !== hero.id && !h.isDead);
+    if (survivors.length > 0 && (hero.gold ?? 0) > 0) {
+      survivors[0].gold = (survivors[0].gold ?? 0) + (hero.gold ?? 0);
+      hero.gold = 0;
+      room.partyGold = syncPartyGoldTotal(room.heroes);
+    }
+  }
+
   private processZeroHpHeroes(room: GameRoomState, killerName: string): void {
     if (room.phase !== 'COMBAT') return;
     for (const h of room.heroes) {
-      if (h.hp > 0 || h.isDead) continue;
+      if (h.isDead) {
+        this.recordHeroPermadeath(room, h, killerName);
+        continue;
+      }
+      if (h.hp > 0) continue;
       h.hp = 0;
       h.bleedRounds = 0;
       h.poisonRounds = 0;
@@ -2168,15 +2233,9 @@ export class RoomManager {
     if (res.fled) {
       room.enemies = [];
       room.momentum = 0;
+      room.awaitingClashAck = false;
       room.pendingFateRolls = null;
-      for (const h of room.heroes) {
-        if (!h.isDead && (h.hp <= 0 || h.isUnconscious)) {
-          h.hp = 1;
-          h.dyingTimer = null;
-          h.isUnconscious = false;
-          h.isStabilized = false;
-        }
-      }
+      this.reviveSurvivingDownedHeroes(room);
       if (room.mode === 'CAMPAIGN' && room.overland) {
         if (room.overland.pendingCombatReturnPhase === 'EXPLORE' && room.dungeon) {
           room.dungeon.currentRoomId = 'gate';
@@ -2311,6 +2370,9 @@ export class RoomManager {
         if ((hero.dyingTimer ?? 0) > 0) {
           const evt = tickDyingHero(hero, room.room.round);
           appendLog(room, evt);
+          if (hero.isDead) {
+            this.recordHeroPermadeath(room, hero, room.room.name);
+          }
           if (this.checkEncounterOutcome(room)) return;
           if (hero.hp > 0) {
             this.prepareActiveHeroTurn(room);
@@ -2334,6 +2396,7 @@ export class RoomManager {
     });
     if (timerEvt) {
       appendLog(room, timerEvt);
+      this.processZeroHpHeroes(room, room.room.roomTimer?.threatName ?? 'Room Surge');
     }
 
     const hz = room.room.hazard;
@@ -2457,17 +2520,22 @@ export class RoomManager {
     if (!room.players.some((p) => p.playerId === playerId)) {
       return { ok: false, reason: 'Player not in room.' };
     }
+    if (!room.awaitingClashAck) {
+      return { ok: true, room };
+    }
     const connected = this.getConnectedHumanIds(room);
     if (connected.length > 1) {
       const isLeader = room.leaderPlayerId === playerId;
-      // Check if player owns the last-clash hero or the current active hero
+      // Allow Party Leader, attacking hero's owner, OR attacked hero's owner (on enemy clash) to continue
       const lastClash = [...room.combatLog]
         .reverse()
         .find((e) => (e.actorSide === 'HERO' || e.actorSide === 'ENEMY') && Boolean(e.targetId));
       const clashHero =
         lastClash?.actorSide === 'HERO' && lastClash.actorId
           ? room.heroes.find((h) => h.id === lastClash.actorId)
-          : null;
+          : lastClash?.actorSide === 'ENEMY' && lastClash.targetId
+            ? room.heroes.find((h) => h.id === lastClash.targetId)
+            : null;
       const ownsClashHero = Boolean(clashHero && clashHero.ownerPlayerId === playerId && !clashHero.isAiCompanion);
       if (!isLeader && !ownsClashHero) {
         return { ok: false, reason: 'Waiting for the active player or Party Leader to continue.' };
@@ -2476,6 +2544,13 @@ export class RoomManager {
     room.awaitingClashAck = false;
     this.maybeAutoEndHeroTurn(room);
     return { ok: true, room };
+  }
+
+  forceClearClashAck(roomCode: string): void {
+    const room = this.getRoom(roomCode);
+    if (!room || !room.awaitingClashAck) return;
+    room.awaitingClashAck = false;
+    this.maybeAutoEndHeroTurn(room);
   }
 
   pickLoot(
@@ -3325,12 +3400,13 @@ export class RoomManager {
       if (!settlement?.hasShrine) {
         return { ok: false, reason: 'This settlement has no Regional Shrine.' };
       }
-      const cleansed = cleanseHeroAilments(room.heroes);
-      if (cleansed === 0) {
+      const hasAilments = room.heroes.some((h) => !h.isDead && (h.ailments?.length ?? 0) > 0);
+      if (!hasAilments) {
         return { ok: false, reason: 'No party members are suffering from Wild Ailments.' };
       }
       const charge = chargePartyServiceGold(room.heroes, payerHero, 10);
       if (!charge.ok) return { ok: false, reason: 'Shrine Cleansing costs 10g total.' };
+      const cleansed = cleanseHeroAilments(room.heroes);
       room.partyGold = charge.totalRemaining;
       appendLog(room, {
         id: uid('evt'),
@@ -3548,13 +3624,12 @@ export class RoomManager {
     }
     for (const h of room.heroes) {
       if (h.isDead) continue;
-      h.hp = Math.min(h.maxHp, h.hp + 4);
+      h.hp = Math.min(h.maxHp, Math.max(1, h.hp) + 4);
+      h.dyingTimer = null;
+      h.isUnconscious = false;
+      h.isStabilized = false;
     }
-    const restoredOnDescent = restoreHeroSpells(room.heroes, 1);
     const nextDungeon = buildDungeonFloorplan(dId, nextFloor);
-    if (restoredOnDescent > 0) {
-      nextDungeon.storyJournal.push(`✨ Checkpoint respite restores ${restoredOnDescent} lost spell/prayer(s)!`);
-    }
     const gate = nextDungeon.rooms[nextDungeon.currentRoomId];
     room.dungeon = nextDungeon;
     room.room = {
@@ -3566,13 +3641,16 @@ export class RoomManager {
       round: 1,
       hazard: null,
     };
+    const isVaelRime = dId === 'vael_rime';
+    const maxMega = isVaelRime ? 7 : 5;
+    const megaLabel = isVaelRime ? 'The Frostbound Citadel of Vael-Rime' : 'The Black Spire of Mor-Kael';
     appendLog(room, {
       id: uid('evt'),
       timestamp: Date.now(),
       round: 1,
-      actorName: 'The Black Spire',
+      actorName: isVaelRime ? 'Frostbound Citadel' : 'The Black Spire',
       actorSide: 'GM',
-      summary: `⬇ Descended to Floor ${nextFloor}/5 of The Black Spire of Mor-Kael (+4 HP checkpoint breather)!`,
+      summary: `⬇ Descended to Floor ${nextFloor}/${maxMega} of ${megaLabel} (+4 HP checkpoint breather)!`,
     });
     saveCampaignToDisk(room);
     return { ok: true, room };
@@ -4347,22 +4425,31 @@ export class RoomManager {
       const deadIdx = room.heroes.findIndex((h) => h.isDead);
       if (deadIdx >= 0) room.heroes.splice(deadIdx, 1);
     }
-    const avgLvl = Math.max(1, getAveragePartyLevel(room.heroes) - 1);
+    const livingPool = room.heroes.filter((h) => !h.isDead);
+    const avgTier =
+      livingPool.length > 0
+        ? Math.floor(livingPool.reduce((s, h) => s + getHeroMilestoneTier(h), 0) / livingPool.length)
+        : 0;
+    const recruitTier = Math.max(0, Math.min(4, avgTier));
     const hero = createHeroFromDraft(draft, draft.isAiCompanion ? 'AI' : playerId);
     hero.originalOwnerPlayerId = draft.isAiCompanion ? undefined : playerId;
-    if (avgLvl > 1) {
-      hero.level = avgLvl;
-      hero.maxHp += (avgLvl - 1) * 3;
+    if (recruitTier > 0) {
+      hero.milestonesEarned = recruitTier;
+      hero.level = recruitTier * 2;
+      hero.xpToNext = recruitTier >= 4 ? 0 : recruitTier + 1;
+      hero.maxHp = Math.min(40, 10 + Math.floor(recruitTier / 2) * 10);
       hero.hp = hero.maxHp;
+      syncHeroSpellbook(hero);
     }
     room.heroes.push(hero);
+    room.partyGold = syncPartyGoldTotal(room.heroes);
     appendLog(room, {
       id: uid('evt'),
       timestamp: Date.now(),
       round: 1,
       actorName: hero.name,
       actorSide: 'HERO',
-      summary: `🍺 ${hero.name} (Lv${hero.level} ${hero.classId}) joined the party!`,
+      summary: `🍺 ${hero.name} (Tier ${recruitTier} ${hero.classId}) joined the party!`,
     });
     saveCampaignToDisk(room);
     return { ok: true, room };
@@ -4441,6 +4528,7 @@ export class RoomManager {
     if (!fromHero || !toHero) return { ok: false, reason: 'Hero not found.' };
     const res = transferGoldBetweenHeroes(fromHero, toHero, amount);
     if (!res.ok) return res;
+    room.pendingTrade = null;
     room.partyGold = syncPartyGoldTotal(room.heroes);
     appendLog(room, {
       id: uid('evt'),
@@ -4505,10 +4593,12 @@ export class RoomManager {
     if (!hero) return { ok: false, reason: 'Hero not found.' };
 
     const cleanGold = Math.max(0, Math.min(hero.gold ?? 0, Math.floor(gold || 0)));
-    const cleanIdx = [...new Set(backpackIndices)].filter(
+    const safeBp = Array.isArray(backpackIndices) ? backpackIndices : [];
+    const safeEq = Array.isArray(equippedIndices) ? equippedIndices : [];
+    const cleanIdx = [...new Set(safeBp)].filter(
       (i) => Number.isInteger(i) && i >= 0 && i < (hero.backpack?.length ?? 0)
     );
-    const cleanEq = [...new Set(equippedIndices)].filter(
+    const cleanEq = [...new Set(safeEq)].filter(
       (i) => Number.isInteger(i) && i >= 0 && i < (hero.loot?.length ?? 0)
     );
     side.gold = cleanGold;

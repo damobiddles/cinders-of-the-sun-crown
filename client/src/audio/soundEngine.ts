@@ -118,7 +118,6 @@ class SoundEngine {
   private fanfareLoading = false;
   private fanfarePlaying = false;
   private fanfareEndCallbacks: Array<() => void> = [];
-  private deathWhispersAudio: HTMLAudioElement | null = null;
 
   // The Crooked Raven — Ambient Tavern Lounge audio channels
   private tavernActive = false;
@@ -146,7 +145,6 @@ class SoundEngine {
       this.tavernMusicAudio?.pause();
       this.tavernWallaAudio?.pause();
       this.tavernVoiceAudio?.pause();
-      this.deathWhispersAudio?.pause();
       this.fanfareAudio?.pause();
       for (const sfx of this.activeSfxPool) sfx.pause();
       if (this.ctx && this.ctx.state === 'running') {
@@ -237,7 +235,6 @@ class SoundEngine {
       }
       this.activeSfxPool = [];
       if (this.fanfareAudio) this.fanfareAudio.pause();
-      if (this.deathWhispersAudio) this.deathWhispersAudio.pause();
       if (this.fanfareSource) {
         try {
           this.fanfareSource.stop();
@@ -765,56 +762,6 @@ class SoundEngine {
     gain.connect(ctx.destination);
     osc.start(now);
     osc.stop(now + 0.4);
-  }
-
-  /** Eerie binaural horror whispers loop for the dramatic d12 Fate Roll */
-  startDeathAtmosphere(): void {
-    if (this.muted || !this.unlocked) return;
-    if (this.musicAudio) this.musicAudio.pause();
-    if (this.ambienceAudio) this.ambienceAudio.pause();
-    if (!this.deathWhispersAudio) {
-      this.deathWhispersAudio = new Audio('/assets/audio/ambience/amb-death-whispers.mp3');
-      this.deathWhispersAudio.loop = true;
-      this.deathWhispersAudio.volume = 0.44;
-    }
-    void this.deathWhispersAudio.play().catch(() => {});
-  }
-
-  stopDeathAtmosphere(): void {
-    if (this.deathWhispersAudio) {
-      this.deathWhispersAudio.pause();
-      this.deathWhispersAudio.currentTime = 0;
-      this.deathWhispersAudio = null;
-    }
-    this.syncMusic();
-    this.syncAmbience();
-  }
-
-  /** Deep sub-bass cinematic lub-dub heartbeat synced to the decelerating d12 Fate Die */
-  playHeartbeat(intensity = 1): void {
-    const ctx = this.ensureContext();
-    if (!ctx) return;
-    const now = ctx.currentTime;
-    const gainScale = Math.min(0.42, 0.24 * intensity);
-
-    const pulse = (offset: number, startHz: number, endHz: number, amp: number) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(startHz, now + offset);
-      osc.frequency.exponentialRampToValueAtTime(endHz, now + offset + 0.14);
-      gain.gain.setValueAtTime(0.001, now + offset);
-      gain.gain.linearRampToValueAtTime(amp, now + offset + 0.02);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.19);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(now + offset);
-      osc.stop(now + offset + 0.21);
-    };
-
-    // Lub ... dub
-    pulse(0, 62, 34, gainScale);
-    pulse(0.18, 52, 28, gainScale * 0.78);
   }
 
   /** Pure, natural voice playback — zero ghost/reverb filter */

@@ -190,6 +190,7 @@ export const OverlandMap: React.FC<Props> = React.memo(({
   const expeditionStreak = overland.expeditionStreak ?? 0;
   const streakMeta = getExpeditionStreakMeta(expeditionStreak);
   const currentHex = overland.hexes[overland.currentHexId];
+  if (!currentHex) return null;
   const worldW = Math.max(2080, Math.round(OFFSET_X * 2 + overland.cols * X_STEP));
   const worldH = Math.max(1660, Math.round(OFFSET_Y * 2 + overland.rows * Y_STEP + Y_STEP * 0.5));
   const { cx: partyCx, cy: partyCy } = hexCenter(currentHex.col, currentHex.row);
@@ -282,7 +283,7 @@ export const OverlandMap: React.FC<Props> = React.memo(({
               className="badge"
               title={
                 supplies <= 0
-                  ? 'Out of Supplies! Combat suffers -1 Atk (In the Dark) and Cold Camp only restores +2 HP. Buy Torch & Ration Packs in Town.'
+                  ? 'Out of Supplies! Combat suffers -2 Atk (In the Dark) and Cold Camp only restores +2 HP. Buy Torch & Ration Packs in Town.'
                   : `Party Torchlight & Rations (max ${maxSupplies}). Consumes 1 on Make Camp (+${realmBlessings.warmCampHeal} HP) or every 2 turns marching in Night, Caves, Witchmoor, or Volcano.`
               }
               style={{

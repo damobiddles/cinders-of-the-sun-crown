@@ -1,5 +1,5 @@
 import type { BossChunk, CombatEvent, DungeonRoomState, Enemy, Hero, RoomObjectiveState, RoomTimerState, TerrainType } from './types.js';
-import { applySanityDamage, getEffectiveAC, getHeroMasteryInfo, getHeroStat, rollDie, uid, type RngFn } from './rules.js';
+import { applySanityDamage, getEffectiveAC, getHeroEffortBonus, getHeroMasteryInfo, getHeroStat, rollDie, uid, type RngFn } from './rules.js';
 import { escalateChosenTarget, weakenChosenTarget } from './scaling.js';
 
 interface ThreeTTemplate {
@@ -135,11 +135,49 @@ export function tickRoomTimerEndOfRound(params: {
 }): CombatEvent | null {
   const { room, heroes, round } = params;
   const rng = params.rng ?? Math.random;
+
+  // Always tick Room Objective (Task Hearts) countdown every round — independent of Room Timer surges!
+  let objectiveEscalation = '';
+  const obj = room.roomObjective;
+  if (obj && !obj.completed && !obj.failed) {
+    obj.roundsLeft = Math.max(0, obj.roundsLeft - 1);
+    if (obj.roundsLeft === 0) {
+      obj.failed = true;
+      const prevTn = room.targetNumber;
+      room.targetNumber = escalateChosenTarget(room.targetNumber);
+      objectiveEscalation = `⚠️ OBJECTIVE EXPIRED (${obj.name}): Room Target escalates ${prevTn} → ${room.targetNumber}!`;
+    }
+  }
+
   const timer = room.roomTimer;
-  if (!timer) return null;
+  if (!timer) {
+    if (objectiveEscalation && obj) {
+      return {
+        id: uid('evt', rng),
+        timestamp: Date.now(),
+        round,
+        actorName: `${obj.icon} ${obj.name}`,
+        actorSide: 'GM',
+        vfxKind: 'HAZARD',
+        summary: objectiveEscalation,
+      };
+    }
+    return null;
+  }
 
   timer.roundsLeft = Math.max(0, timer.roundsLeft - 1);
   if (timer.roundsLeft > 0) {
+    if (objectiveEscalation && obj) {
+      return {
+        id: uid('evt', rng),
+        timestamp: Date.now(),
+        round,
+        actorName: `${obj.icon} ${obj.name}`,
+        actorSide: 'GM',
+        vfxKind: 'HAZARD',
+        summary: objectiveEscalation,
+      };
+    }
     return null;
   }
 
@@ -181,17 +219,8 @@ export function tickRoomTimerEndOfRound(params: {
     }
   }
 
-  // Also tick Room Objective (Task Hearts) countdown if active!
-  let objectiveEscalation = '';
-  const obj = room.roomObjective;
-  if (obj && !obj.completed && !obj.failed) {
-    obj.roundsLeft = Math.max(0, obj.roundsLeft - 1);
-    if (obj.roundsLeft === 0) {
-      obj.failed = true;
-      const prevTn = room.targetNumber;
-      room.targetNumber = escalateChosenTarget(room.targetNumber);
-      objectiveEscalation = ` ⚠️ OBJECTIVE EXPIRED (${obj.name}): Room Target escalates ${prevTn} → ${room.targetNumber}!`;
-    }
+  if (objectiveEscalation) {
+    objectiveEscalation = ` ${objectiveEscalation}`;
   }
 
   // Reset the d4 timer die for the next surge
@@ -295,7 +324,8 @@ export function workRoomObjective(params: {
 
   // Effort Die: d12 on Crit, d10 for Magic (INT/WIS), d6 for Tools/Weapons (STR/DEX)
   const effDie = isCrit ? 12 : obj.stat === 'INT' || obj.stat === 'WIS' ? 10 : 6;
-  const effort = rollDie(effDie, rng) + Math.max(0, hero.effortBonusLevel ?? 0);
+  const effKind = obj.stat === 'INT' || obj.stat === 'WIS' ? 'RANGED_SPELL' : 'MELEE';
+  const effort = rollDie(effDie, rng) + Math.max(0, getHeroEffortBonus(hero, effKind));
   obj.effortCurrent = Math.min(obj.effortMax, obj.effortCurrent + effort);
   const finished = obj.effortCurrent >= obj.effortMax;
 

@@ -15,6 +15,7 @@ import {
   tryWindUpTelegraphedStrike,
   type RngFn,
 } from './rules.js';
+import { isSpellEquipped } from './spellbook.js';
 
 export function runEnemyAiTurn(params: {
   enemy: Enemy;
@@ -249,7 +250,7 @@ export function runCompanionAiTurn(params: {
       (a) =>
         a.kind === 'HEAL_PRAYER' &&
         a.cooldownRemaining === 0 &&
-        !(hero.lostSpells ?? []).includes(a.id)
+        isSpellEquipped(hero, a)
     );
     const heal =
       (injured.length >= 2 ? readyHeals.find((a) => a.targetScope === 'ALL_ALLIES') : undefined) ??
@@ -272,12 +273,12 @@ export function runCompanionAiTurn(params: {
     }
   }
 
-  // 3. Pick best usable offensive ability (skipping Roll-to-Cast spells lost for the day!)
+  // 3. Pick best usable offensive ability (respecting 10-Equipped prepared spells!)
   const allAbilities = getHeroAllAbilities(hero);
   let usable = allAbilities.filter(
     (a) =>
       a.cooldownRemaining === 0 &&
-      !(hero.lostSpells ?? []).includes(a.id) &&
+      isSpellEquipped(hero, a) &&
       a.targetScope !== 'SELF' &&
       a.kind !== 'HEAL_PRAYER' &&
       (hero.zone !== 'RANGED' ||
@@ -285,7 +286,7 @@ export function runCompanionAiTurn(params: {
         a.kind === 'RANGED_SPELL' ||
         a.kind === 'PRAYER')
   );
-  // If a Ranged caster burned out all ranged spells, step forward to Defensive to use fallback Melee strike
+  // If a Ranged caster has no prepared ranged spells, step forward to Defensive to use fallback Melee strike
   if (usable.length === 0 && hero.zone === 'RANGED' && hero.moveRemaining > 0) {
     const mv = moveHeroToZone(hero, 'DEFENSIVE', round, rng);
     if (mv.ok) {
@@ -293,7 +294,7 @@ export function runCompanionAiTurn(params: {
       usable = allAbilities.filter(
         (a) =>
           a.cooldownRemaining === 0 &&
-          !(hero.lostSpells ?? []).includes(a.id) &&
+          isSpellEquipped(hero, a) &&
           a.targetScope !== 'SELF' &&
           a.kind !== 'HEAL_PRAYER'
       );
@@ -378,7 +379,7 @@ export function runCompanionAiTurn(params: {
             rng,
           });
           if (reroll.ok) events.push(reroll.event);
-        } else if (chosen.isBoss && chosen.hp > 0 && hero.heroCoins >= 2) {
+        } else if (chosen.isBoss && chosen.hp > 0 && hero.heroCoins >= 1) {
           const ult = spendHeroCoin({
             hero,
             mode: 'ULTIMATE',

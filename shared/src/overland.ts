@@ -465,12 +465,12 @@ export function buildOverlandState(): OverlandState {
     hexes[SOOTFALL_SETTLEMENT.hexId].passable = true;
   }
 
-  // 6 Distinct Multi-Room Dungeons across the 7 Named Regions
+  // 6 Standard Multi-Room Dungeons + 2 Flagship Mega-Dungeons across the 7 Named Regions (Tier 1–4)
   const dungeonsList: DungeonLocationNode[] = [
     {
       id: 'ashenfell',
       name: 'Watchtower Ashenfell',
-      subtitle: 'Cursed Dawnwatch Keep (Lv 1+)',
+      subtitle: 'Cursed Dawnwatch Keep (Tier 1)',
       hexId: shiftHexToVast(hexId(13, 3)),
       recommendedLevel: 1,
       cleared: false,
@@ -478,41 +478,41 @@ export function buildOverlandState(): OverlandState {
     {
       id: 'mirehold',
       name: 'Sunken Vault of Mirehold',
-      subtitle: 'Flooded Marsh Catacombs (Lv 3+)',
+      subtitle: 'Flooded Marsh Catacombs (Tier 1–2)',
       hexId: shiftHexToVast(hexId(11, 14)),
-      recommendedLevel: 3,
+      recommendedLevel: 2,
       cleared: false,
     },
     {
       id: 'frostpeak',
       name: 'Frostpeak Caverns',
-      subtitle: 'Frozen Dwarven Mines (Lv 6+)',
+      subtitle: 'Frozen Dwarven Mines (Tier 2)',
       hexId: shiftHexToVast(hexId(10, 1)),
-      recommendedLevel: 6,
+      recommendedLevel: 2,
       cleared: false,
     },
     {
       id: 'starlit_sanctum',
       name: 'The Starlit Sanctum',
-      subtitle: 'Sylvanreach Elven Ruins (Lv 7+)',
+      subtitle: 'Sylvanreach Elven Ruins (Tier 3)',
       hexId: hexId(4, 17),
-      recommendedLevel: 7,
+      recommendedLevel: 3,
       cleared: false,
     },
     {
       id: 'deep_delve',
       name: 'The Deep Delve Caverns',
-      subtitle: 'Frostpeak Monster Lairs (Lv 8+)',
+      subtitle: 'Frostpeak Monster Lairs (Tier 3)',
       hexId: hexId(18, 6),
-      recommendedLevel: 8,
+      recommendedLevel: 3,
       cleared: false,
     },
     {
       id: 'caldera',
       name: 'Caldera of the Ember Lord',
-      subtitle: 'Volcanic Obsidian Citadel (Lv 10+)',
+      subtitle: 'Volcanic Obsidian Citadel (Tier 4)',
       hexId: hexId(27, 7),
-      recommendedLevel: 10,
+      recommendedLevel: 4,
       cleared: false,
     },
     { ...MOR_KAEL_DUNGEON },

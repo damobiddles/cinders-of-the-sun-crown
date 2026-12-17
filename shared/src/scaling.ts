@@ -123,8 +123,9 @@ export function awardHeroXp(
   const current = getHeroMilestoneTier(hero);
   if (current >= MAX_MILESTONES || featsOrXp <= 0) return { leveledUpTo: null, learnedSpells: [] };
 
-  // Support both direct Heroic Feat counts (1..4) and legacy test XP calls (>=100 -> 1 feat per 100)
-  const feats = featsOrXp >= 50 ? Math.max(1, Math.floor(featsOrXp / 100)) : Math.floor(featsOrXp);
+  // Pure ICRPG Milestone Moments: direct Heroic Feats are small integers (1..4).
+  // Legacy test calls pass >= 100 XP (1 Feat per 100 XP). Any legacy sub-100 XP value (5..99) awards 0 Feats.
+  const feats = featsOrXp >= 100 ? Math.floor(featsOrXp / 100) : featsOrXp <= 4 ? Math.floor(featsOrXp) : 0;
   if (feats <= 0) return { leveledUpTo: null, learnedSpells: [] };
 
   hero.xpToNext = getFeatsNeededForNextMilestone(current);

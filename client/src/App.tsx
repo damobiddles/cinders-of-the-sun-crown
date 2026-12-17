@@ -9,6 +9,7 @@ import {
   getRollOutcomeLabel,
   getValidEnemyTargetsForHero,
   isRangedProtected,
+  isSpellEquipped,
   pickSyncedBanter,
   WORLD_REGIONS,
   type Ability,
@@ -147,7 +148,7 @@ export default function App() {
   const [tableLoadingLabel, setTableLoadingLabel] = useState<string | null>(null);
   const [showLeaveConfirm, setShowLeaveConfirm] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
-  const [lastReadChatCount, setLastReadChatCount] = useState(0);
+  const [lastReadChatId, setLastReadChatId] = useState<string | null>(null);
   const [cookieConsent, setCookieConsentState] = useState<CookieConsentValue>(() => getCookieConsent());
   const [cookieSettingsOpen, setCookieSettingsOpen] = useState(false);
   const [netStats, setNetStats] = useState<NetStats>({ status: 'offline', rttMs: null, clockOffsetMs: 0 });
@@ -379,20 +380,31 @@ export default function App() {
           room.heroes.length > 0
             ? room.heroes.reduce((sum, h) => sum + (h.gold ?? 0), 0)
             : existing.gold;
-        const clearedDungeons = Object.values(room.overland?.dungeons ?? {}).filter((d) => d.cleared).length;
+        const allDungeons = Object.values(room.overland?.dungeons ?? {});
+        const megaIds = new Set(['mor_kael', 'vael_rime']);
+        const standardDungeons = allDungeons.filter((d) => !megaIds.has(d.id));
+        const megaDungeons = allDungeons.filter((d) => megaIds.has(d.id));
+        const clearedDungeons = standardDungeons.filter((d) => d.cleared).length;
+        const clearedMegaDungeons = megaDungeons.filter((d) => d.cleared).length;
         upsertMyCampaign({
           ...existing,
           tableName: existing.tableName || room.tableName,
           role: isRoomHost ? 'HOST' : existing.role ?? 'GUEST',
           partySummary:
             room.heroes.length > 0
-              ? room.heroes.map((h) => `${h.name} (Tier ${h.level ?? 1})`).join(', ')
+              ? room.heroes.map((h) => `${h.name} (Tier ${getHeroMilestoneTier(h)})`).join(', ')
               : room.phase === 'LOBBY'
                 ? 'Waiting in Pre-Game Lobby'
                 : existing.partySummary,
-          avgLevel,
+          avgLevel:
+            room.heroes.length > 0
+              ? Math.round(room.heroes.reduce((sum, h) => sum + getHeroMilestoneTier(h), 0) / room.heroes.length)
+              : existing.avgLevel,
           gold: totalGold,
           clearedDungeons,
+          clearedMegaDungeons,
+          totalDungeons: standardDungeons.length || 6,
+          totalMegaDungeons: megaDungeons.length || 2,
           savedAt: new Date().toISOString(),
           snapshot: isRoomHost ? buildCompactCampaignSnapshot(room) : existing.snapshot,
         });
@@ -924,7 +936,7 @@ export default function App() {
 
     const onClashAckDelta = (payload: { awaitingClashAck: boolean }) => {
       if (!payload.awaitingClashAck) {
-        setDuelQueue([]);
+        setDuelQueue((prev) => prev.filter((e) => Boolean(e.isFinalBlow)));
       }
       prevAwaitingClashAckRef.current = Boolean(payload.awaitingClashAck);
       setRoom((cur) => (cur ? { ...cur, awaitingClashAck: payload.awaitingClashAck } : cur));
@@ -1209,7 +1221,7 @@ export default function App() {
       }
       if (k >= '1' && k <= '5') {
         const idx = Number(k) - 1;
-        const abilities = getHeroAllAbilities(hero);
+        const abilities = getHeroAllAbilities(hero).filter((ab) => isSpellEquipped(hero, ab));
         const ab = abilities[idx];
         if (!ab) return;
         const check = canHeroUseAbility(hero, ab);
@@ -1419,7 +1431,7 @@ export default function App() {
       }
     }
     if (ability.targetScope === 'ALLY') {
-      const wounded = room.heroes.filter((h) => h.hp < h.maxHp || h.dyingTimer !== null);
+      const wounded = room.heroes.filter((h) => !h.isDead && (h.hp < h.maxHp || h.dyingTimer !== null));
       if (wounded.length === 1) {
         getSocket().emit(
           'combat:useAbility',
@@ -1479,15 +1491,13 @@ export default function App() {
               });
             }}
             onContinue={() => {
-              setDuelQueue((prev) => {
-                const next = prev.slice(1);
-                if (next.length === 0) {
-                  getSocket().emit('combat:continueClash', (r: { ok: boolean; error?: string }) =>
-                    showError(r?.error)
-                  );
-                }
-                return next;
-              });
+              const isLastInQueue = duelQueue.length <= 1;
+              setDuelQueue((prev) => prev.slice(1));
+              if (isLastInQueue) {
+                getSocket().emit('combat:continueClash', (r: { ok: boolean; error?: string }) =>
+                  showError(r?.error)
+                );
+              }
             }}
           />
         </Suspense>
@@ -1833,13 +1843,20 @@ export default function App() {
           playerId={playerId ?? ''}
           activeHeroId={activeHero?.id ?? null}
           chatOpen={chatOpen}
-          unreadChatCount={Math.max(0, (room.chatMessages?.length ?? 0) - lastReadChatCount)}
+          unreadChatCount={(() => {
+            const msgs = room.chatMessages ?? [];
+            if (msgs.length === 0) return 0;
+            if (!lastReadChatId) return msgs.length;
+            const idx = msgs.findIndex((m) => m.id === lastReadChatId);
+            return idx === -1 ? msgs.length : Math.max(0, msgs.length - 1 - idx);
+          })()}
           onToggleChat={() => {
-            setChatOpen((v) => {
-              const next = !v;
-              if (next) setLastReadChatCount(room.chatMessages?.length ?? 0);
-              return next;
-            });
+            const next = !chatOpen;
+            setChatOpen(next);
+            if (next) {
+              const msgs = room.chatMessages ?? [];
+              if (msgs.length > 0) setLastReadChatId(msgs[msgs.length - 1].id);
+            }
           }}
           onClaimHero={(heroId) =>
             getSocket().emit('coop:claimHero', { heroId }, (r: { ok: boolean; error?: string }) =>
@@ -2585,7 +2602,7 @@ export default function App() {
           const sheetHero = room.heroes.find((h) => h.id === sheetHeroId);
           if (!sheetHero) return null;
           const canManage =
-            sheetHero.ownerPlayerId === playerId || (isHost && sheetHero.isAiCompanion);
+            sheetHero.ownerPlayerId === playerId || ((isHost || isLeader) && sheetHero.isAiCompanion);
           return (
             <CharacterSheetModal
               hero={sheetHero}
@@ -2736,7 +2753,8 @@ export default function App() {
             }
             onClose={() => {
               setChatOpen(false);
-              setLastReadChatCount(room.chatMessages?.length ?? 0);
+              const msgs = room.chatMessages ?? [];
+              if (msgs.length > 0) setLastReadChatId(msgs[msgs.length - 1].id);
             }}
           />
         )}

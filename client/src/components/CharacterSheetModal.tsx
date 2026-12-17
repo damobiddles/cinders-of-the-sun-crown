@@ -200,7 +200,6 @@ export const CharacterSheetModal: React.FC<Props> = ({
               <div style={{ fontSize: '0.82rem', color: '#cbd5e1', marginTop: 4, display: 'flex', flexDirection: 'column', gap: 4 }}>
                 {(() => {
                   const acInfo = getHeroACBreakdown(hero);
-                  const mastery = getHeroMasteryInfo(hero);
                   return (
                     <>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>

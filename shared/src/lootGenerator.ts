@@ -709,11 +709,26 @@ export function reforgeItemSuffix(
   item.healBonus = undefined;
   item.critThreshold = undefined;
   item.lifestealOnHit = undefined;
+  item.reinforced = undefined;
+  item.sunderSteel = undefined;
+  item.extraSlots = undefined;
 
   base.apply(item, tierNum);
   if (prefix) prefix.apply(item, tierNum);
   newSuffix.apply(item, tierNum);
   if (savedExploded) item.effortBonus = (item.effortBonus ?? 0) + 1;
+  if (savedMasterwork) {
+    // Preserve Masterwork Infusion bonus across suffix reforging
+    if (item.slot === 'WEAPON') {
+      item.effortBonus = (item.effortBonus ?? 0) + 2;
+      item.critThreshold = Math.min(item.critThreshold ?? 20, 19);
+    } else if (item.slot === 'ARMOR') {
+      item.acBonus = (item.acBonus ?? 0) + 1;
+      item.maxHpBonus = (item.maxHpBonus ?? 0) + 4;
+    } else {
+      item.effortBonus = (item.effortBonus ?? 0) + 1;
+    }
+  }
 
   // Re-apply Temper bonuses
   const rebuilt: LootCard = item;
@@ -741,10 +756,10 @@ export function reforgeItemSuffix(
   item.name = `${prefix ? `${prefix.name} ` : ''}${base.name} ${newSuffix.name}${temperTag}`;
   item.description = summarizeLootCard(item);
 
-  // Sync hero Max HP delta cleanly
+  // Sync hero Max HP delta cleanly (respecting Master Edition 4-Heart 40 HP cap)
   const hpDelta = (item.maxHpBonus ?? 0) - prevMaxHpBonus;
   if (hpDelta !== 0) {
-    hero.maxHp = Math.max(4, hero.maxHp + hpDelta);
+    hero.maxHp = Math.min(40, Math.max(4, hero.maxHp + hpDelta));
     hero.hp = Math.min(hero.maxHp, Math.max(1, hero.hp + Math.max(0, hpDelta)));
   }
 
@@ -754,7 +769,7 @@ export function reforgeItemSuffix(
   };
 }
 
-export const MASTERWORK_COST = { gold: 300, dust: 80, minLevel: 7 } as const;
+export const MASTERWORK_COST = { gold: 300, dust: 80, minLevel: 6 } as const;
 
 export function infuseMasterworkRider(
   hero: Hero,
@@ -764,7 +779,7 @@ export function infuseMasterworkRider(
   const item = hero.loot[equippedIndex];
   if (!item) return { ok: false, reason: 'Equipped item not found.' };
   if (hero.level < MASTERWORK_COST.minLevel) {
-    return { ok: false, reason: `Sun-Crown Masterwork Infusion requires Level ${MASTERWORK_COST.minLevel}+.` };
+    return { ok: false, reason: 'Sun-Crown Masterwork Infusion requires Tier 3+ (3 Milestones earned).' };
   }
   if (item.rarity !== 'PURPLE' && item.rarity !== 'GOLD') {
     return { ok: false, reason: 'Only Epic (Purple) or Legendary (Gold) gear can be Masterwork Infused.' };
