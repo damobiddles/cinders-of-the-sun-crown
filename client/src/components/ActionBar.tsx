@@ -103,6 +103,11 @@ export const ActionBar: React.FC<Props> = React.memo(({
   const savedTabByHeroRef = useRef<Record<string, TrayTab>>({});
   const [activeTab, setActiveTab] = useState<TrayTab>('STRIKES');
   const [tierFilter, setTierFilter] = useState<SpellTierFilter>('ALL');
+  const [showSpentAbilities, setShowSpentAbilities] = useState(false);
+
+  useEffect(() => {
+    setShowSpentAbilities(false);
+  }, [activeHero?.id, activeHero?.actionRemaining]);
 
   const allAbilities = useMemo(
     () =>
@@ -247,9 +252,6 @@ export const ActionBar: React.FC<Props> = React.memo(({
   const canReroll = Boolean(
     activeHero.heroCoins > 0 && last && lastAbility && !last.isHit && !last.rerolled
   );
-  const canRescueLostSpell = Boolean(
-    canReroll && lastAbility && (activeHero.lostSpells ?? []).includes(lastAbility.id)
-  );
   const hasLivingUltTarget = Boolean(
     last &&
       lastAbility &&
@@ -285,9 +287,9 @@ export const ActionBar: React.FC<Props> = React.memo(({
   const magicTabLabel = activeHero.classId === 'CLERIC' ? 'Prayers' : 'Spells';
 
   const compactBtnStyle: React.CSSProperties = {
-    padding: '5px 10px',
-    fontSize: '0.76rem',
-    minHeight: 32,
+    padding: '6px 11px',
+    fontSize: '0.77rem',
+    minHeight: 38,
   };
 
   const filteredMagic =
@@ -619,26 +621,44 @@ export const ActionBar: React.FC<Props> = React.memo(({
     return cards;
   };
 
+  const shouldCollapseAbilities =
+    activeHero.actionRemaining <= 0 && !showSpentAbilities && activeTab !== 'ITEMS';
+
   return (
     <div className="stone-panel combat-action-bar" style={{ padding: '10px 12px' }}>
-      {outOfMoveAndAction && (
+      {/* Top Armed-Target Banner — sits directly beneath the battlefield so players know to click a target */}
+      {selectedAbility && (
         <div
           style={{
-            marginBottom: 7,
-            padding: '5px 10px',
-            borderRadius: 2,
-            background: '#241c10',
-            border: '1px solid #b89348',
-            color: '#e3cea3',
-            fontSize: '0.75rem',
-            fontWeight: 600,
+            marginBottom: 8,
+            padding: '7px 12px',
+            borderRadius: 3,
+            background: '#221736',
+            border: '1.5px solid #c29ee8',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: 8,
+            flexWrap: 'wrap',
           }}
         >
-          Out of Move &amp; Action — spend a Hero Coin, use a Relic/Potion, or press <strong>E</strong> to End Turn.
+          <span style={{ fontSize: '0.82rem', color: '#f3e8ff', fontWeight: 600 }}>
+            <Coins size={14} style={{ verticalAlign: 'middle', marginRight: 6, color: '#fde68a' }} />
+            ARMED: <strong style={{ color: '#fef08a' }}>{selectedAbility.name}</strong> — click a highlighted{' '}
+            {selectedAbility.targetScope === 'ALLY' ? 'ally' : 'enemy or Boss Limb'} on the board above!
+          </span>
+          <button
+            type="button"
+            className="btn"
+            style={{ padding: '4px 10px', fontSize: '0.74rem', minHeight: 32 }}
+            onClick={() => onSelectAbility(null)}
+          >
+            <Shield size={12} /> Cancel <kbd style={kbdStyle}>Esc</kbd>
+          </button>
         </div>
       )}
 
-      {/* Row 1: Turn Header + Always-Pinned Core Turn Controls */}
+      {/* Row 1: Clean Turn Header + Pinned End Turn */}
       <div
         style={{
           display: 'flex',
@@ -653,9 +673,9 @@ export const ActionBar: React.FC<Props> = React.memo(({
           <span className="font-display" style={{ fontSize: 'var(--text-base)', color: 'var(--gold-bright)', fontWeight: 700 }}>
             {activeHero.name}'s Turn
           </span>
-          <span style={{ fontSize: 'var(--text-xs)', color: '#cbd5e1' }}>
+          <span style={{ fontSize: 'var(--text-xs)', color: '#d4c9ba' }}>
             {activeHero.zone} • AC {getEffectiveAC(activeHero)} • Move {activeHero.moveRemaining} • Action {activeHero.actionRemaining}
-            {spellStats ? ` • ${magicTabLabel} ${spellStats.ready}/${spellStats.total} Ready` : ''}
+            {spellStats ? ` • Prepared: ${spellStats.total}` : ''}
           </span>
           {(activeHero.armorBreakRounds ?? 0) > 0 && (
             <span
@@ -677,144 +697,171 @@ export const ActionBar: React.FC<Props> = React.memo(({
           )}
         </div>
 
-        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-          {canReroll && (
-            <button
-              type="button"
-              className="btn btn-gold"
-              style={compactBtnStyle}
-              onClick={() => onSpendHeroCoin('REROLL')}
-              title={
-                canRescueLostSpell && lastAbility
-                  ? `Spend 1 Hero Coin to reroll ${lastAbility.name} — if it succeeds, the spell is SAVED!`
-                  : 'Spend 1 Hero Coin to reroll your missed d20 check'
-              }
-            >
-              <RotateCcw size={13} />{' '}
-              {canRescueLostSpell && lastAbility ? `Rescue ${lastAbility.name}!` : 'Reroll Miss'}
-            </button>
-          )}
-          {canUltimate && (
-            <button type="button" className="btn btn-gold" style={compactBtnStyle} onClick={() => onSpendHeroCoin('ULTIMATE')}>
-              <Sparkles size={13} /> +1d12 Ultimate
-            </button>
-          )}
-          {onToggleHardPush && (
-            <button
-              type="button"
-              className="btn"
-              onClick={onToggleHardPush}
-              style={{
-                ...compactBtnStyle,
-                borderColor: hardPush ? '#f87171' : '#4a3d2b',
-                backgroundColor: hardPush ? '#4f1218' : '#181424',
-                color: hardPush ? '#fecaca' : '#cbd5e1',
-              }}
-              title="ICRPG HARD Push: +3 TN on your next attack in exchange for +1d6 bonus Effort on hit!"
-            >
-              🔥 HARD Push {hardPush ? 'ON (+1d6)' : '(+3 TN)'}
-            </button>
-          )}
-          {onGiveHeroCoin &&
-            (activeHero.heroCoins ?? 0) > 0 &&
-            (() => {
-              const recipient = heroes.find(
-                (h) => h.id !== activeHero.id && !h.isDead && (h.heroCoins ?? 0) < 1
-              );
-              if (!recipient) return null;
-              return (
-                <button
-                  type="button"
-                  className="btn"
-                  style={{
-                    ...compactBtnStyle,
-                    borderColor: '#b89348',
-                    backgroundColor: '#261f12',
-                    color: '#fef08a',
-                  }}
-                  onClick={() => onGiveHeroCoin(activeHero.id, recipient.id)}
-                  title={`ICRPG Master Edition: Gift your Hero Coin to ${recipient.name} (Free Action)`}
-                >
-                  🪙 Give Coin → {recipient.name.split(' ')[0]}
-                </button>
-              );
-            })()}
-          {onStabilizeAlly &&
-            (() => {
-              const dyingAlly = heroes.find(
-                (h) => h.id !== activeHero.id && !h.isDead && h.hp <= 0 && h.dyingTimer !== null && !h.isStabilized
-              );
-              if (!dyingAlly) return null;
-              return (
-                <button
-                  type="button"
-                  className="btn"
-                  disabled={activeHero.actionRemaining <= 0}
-                  style={{
-                    ...compactBtnStyle,
-                    borderColor: '#34d399',
-                    backgroundColor: '#12382b',
-                    color: '#d1fae5',
-                  }}
-                  onClick={() => onStabilizeAlly(dyingAlly.id)}
-                  title={`ICRPG Stabilize (INT/WIS vs Room TN): Freeze ${dyingAlly.name}'s Dying countdown!`}
-                >
-                  🩹 Stabilize {dyingAlly.name.split(' ')[0]}
-                </button>
-              );
-            })()}
-          {isLowHp && hasPotions && activeHero.potions && onDrinkPotion && (
-            <button
-              type="button"
-              className="btn"
-              disabled={Boolean(activeHero.potionUsedThisTurn)}
-              onClick={() => onDrinkPotion(activeHero.id, activeHero.potions![0].id)}
-              style={{
-                ...compactBtnStyle,
-                borderColor: '#2d9970',
-                backgroundColor: '#12382b',
-                color: '#d1fae5',
-              }}
-              title={`Quick-Drink ${activeHero.potions[0].name} (+${activeHero.potions[0].healAmount} HP) [P]`}
-            >
-              <FlaskConical size={13} /> Quick Potion ({activeHero.potions.length})
-              <kbd style={kbdStyle}>P</kbd>
-            </button>
-          )}
+        <button
+          type="button"
+          className="btn btn-danger"
+          style={{ ...compactBtnStyle, minHeight: 40, padding: '6px 14px', fontWeight: 700 }}
+          onClick={onEndTurn}
+          title="End your turn [E]"
+        >
+          <SkipForward size={14} /> End Turn
+          <kbd style={kbdStyle}>E</kbd>
+        </button>
+      </div>
+
+      {/* Row 1b: Dedicated Free & Tactical Strip */}
+      <div
+        style={{
+          display: 'flex',
+          gap: 6,
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          padding: '6px 8px',
+          marginBottom: 8,
+          borderRadius: 3,
+          background: 'rgba(10, 9, 16, 0.72)',
+          border: '1px solid #30283d',
+        }}
+      >
+        <span
+          style={{
+            fontSize: '0.66rem',
+            fontWeight: 700,
+            letterSpacing: '0.07em',
+            textTransform: 'uppercase',
+            color: '#c7bdd4',
+            marginRight: 2,
+          }}
+        >
+          Free &amp; Tactical:
+        </span>
+        {canReroll && (
+          <button
+            type="button"
+            className="btn btn-gold"
+            style={compactBtnStyle}
+            onClick={() => onSpendHeroCoin('REROLL')}
+            title="Spend 1 Hero Coin to reroll your missed d20 check"
+          >
+            <RotateCcw size={13} /> Reroll Miss (1 Coin)
+          </button>
+        )}
+        {canUltimate && (
+          <button type="button" className="btn btn-gold" style={compactBtnStyle} onClick={() => onSpendHeroCoin('ULTIMATE')}>
+            <Sparkles size={13} /> +1d12 Ultimate
+          </button>
+        )}
+        {onToggleHardPush && (
+          <button
+            type="button"
+            className="btn"
+            onClick={onToggleHardPush}
+            style={{
+              ...compactBtnStyle,
+              borderColor: hardPush ? '#f87171' : '#4a3d2b',
+              backgroundColor: hardPush ? '#4f1218' : '#181424',
+              color: hardPush ? '#fecaca' : '#e2d9cb',
+            }}
+            title="ICRPG HARD Push: +3 TN on your next attack in exchange for +1d6 bonus Effort on hit!"
+          >
+            🔥 HARD Push {hardPush ? 'ON (+1d6)' : '(+3 TN)'}
+          </button>
+        )}
+        {onGiveHeroCoin &&
+          (activeHero.heroCoins ?? 0) > 0 &&
+          (() => {
+            const recipient = heroes.find(
+              (h) => h.id !== activeHero.id && !h.isDead && (h.heroCoins ?? 0) < 1
+            );
+            if (!recipient) return null;
+            return (
+              <button
+                type="button"
+                className="btn"
+                style={{
+                  ...compactBtnStyle,
+                  borderColor: '#b89348',
+                  backgroundColor: '#261f12',
+                  color: '#fef08a',
+                }}
+                onClick={() => onGiveHeroCoin(activeHero.id, recipient.id)}
+                title={`ICRPG Master Edition: Gift your Hero Coin to ${recipient.name} (Free Action)`}
+              >
+                🪙 Give Coin → {recipient.name.split(' ')[0]}
+              </button>
+            );
+          })()}
+        {onStabilizeAlly &&
+          (() => {
+            const dyingAlly = heroes.find(
+              (h) => h.id !== activeHero.id && !h.isDead && h.hp <= 0 && h.dyingTimer !== null && !h.isStabilized
+            );
+            if (!dyingAlly) return null;
+            return (
+              <button
+                type="button"
+                className="btn"
+                disabled={activeHero.actionRemaining <= 0}
+                style={{
+                  ...compactBtnStyle,
+                  borderColor: '#34d399',
+                  backgroundColor: '#12382b',
+                  color: '#d1fae5',
+                }}
+                onClick={() => onStabilizeAlly(dyingAlly.id)}
+                title={`ICRPG Stabilize (INT/WIS vs Room TN): Freeze ${dyingAlly.name}'s Dying countdown!`}
+              >
+                🩹 Stabilize {dyingAlly.name.split(' ')[0]}
+              </button>
+            );
+          })()}
+        {isLowHp && hasPotions && activeHero.potions && onDrinkPotion && (
+          <button
+            type="button"
+            className="btn"
+            disabled={Boolean(activeHero.potionUsedThisTurn)}
+            onClick={() => onDrinkPotion(activeHero.id, activeHero.potions![0].id)}
+            style={{
+              ...compactBtnStyle,
+              borderColor: '#2d9970',
+              backgroundColor: '#12382b',
+              color: '#d1fae5',
+            }}
+            title={`Quick-Drink ${activeHero.potions[0].name} (+${activeHero.potions[0].healAmount} HP) [P]`}
+          >
+            <FlaskConical size={13} /> Quick Potion ({activeHero.potions.length})
+            <kbd style={kbdStyle}>P</kbd>
+          </button>
+        )}
+        <button
+          type="button"
+          className="btn"
+          style={compactBtnStyle}
+          disabled={activeHero.actionRemaining <= 0}
+          onClick={onRecovery}
+          title="ICRPG Recovery: CON check vs Room Target to heal CON + 1 (min 2) [R]"
+        >
+          <HeartPulse size={13} /> Recovery
+          <kbd style={kbdStyle}>R</kbd>
+        </button>
+        {activeHero.dyingTimer === null && !activeHero.isUnconscious && activeHero.hp > 0 && (
           <button
             type="button"
             className="btn"
             style={compactBtnStyle}
-            disabled={activeHero.actionRemaining <= 0}
-            onClick={onRecovery}
-            title="ICRPG Recovery: CON check vs Room Target to heal CON + 1 (min 2) [R]"
+            disabled={activeHero.actionRemaining <= 0 || Boolean(isBossFight)}
+            onClick={onFlee}
+            title={
+              isBossFight
+                ? 'Cannot flee from a Dungeon Boss fight!'
+                : activeHero.zone === 'RANGED'
+                  ? 'EASY (-3 TN) DEX check from Ranged to flee combat!'
+                  : 'DEX check vs Room Target to flee combat (EASY -3 TN from Ranged)'
+            }
           >
-            <HeartPulse size={13} /> Recovery
-            <kbd style={kbdStyle}>R</kbd>
+            <Footprints size={13} /> Flee{activeHero.zone === 'RANGED' ? ' (-3 TN)' : ''}
           </button>
-          {activeHero.dyingTimer === null && !activeHero.isUnconscious && activeHero.hp > 0 && (
-            <button
-              type="button"
-              className="btn"
-              style={compactBtnStyle}
-              disabled={activeHero.actionRemaining <= 0 || Boolean(isBossFight)}
-              onClick={onFlee}
-              title={
-                isBossFight
-                  ? 'Cannot flee from a Dungeon Boss fight!'
-                  : activeHero.zone === 'RANGED'
-                    ? 'EASY (-3 TN) DEX check from Ranged to flee combat!'
-                    : 'DEX check vs Room Target to flee combat (EASY -3 TN from Ranged)'
-              }
-            >
-              <Footprints size={13} /> Flee{activeHero.zone === 'RANGED' ? ' (-3 TN)' : ''}
-            </button>
-          )}
-          <button type="button" className="btn btn-danger" style={compactBtnStyle} onClick={onEndTurn} title="End your turn [E]">
-            <SkipForward size={13} /> End Turn
-            <kbd style={kbdStyle}>E</kbd>
-          </button>
-        </div>
+        )}
       </div>
 
       {/* Row 2: BG3-Style Category Tabs + Inline Spell Tier Filters */}
@@ -843,7 +890,7 @@ export const ActionBar: React.FC<Props> = React.memo(({
             >
               <Sparkles size={13} /> {magicTabLabel}
               <span className="action-tray-tab-count">
-                {spellStats ? `${spellStats.ready}/${spellStats.total}` : magicAbilities.length}
+                {spellStats ? spellStats.total : magicAbilities.length}
               </span>
             </button>
           )}
@@ -881,7 +928,7 @@ export const ActionBar: React.FC<Props> = React.memo(({
         </div>
 
         {/* Inline Spell Tier Filter Pills when a caster has 5+ spells */}
-        {activeTab === 'MAGIC' && magicAbilities.length >= 5 && availableTiers.length > 1 && (
+        {activeTab === 'MAGIC' && magicAbilities.length >= 5 && availableTiers.length > 1 && !shouldCollapseAbilities && (
           <div className="action-tier-filters" role="group" aria-label="Filter spells by tier">
             <button
               type="button"
@@ -904,47 +951,54 @@ export const ActionBar: React.FC<Props> = React.memo(({
         )}
       </div>
 
-      {/* Row 3: Height-Capped Scrollable Card Grid (Zero Overflow) */}
-      <div className="action-tray-scroll">
-        <div className="action-tray-grid">
-          {activeTab === 'ITEMS'
-            ? renderItemCards()
-            : activeTab === 'ALL'
-              ? [...visibleAbilities.map(renderAbilityCard), ...renderItemCards()]
-              : visibleAbilities.map(renderAbilityCard)}
-        </div>
-      </div>
-
-      {selectedAbility ? (
+      {/* Row 3: Collapse Dimmed Ability Grid when Action === 0 for Clean End-of-Turn Focus */}
+      {shouldCollapseAbilities ? (
         <div
           style={{
-            marginTop: 7,
-            padding: '6px 10px',
-            borderRadius: 2,
-            background: '#1e1530',
-            border: '1px solid #9268c7',
+            padding: '10px 12px',
+            borderRadius: 3,
+            background: '#1c1710',
+            border: '1px solid #b89348',
             display: 'flex',
             justifyContent: 'space-between',
             alignItems: 'center',
-            gap: 8,
+            gap: 10,
+            flexWrap: 'wrap',
           }}
         >
-          <span style={{ fontSize: '0.8rem', color: '#e9d5ff' }}>
-            <Coins size={13} style={{ verticalAlign: 'middle', marginRight: 5 }} />
-            <strong>{selectedAbility.name}</strong> armed — click a highlighted{' '}
-            {selectedAbility.targetScope === 'ALLY' ? 'ally' : 'enemy'} on the board!
+          <span style={{ fontSize: '0.8rem', color: '#f5e7c6', fontWeight: 600 }}>
+            {outOfMoveAndAction
+              ? 'Move & Action spent — use a Free Item / Hero Coin above, or press End Turn [E].'
+              : 'Action spent — you can still Move 1 Lane, use a Free Item / Hero Coin, or press End Turn [E].'}
           </span>
-          <button type="button" className="btn" style={{ padding: '3px 9px', fontSize: '0.72rem', minHeight: 28 }} onClick={() => onSelectAbility(null)}>
-            <Shield size={12} /> Cancel <kbd style={kbdStyle}>Esc</kbd>
+          <button
+            type="button"
+            className="btn"
+            style={{ padding: '4px 10px', fontSize: '0.74rem', minHeight: 32 }}
+            onClick={() => setShowSpentAbilities(true)}
+          >
+            Show Abilities
           </button>
         </div>
-      ) : primaryAttackAbility && activeHero.actionRemaining > 0 ? (
-        <div style={{ marginTop: 6, fontSize: '0.72rem', color: '#94a3b8', display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6 }}>
+      ) : (
+        <div className="action-tray-scroll">
+          <div className="action-tray-grid">
+            {activeTab === 'ITEMS'
+              ? renderItemCards()
+              : activeTab === 'ALL'
+                ? [...visibleAbilities.map(renderAbilityCard), ...renderItemCards()]
+                : visibleAbilities.map(renderAbilityCard)}
+          </div>
+        </div>
+      )}
+
+      {!selectedAbility && primaryAttackAbility && activeHero.actionRemaining > 0 && (
+        <div style={{ marginTop: 6, fontSize: '0.74rem', color: '#cbd5e1', display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6 }}>
           <span>
-            Quick-Attack ready: click any highlighted foe to use <strong style={{ color: '#e2e8f0' }}>{primaryAttackAbility.name}</strong>, or press <kbd style={kbdStyle}>1</kbd>–<kbd style={kbdStyle}>5</kbd>.
+            Quick-Attack ready: click any highlighted foe to use <strong style={{ color: '#fef08a' }}>{primaryAttackAbility.name}</strong>, or press <kbd style={kbdStyle}>1</kbd>–<kbd style={kbdStyle}>5</kbd>.
           </span>
         </div>
-      ) : null}
+      )}
     </div>
   );
 });
