@@ -8,10 +8,17 @@ import type { GameMode, GameRoomState, HeroClassId, HeroDraftInput, PlayerZone }
 import { RoomManager } from './roomManager.js';
 import { flushPendingSavesSync } from './campaignStore.js';
 
-function publicRoom(room: GameRoomState, compactCombat = false): GameRoomState & { _preserveOverland?: boolean } {
+function publicRoom(
+  room: GameRoomState,
+  fullHexes = false
+): GameRoomState & { _preserveOverland?: boolean; _preserveHexes?: boolean } {
   const { hostToken: _secret, ...safe } = room;
-  if (compactCombat && safe.phase === 'COMBAT' && safe.overland) {
-    return { ...safe, overland: null, _preserveOverland: true };
+  if (!fullHexes && safe.overland) {
+    if (safe.phase === 'COMBAT') {
+      return { ...safe, overland: null, _preserveOverland: true };
+    }
+    // Strip the massive 832-hex map (~140 KB) by default when only heroes/supplies/town/camp/combat state changed!
+    return { ...safe, overland: { ...safe.overland, hexes: {} }, _preserveHexes: true };
   }
   return safe;
 }
@@ -57,13 +64,13 @@ function clearRoomTimer(roomCode: string): void {
   }
 }
 
-function broadcastAndScheduleAi(roomCode: string): void {
+function broadcastAndScheduleAi(roomCode: string, fullHexes = false): void {
   const room = rooms.getRoom(roomCode);
   if (!room) {
     clearRoomTimer(roomCode);
     return;
   }
-  io.to(room.roomCode).emit('room:state', publicRoom(room, true));
+  io.to(room.roomCode).emit('room:state', publicRoom(room, fullHexes));
 
   if (room.phase !== 'COMBAT') {
     clearRoomTimer(room.roomCode);
@@ -164,7 +171,7 @@ io.on('connection', (socket) => {
       boundPlayerId = playerId;
       socket.join(room.roomCode);
       cb({ ok: true, roomCode: room.roomCode, tableName: room.tableName, playerId, hostToken });
-      io.to(room.roomCode).emit('room:state', publicRoom(room));
+      io.to(room.roomCode).emit('room:state', publicRoom(room, true));
     }
   );
 
@@ -191,7 +198,7 @@ io.on('connection', (socket) => {
         playerId: res.playerId,
         hostToken: res.hostToken,
       });
-      io.to(res.room.roomCode).emit('room:state', publicRoom(res.room));
+      io.to(res.room.roomCode).emit('room:state', publicRoom(res.room, true));
     }
   );
 
@@ -207,7 +214,7 @@ io.on('connection', (socket) => {
       boundPlayerId = res.playerId;
       socket.join(res.room.roomCode);
       cb({ ok: true, roomCode: res.room.roomCode, tableName: res.room.tableName, playerId: res.playerId });
-      io.to(res.room.roomCode).emit('room:state', publicRoom(res.room));
+      io.to(res.room.roomCode).emit('room:state', publicRoom(res.room, true));
     }
   );
 
@@ -226,7 +233,7 @@ io.on('connection', (socket) => {
       boundPlayerId = payload.playerId;
       socket.join(room.roomCode);
       cb?.({ ok: true });
-      broadcastAndScheduleAi(room.roomCode);
+      broadcastAndScheduleAi(room.roomCode, true);
     }
   );
 
@@ -270,7 +277,7 @@ io.on('connection', (socket) => {
     const res = rooms.startGame(boundRoom, boundPlayerId);
     if (!res.ok) return cb?.({ ok: false, error: res.reason });
     cb?.({ ok: true });
-    broadcastAndScheduleAi(res.room.roomCode);
+    broadcastAndScheduleAi(res.room.roomCode, true);
   });
 
   socket.on('combat:move', (payload: { zone: PlayerZone }, cb?: (r: { ok: boolean; error?: string }) => void) => {
@@ -613,7 +620,7 @@ io.on('connection', (socket) => {
       boundPlayerId = res.playerId;
       socket.join(res.room.roomCode);
       cb?.({ ok: true, roomCode: res.room.roomCode, playerId: res.playerId });
-      broadcastAndScheduleAi(res.room.roomCode);
+      broadcastAndScheduleAi(res.room.roomCode, true);
     }
   );
 
@@ -663,7 +670,7 @@ io.on('connection', (socket) => {
           treasureHexIds: ov.treasureHexIds,
         });
       } else {
-        broadcastAndScheduleAi(res.room.roomCode);
+        broadcastAndScheduleAi(res.room.roomCode, true);
       }
     }
   );
@@ -718,7 +725,7 @@ io.on('connection', (socket) => {
       const res = rooms.overlandResolveEvent(boundRoom, boundPlayerId, payload.choiceId);
       if (!res.ok) return cb?.({ ok: false, error: res.reason });
       cb?.({ ok: true });
-      broadcastAndScheduleAi(res.room.roomCode);
+      broadcastAndScheduleAi(res.room.roomCode, true);
     }
   );
 
@@ -758,7 +765,7 @@ io.on('connection', (socket) => {
     const res = rooms.overlandScout(boundRoom, boundPlayerId);
     if (!res.ok) return cb?.({ ok: false, error: res.reason });
     cb?.({ ok: true });
-    io.to(res.room.roomCode).emit('room:state', publicRoom(res.room));
+    io.to(res.room.roomCode).emit('room:state', publicRoom(res.room, true));
   });
 
   socket.on(
@@ -785,7 +792,7 @@ io.on('connection', (socket) => {
       const res = rooms.useOverlandWaystone(boundRoom, boundPlayerId);
       if (!res.ok) return cb?.({ ok: false, error: res.reason });
       cb?.({ ok: true, settlementName: res.settlementName });
-      broadcastAndScheduleAi(res.room.roomCode);
+      broadcastAndScheduleAi(res.room.roomCode, true);
     }
   );
 
@@ -1295,7 +1302,7 @@ io.on('connection', (socket) => {
     const res = rooms.morwennaRevealWitchSites(boundRoom, boundPlayerId);
     if (!res.ok) return cb?.({ ok: false, error: res.reason });
     cb?.({ ok: true });
-    io.to(res.room.roomCode).emit('room:state', publicRoom(res.room));
+    io.to(res.room.roomCode).emit('room:state', publicRoom(res.room, true));
   });
 
   socket.on(

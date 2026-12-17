@@ -10,10 +10,8 @@ import {
   getValidEnemyTargetsForHero,
   isRangedProtected,
   isSpellEquipped,
-  pickSyncedBanter,
   WORLD_REGIONS,
   type Ability,
-  type BarkTrigger,
   type BattleVictorySummary,
   type CombatEvent,
   type GameMode,
@@ -46,11 +44,11 @@ import { PathDiscoveryModal } from './components/PathDiscoveryModal.tsx';
 import { TableChatDrawer } from './components/TableChatDrawer.tsx';
 import { TradeOfferModal } from './components/TradeOfferModal.tsx';
 import { TabletopPromptModal } from './components/TabletopPromptModal.tsx';
+import { CampfireModal } from './components/CampfireModal.tsx';
 import { CookieConsentBanner } from './components/CookieConsentBanner.tsx';
 import { SiteHeader } from './components/SiteHeader.tsx';
 import { useGameAudioSync } from './hooks/useGameAudioSync.ts';
 import { TableLoadingOverlay } from './components/TableLoadingOverlay.tsx';
-import { CharacterBarkToast, type ActiveBark } from './components/CharacterBarkToast.tsx';
 import {
   getCookieConsent,
   setCookieConsent,
@@ -91,9 +89,6 @@ const BugReportModal = lazy(() =>
 );
 const LevelUpPerkModal = lazy(() =>
   import('./components/LevelUpPerkModal.tsx').then((m) => ({ default: m.LevelUpPerkModal }))
-);
-const CampfireModal = lazy(() =>
-  import('./components/CampfireModal.tsx').then((m) => ({ default: m.CampfireModal }))
 );
 const SunCrownAltarModal = lazy(() =>
   import('./components/SunCrownAltarModal.tsx').then((m) => ({ default: m.SunCrownAltarModal }))
@@ -194,13 +189,6 @@ export default function App() {
     subtitle?: string;
     tone: 'GOLD' | 'CRIMSON' | 'ARCANE';
   } | null>(null);
-  const [activeBark, setActiveBark] = useState<ActiveBark | null>(null);
-  const lastBarkAtRef = useRef<number>(0);
-  const lastSyncedBarkIdRef = useRef<string | null>(null);
-  const prevRegionIdRef = useRef<string | null>(null);
-  const prevSuppliesWarnRef = useRef<boolean>(false);
-  const prevTombstoneHexRef = useRef<string | null>(null);
-  const prevBossCombatIdRef = useRef<string | null>(null);
 
   const hydratedRoomCodeRef = useRef<string | null>(null);
   const lastSeenEventIdRef = useRef<string | null>(null);
@@ -232,122 +220,6 @@ export default function App() {
       2150
     );
   };
-
-  const triggerBark = useCallback(
-    (
-      trigger: BarkTrigger,
-      heroesList: Hero[],
-      contextKey?: string,
-      preferredHeroId?: string,
-      bypassCooldown = false
-    ) => {
-      const now = Date.now();
-      if (!bypassCooldown && now - lastBarkAtRef.current < 15000) return;
-      const banter = pickSyncedBanter(trigger, heroesList, contextKey, preferredHeroId);
-      if (!banter) return;
-      lastBarkAtRef.current = now;
-      const id = `bark_${now}_${Math.random()}`;
-      const durationMs = banter.reply ? 8500 : 6500;
-      setActiveBark({
-        id,
-        heroName: banter.heroName,
-        classId: banter.classId,
-        portraitId: banter.portraitId,
-        text: banter.line,
-        durationMs,
-        reply: banter.reply
-          ? {
-              heroName: banter.reply.heroName,
-              classId: banter.reply.classId,
-              portraitId: banter.reply.portraitId,
-              text: banter.reply.line,
-            }
-          : undefined,
-      });
-      scheduleTimer(
-        'characterBark',
-        () => setActiveBark((cur) => (cur?.id === id ? null : cur)),
-        durationMs
-      );
-    },
-    []
-  );
-
-  // Server-synchronized Barks & 2-Line Party Banter (Multiplayer + Solo with AI Companions)
-  useEffect(() => {
-    const synced = room?.latestBark;
-    if (!synced || synced.id === lastSyncedBarkIdRef.current) return;
-    lastSyncedBarkIdRef.current = synced.id;
-    lastBarkAtRef.current = Date.now();
-    const durationMs = synced.reply ? 8500 : 6500;
-    setActiveBark({
-      id: synced.id,
-      heroName: synced.heroName,
-      classId: synced.classId,
-      portraitId: synced.portraitId,
-      text: synced.line,
-      durationMs,
-      reply: synced.reply
-        ? {
-            heroName: synced.reply.heroName,
-            classId: synced.reply.classId,
-            portraitId: synced.reply.portraitId,
-            text: synced.reply.line,
-          }
-        : undefined,
-    });
-    scheduleTimer(
-      'characterBark',
-      () => setActiveBark((cur) => (cur?.id === synced.id ? null : cur)),
-      durationMs
-    );
-  }, [room?.latestBark]);
-
-  // Context-sensitive reactive Character Barks (Region Entry, Low Supplies, Tombstone Hex, Boss Sight)
-  useEffect(() => {
-    if (!room) return;
-    if (room.phase === 'OVERLAND' && room.overland) {
-      const curHex = room.overland.hexes[room.overland.currentHexId];
-      if (curHex) {
-        const regId = getRegionForHex(curHex.col, curHex.row);
-        if (prevRegionIdRef.current && prevRegionIdRef.current !== regId) {
-          triggerBark('REGION_ENTER', room.heroes, regId);
-        }
-        prevRegionIdRef.current = regId;
-
-        const hasTombstoneHere = (room.overland.hexTraces ?? []).some(
-          (t) => t.hexId === curHex.id && t.kind === 'TOMBSTONE'
-        );
-        if (hasTombstoneHere && prevTombstoneHexRef.current !== curHex.id) {
-          triggerBark('TOMBSTONE', room.heroes);
-        }
-        prevTombstoneHexRef.current = hasTombstoneHere ? curHex.id : null;
-      }
-
-      const lowSup = (room.overland.supplies ?? 6) <= 1;
-      if (lowSup && !prevSuppliesWarnRef.current) {
-        triggerBark('LOW_SUPPLIES', room.heroes);
-      }
-      prevSuppliesWarnRef.current = lowSup;
-    } else if (room.phase === 'COMBAT') {
-      const boss = room.enemies.find((e) => e.hp > 0 && e.isBoss);
-      if (boss && prevBossCombatIdRef.current !== boss.id) {
-        prevBossCombatIdRef.current = boss.id;
-        triggerBark('BOSS_SIGHT', room.heroes);
-      }
-      const latest = room.combatLog[room.combatLog.length - 1];
-      if (latest?.isCrit && latest.actorSide === 'HERO' && latest.actorId) {
-        triggerBark('NAT_20', room.heroes, undefined, latest.actorId);
-      } else {
-        const bloodied = room.heroes.find(
-          (h) => !h.isDead && h.hp > 0 && h.hp <= Math.max(2, Math.floor(h.maxHp * 0.3))
-        );
-        if (bloodied) {
-          triggerBark('LOW_HP', room.heroes, undefined, bloodied.id);
-        }
-      }
-    }
-  }, [room, triggerBark]);
 
   useEffect(() => {
     const unlock = () => soundEngine.unlock();
@@ -580,12 +452,21 @@ export default function App() {
     tryReconnect();
     socket.on('connect', tryReconnect);
 
-    const onState = (incoming: GameRoomState & { _preserveOverland?: boolean }) => {
+    const onState = (incoming: GameRoomState & { _preserveOverland?: boolean; _preserveHexes?: boolean }) => {
       setTableLoadingLabel(null);
-      const { _preserveOverland, ...nextRoom } = incoming;
-      setRoom((prev) =>
-        _preserveOverland ? { ...nextRoom, overland: prev?.overland ?? null } : nextRoom
-      );
+      const { _preserveOverland, _preserveHexes, ...nextRoom } = incoming;
+      setRoom((prev) => {
+        if (_preserveOverland) {
+          return { ...nextRoom, overland: prev?.overland ?? null };
+        }
+        if (_preserveHexes && nextRoom.overland && prev?.overland?.hexes && Object.keys(prev.overland.hexes).length > 0) {
+          return {
+            ...nextRoom,
+            overland: { ...nextRoom.overland, hexes: prev.overland.hexes },
+          };
+        }
+        return nextRoom;
+      });
 
       // Initial hydration on join/resume/reconnect: seed all "already-seen" refs silently
       // so historical combat clashes, old Final Blows, old Victory modals, 3D dice & banners NEVER replay!
@@ -2196,7 +2077,6 @@ export default function App() {
                 (r: { ok: boolean; error?: string; heroId?: string; title?: string }) => {
                   if (r?.ok) {
                     soundEngine.playChoir();
-                    triggerBark('PAY_RESPECTS', room.heroes, undefined, r.heroId, true);
                   }
                   showError(r?.error);
                 }
@@ -3052,19 +2932,21 @@ export default function App() {
           </Suspense>
         )}
         {showCampfireModal && room.overland && room.phase === 'OVERLAND' && (
-          <Suspense fallback={null}>
-            <CampfireModal
-              heroes={room.heroes}
-              overland={room.overland}
-              onConfirmCamp={(campRoles) => {
-                setShowCampfireModal(false);
-                getSocket().emit('overland:camp', { campRoles }, (r: { ok: boolean; error?: string }) =>
-                  showError(r?.error)
-                );
-              }}
-              onClose={() => setShowCampfireModal(false)}
-            />
-          </Suspense>
+          <CampfireModal
+            heroes={room.heroes}
+            overland={room.overland}
+            onConfirmCamp={(campRoles) => {
+              setShowCampfireModal(false);
+              setTableLoadingLabel('Making Camp…');
+              getSocket().emit('overland:camp', { campRoles }, (r: { ok: boolean; error?: string }) => {
+                if (!r?.ok) {
+                  setTableLoadingLabel(null);
+                  showError(r?.error);
+                }
+              });
+            }}
+            onClose={() => setShowCampfireModal(false)}
+          />
         )}
         {perkModalHeroId && (() => {
           const perkHero = room.heroes.find((h) => h.id === perkModalHeroId);
@@ -3099,9 +2981,6 @@ export default function App() {
             </Suspense>
           );
         })()}
-        {!(room.phase === 'TOWN' && room.overland?.inCrookedRaven) && (
-          <CharacterBarkToast bark={activeBark} onDismiss={() => setActiveBark(null)} />
-        )}
         <CookieConsentBanner
           visible={showCookieBanner}
           currentConsent={cookieConsent}
