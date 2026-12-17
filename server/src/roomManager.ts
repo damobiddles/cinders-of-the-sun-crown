@@ -170,7 +170,11 @@ function buildTurnOrder(room: GameRoomState): TurnActorRef[] {
       });
     }
   }
-  const heroActors: TurnActorRef[] = room.heroes.map((h) => ({ side: 'HERO', id: h.id }));
+  const orderedHeroes = [
+    ...room.heroes.filter((h) => !h.isAiCompanion),
+    ...room.heroes.filter((h) => h.isAiCompanion),
+  ];
+  const heroActors: TurnActorRef[] = orderedHeroes.map((h) => ({ side: 'HERO', id: h.id }));
   const enemyActors: TurnActorRef[] = room.enemies
     .filter((e) => e.hp > 0)
     .map((e) => ({ side: 'ENEMY', id: e.id }));
@@ -2879,6 +2883,9 @@ export class RoomManager {
       room.room = enc.room;
       room.enemies = enc.enemies;
       room.phase = 'COMBAT';
+      room.lastVictorySummary = null;
+      room.pendingTablePrompt = null;
+      room.awaitingClashAck = false;
       room.turnOrder = buildTurnOrder(room);
       room.activeTurnIndex = 0;
       this.prepareActiveHeroTurn(room);
@@ -2945,6 +2952,9 @@ export class RoomManager {
       if (room.overland) room.overland.pendingCombatReturnPhase = 'EXPLORE';
       this.applyCombatEnvironment(room);
       room.phase = 'COMBAT';
+      room.lastVictorySummary = null;
+      room.pendingTablePrompt = null;
+      room.awaitingClashAck = false;
       room.turnOrder = buildTurnOrder(room);
       room.activeTurnIndex = 0;
       this.prepareActiveHeroTurn(room);
@@ -3085,6 +3095,9 @@ export class RoomManager {
       room.enemies = res.ambush.enemies;
       this.applyCombatEnvironment(room, targetHex.terrain);
       room.phase = 'COMBAT';
+      room.lastVictorySummary = null;
+      room.pendingTablePrompt = null;
+      room.awaitingClashAck = false;
       room.turnOrder = buildTurnOrder(room);
       room.activeTurnIndex = 0;
       this.applyPathMasteryCombatStart(room);
@@ -3425,6 +3438,9 @@ export class RoomManager {
       room.enemies = ambush.enemies;
       this.applyCombatEnvironment(room, hex.terrain);
       room.phase = 'COMBAT';
+      room.lastVictorySummary = null;
+      room.pendingTablePrompt = null;
+      room.awaitingClashAck = false;
       room.turnOrder = buildTurnOrder(room);
       room.activeTurnIndex = 0;
       this.prepareActiveHeroTurn(room);

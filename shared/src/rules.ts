@@ -3914,6 +3914,7 @@ export function checkMinionRout(
   round: number,
   rng: RngFn = defaultRng
 ): CombatEvent | null {
+  if (round < 2) return null;
   if (enemies.length < 2) return null;
   const living = enemies.filter((e) => e.hp > 0);
   if (living.length !== 1) return null;
