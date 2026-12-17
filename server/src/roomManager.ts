@@ -61,13 +61,18 @@ import {
   createHeroFromDraft,
   equipFromBackpack,
   executeTwoWayTrade,
+  applySanityDamage,
   getAverageGearScore,
   getAveragePartyLevel,
   getEffectiveAC,
+  getHeroMasteryInfo,
   getHeroMilestoneTier,
+  getHeroSlotUsage,
+  getHeroStat,
   getValidHeroTargetsForEnemy,
   resolveArmorSacrificeChoice,
   resolveEnemyAttackWithDefenseRoll,
+  rollDie,
   syncHeroSpellbook,
   tickEnemyStartOfTurn,
   tossHeroCoinForAlly,
@@ -2427,14 +2432,65 @@ export class RoomManager {
 
   private applyRoomHazard(room: GameRoomState): void {
     // Tick ICRPG Master Edition visible d4 Room Timer (AC-bypassing Room Target Save on 0)
-    const timerEvt = tickRoomTimerEndOfRound({
-      room: room.room,
-      heroes: room.heroes,
-      round: room.room.round,
-    });
-    if (timerEvt) {
-      appendLog(room, timerEvt);
-      this.processZeroHpHeroes(room, room.room.roomTimer?.threatName ?? 'Room Surge');
+    const timer = room.room.roomTimer;
+    const livingHumans = room.heroes.filter((h) => !h.isDead && h.hp > 0 && !h.isAiCompanion && Boolean(h.ownerPlayerId));
+    if (timer && timer.roundsLeft <= 1 && livingHumans.length > 0) {
+      // Auto-resolve AI companions now, then prompt each human hero to click & roll their own Room Save!
+      const aiHeroes = room.heroes.filter((h) => h.isAiCompanion);
+      const savedThreat = {
+        stat: timer.threatSaveStat,
+        damage: timer.threatDamage,
+        threatName: timer.threatName,
+        threatIcon: timer.threatIcon,
+      };
+      const timerEvt = tickRoomTimerEndOfRound({
+        room: room.room,
+        heroes: aiHeroes,
+        round: room.room.round,
+      });
+      if (timerEvt && aiHeroes.length > 0) {
+        appendLog(room, timerEvt);
+        this.processZeroHpHeroes(room, savedThreat.threatName);
+      }
+      const first = livingHumans[0];
+      const rest = livingHumans.slice(1).map((h) => ({
+        heroId: h.id,
+        stat: savedThreat.stat,
+        damage: savedThreat.damage,
+        threatName: savedThreat.threatName,
+        threatIcon: savedThreat.threatIcon,
+      }));
+      const baseMod =
+        savedThreat.stat === 'DEFENSE'
+          ? Math.min(10, Math.max(0, getEffectiveAC(first, room.heroes, room.room.terrain) - 10))
+          : getHeroStat(first, savedThreat.stat);
+      const statBonus = baseMod + getHeroMasteryInfo(first).saveBonus;
+      const now = Date.now();
+      room.pendingTablePrompt = {
+        id: uid('prm'),
+        kind: 'ROLL_ROOM_SAVE',
+        heroId: first.id,
+        heroName: first.name,
+        ownerPlayerId: first.ownerPlayerId!,
+        actorName: `${savedThreat.threatIcon} ${savedThreat.threatName}`,
+        statLabel: savedThreat.stat,
+        statBonus,
+        targetNumber: room.room.targetNumber,
+        incomingDamage: savedThreat.damage,
+        roomSaveQueue: rest,
+        createdAt: now,
+        expiresAt: now + 20_000,
+      };
+    } else {
+      const timerEvt = tickRoomTimerEndOfRound({
+        room: room.room,
+        heroes: room.heroes,
+        round: room.room.round,
+      });
+      if (timerEvt) {
+        appendLog(room, timerEvt);
+        this.processZeroHpHeroes(room, room.room.roomTimer?.threatName ?? 'Room Surge');
+      }
     }
 
     const hz = room.room.hazard;
@@ -2765,6 +2821,75 @@ export class RoomManager {
       return { ok: true, room };
     }
 
+    if (prompt.kind === 'ROLL_ROOM_SAVE') {
+      const d20 = rollDie(20);
+      if (d20 === 20) hero.nat20Count = (hero.nat20Count ?? 0) + 1;
+      const total = d20 + prompt.statBonus;
+      const tn = prompt.targetNumber;
+      const saved = d20 === 20 || (d20 !== 1 && total >= tn);
+      const dmg = prompt.incomingDamage ?? 5;
+      let sanityTag = '';
+      if (!saved) {
+        hero.hp = Math.max(0, hero.hp - dmg);
+        if (hero.hp === 0 && hero.dyingTimer === null) {
+          hero.dyingTimer = rollDie(4);
+        }
+        if (room.room.terrain === 'WITCHMOOR' || prompt.statLabel === 'WIS') {
+          const s = applySanityDamage(hero, 1);
+          sanityTag = ` [🧠 Sanity ${s.sanity}/10]`;
+        }
+      }
+      appendLog(room, {
+        id: uid('evt'),
+        timestamp: Date.now(),
+        round: room.room.round,
+        actorId: hero.id,
+        actorName: prompt.actorName,
+        actorSide: 'GM',
+        targetId: hero.id,
+        vfxKind: 'HAZARD',
+        d20Roll: d20,
+        statBonus: prompt.statBonus,
+        targetNumber: tn,
+        isHit: saved,
+        summary: saved
+          ? `🛡️ ${hero.name} SAVED vs ${prompt.actorName} (${prompt.statLabel} ${total} vs TN ${tn})!`
+          : `⚠️ ${hero.name} FAILED ${prompt.statLabel} Save vs ${prompt.actorName} (${total} vs TN ${tn}) — −${dmg} HP${sanityTag}${hero.hp === 0 ? ' [DOWN!]' : ''}!`,
+      });
+      this.processZeroHpHeroes(room, prompt.actorName);
+      if (this.checkEncounterOutcome(room)) return { ok: true, room };
+
+      const queue = prompt.roomSaveQueue ?? [];
+      while (queue.length > 0) {
+        const nextEntry = queue.shift()!;
+        const nextHero = room.heroes.find((h) => h.id === nextEntry.heroId && !h.isDead && h.hp > 0);
+        if (nextHero && nextHero.ownerPlayerId) {
+          const baseMod =
+            nextEntry.stat === 'DEFENSE'
+              ? Math.min(10, Math.max(0, getEffectiveAC(nextHero, room.heroes, room.room.terrain) - 10))
+              : getHeroStat(nextHero, nextEntry.stat);
+          const now = Date.now();
+          room.pendingTablePrompt = {
+            id: uid('prm'),
+            kind: 'ROLL_ROOM_SAVE',
+            heroId: nextHero.id,
+            heroName: nextHero.name,
+            ownerPlayerId: nextHero.ownerPlayerId,
+            actorName: `${nextEntry.threatIcon} ${nextEntry.threatName}`,
+            statLabel: nextEntry.stat,
+            statBonus: baseMod + getHeroMasteryInfo(nextHero).saveBonus,
+            targetNumber: room.room.targetNumber,
+            incomingDamage: nextEntry.damage,
+            roomSaveQueue: queue,
+            createdAt: now,
+            expiresAt: now + 20_000,
+          };
+          return { ok: true, room };
+        }
+      }
+      return { ok: true, room };
+    }
+
     if (!this.checkEncounterOutcome(room)) this.advanceTurn(room);
     return { ok: true, room };
   }
@@ -2824,6 +2949,16 @@ export class RoomManager {
     if (!card) return { ok: false, reason: 'Invalid loot choice.' };
 
     const hero = room.heroes.find((h) => h.id === heroId)!;
+    const slots = getHeroSlotUsage(hero);
+    const canEquipDirectly =
+      slots.equippedUsed < slots.equippedMax &&
+      hero.loot.filter((i) => i.slot === card.slot).length < (card.slot === 'TRINKET' ? 2 : 1);
+    if (!canEquipDirectly && slots.carriedUsed >= slots.carriedMax) {
+      // Strict 10 Carried cap without Loot Draft dead-ends: auto-salvage overflow pick into Cinder Dust!
+      const sal = this.salvageLootDraftPick(roomCode, playerId, heroId, lootId);
+      if (!sal.ok) return sal;
+      return { ok: true, room: sal.room };
+    }
     const placement = applyLootToHero(hero, { ...card }, card.slot === 'WEAPON');
     room.lootDraft.pickedByHeroId[heroId] = card.id;
     if (!room.lootDraft.placementByHeroId) {
@@ -3426,7 +3561,8 @@ export class RoomManager {
       return { ok: false, reason: 'You can only make camp out in the wilds.' };
     }
     if (!bypassVote) {
-      const voteRes = this.submitPartyVote(room, playerId, 'OVERLAND_CAMP', 'CONFIRM', 'Make Camp in the Wilds');
+      const optId = campRoles ? `CAMP::${JSON.stringify(campRoles)}` : 'CONFIRM';
+      const voteRes = this.submitPartyVote(room, playerId, 'OVERLAND_CAMP', optId, 'Make Camp in the Wilds');
       if (voteRes === 'VOTED') return { ok: true, room };
     } else {
       room.activeVote = null;
@@ -3500,7 +3636,8 @@ export class RoomManager {
     if (!hex?.dungeonId) return { ok: false, reason: 'No dungeon on this hex.' };
     if (!bypassVote) {
       const dName = room.overland.dungeons[hex.dungeonId]?.name ?? 'Dungeon';
-      const voteRes = this.submitPartyVote(room, playerId, 'ENTER_DUNGEON', 'CONFIRM', `Enter ${dName}`);
+      const optId = requestedFloor ? `FLOOR::${requestedFloor}` : 'CONFIRM';
+      const voteRes = this.submitPartyVote(room, playerId, 'ENTER_DUNGEON', optId, `Enter ${dName}${requestedFloor ? ` (Floor ${requestedFloor})` : ''}`);
       if (voteRes === 'VOTED') return { ok: true, room };
     } else {
       room.activeVote = null;
@@ -4525,7 +4662,8 @@ export class RoomManager {
       return this.overlandLeaveTown(roomCode, playerId, true);
     }
     if (kind === 'ENTER_DUNGEON') {
-      return this.overlandEnterDungeon(roomCode, playerId, true);
+      const floorNum = chosenOption.startsWith('FLOOR::') ? Number(chosenOption.slice(7)) : undefined;
+      return this.overlandEnterDungeon(roomCode, playerId, true, Number.isFinite(floorNum) ? floorNum : undefined);
     }
     if (kind === 'ENTER_PATH_LAIR') {
       return this.overlandEnterPathLair(roomCode, playerId, true);
@@ -4540,7 +4678,15 @@ export class RoomManager {
       return this.overlandScout(roomCode, playerId, true);
     }
     if (kind === 'OVERLAND_CAMP') {
-      return this.overlandCamp(roomCode, playerId, true);
+      let parsedRoles: Record<string, CampRole> | undefined;
+      if (chosenOption.startsWith('CAMP::')) {
+        try {
+          parsedRoles = JSON.parse(chosenOption.slice(6)) as Record<string, CampRole>;
+        } catch {
+          parsedRoles = undefined;
+        }
+      }
+      return this.overlandCamp(roomCode, playerId, true, parsedRoles);
     }
     if (kind === 'OVERLAND_DISMISS_EVENT') {
       return this.overlandDismissEvent(roomCode, playerId, true);

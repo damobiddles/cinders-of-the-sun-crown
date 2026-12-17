@@ -1023,7 +1023,7 @@ export interface PendingTablePrompt {
     enemyId: string;
     isTelegraph?: boolean;
   };
-  roomSaveQueue?: Array<{ heroId: string; stat: 'DEX' | 'CON' | 'WIS' | 'DEFENSE'; damage: number; threatName: string; threatIcon: string }>;
+  roomSaveQueue?: Array<{ heroId: string; stat: StatKey | 'DEFENSE'; damage: number; threatName: string; threatIcon: string }>;
   createdAt: number;
   expiresAt: number;
 }

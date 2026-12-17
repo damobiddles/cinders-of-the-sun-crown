@@ -72,9 +72,11 @@ export function TabletopPromptModal({
             🎲 Waiting for <strong>{prompt.heroName}</strong> —{' '}
             {prompt.kind === 'ROLL_DEFENSE'
               ? `Roll DEFENSE vs TN ${prompt.targetNumber} (${prompt.actorName})`
-              : prompt.kind === 'ROLL_DYING'
-                ? 'Roll DYING d20 (Nat 20 = Rise at 1 HP!)'
-                : `Sacrifice ${prompt.armorItemName ?? 'Armor'} or Drop to 0 HP?`}
+              : prompt.kind === 'ROLL_ROOM_SAVE'
+                ? `Roll ${prompt.statLabel} Save vs TN ${prompt.targetNumber} (${prompt.actorName})`
+                : prompt.kind === 'ROLL_DYING'
+                  ? 'Roll DYING d20 (Nat 20 = Rise at 1 HP!)'
+                  : `Sacrifice ${prompt.armorItemName ?? 'Armor'} or Drop to 0 HP?`}
           </div>
           <span className="badge" style={{ background: '#1e1b2e', color: '#fde68a', fontSize: '0.7rem' }}>
             {secondsLeft}s
@@ -160,9 +162,11 @@ export function TabletopPromptModal({
             <h3 style={{ margin: 0, fontSize: '1.05rem', color: '#fef3c7' }}>
               {prompt.kind === 'ROLL_DEFENSE'
                 ? `${prompt.heroName} — ROLL DEFENSE!`
-                : prompt.kind === 'ROLL_DYING'
-                  ? `${prompt.heroName} — DYING ROLL!`
-                  : `${prompt.heroName} — LETHAL BLOW!`}
+                : prompt.kind === 'ROLL_ROOM_SAVE'
+                  ? `${prompt.heroName} — ROLL ${prompt.statLabel} SAVE!`
+                  : prompt.kind === 'ROLL_DYING'
+                    ? `${prompt.heroName} — DYING ROLL!`
+                    : `${prompt.heroName} — LETHAL BLOW!`}
             </h3>
           </div>
           <span
@@ -203,6 +207,25 @@ export function TabletopPromptModal({
               style={{ width: '100%', padding: '12px 16px', fontSize: '0.96rem', fontWeight: 800 }}
             >
               <Dices size={17} /> {submitting ? 'Rolling...' : `Roll DEFENSE! (d20 + ${prompt.statBonus} vs TN ${prompt.targetNumber})`}
+            </button>
+          </>
+        )}
+
+        {prompt.kind === 'ROLL_ROOM_SAVE' && (
+          <>
+            <p style={{ margin: 0, fontSize: '0.86rem', color: '#fde68a', lineHeight: 1.45 }}>
+              <strong>{prompt.actorName}</strong> erupts across the room! Roll{' '}
+              <strong>d20 + {prompt.statBonus} {prompt.statLabel}</strong> against{' '}
+              <strong style={{ color: '#fef08a' }}>Room Target {prompt.targetNumber}</strong> (fail = −{prompt.incomingDamage ?? 5} HP, ignores Armor)!
+            </p>
+            <button
+              type="button"
+              className="btn btn-gold"
+              disabled={submitting}
+              onClick={() => submit()}
+              style={{ width: '100%', padding: '12px 16px', fontSize: '0.96rem', fontWeight: 800 }}
+            >
+              <Dices size={17} /> {submitting ? 'Rolling...' : `Roll ${prompt.statLabel} Save! (d20 + ${prompt.statBonus} vs TN ${prompt.targetNumber})`}
             </button>
           </>
         )}
