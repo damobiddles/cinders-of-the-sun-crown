@@ -103,9 +103,20 @@ export function syncHeroUtilityRelic(hero: Hero): void {
   if (!hero.ownedRelics.includes(starter)) {
     hero.ownedRelics.push(starter);
   }
+  const trapExpertBonus = hero.classId === 'RANGER' && (hero.nat20Count ?? 0) >= 60 ? 1 : 0;
   if (!hero.utilityRelic) {
     const def = UTILITY_RELIC_CATALOG[starter];
-    hero.utilityRelic = { id: starter, charges: def.maxCharges, maxCharges: def.maxCharges };
+    const maxC = def.maxCharges + trapExpertBonus;
+    hero.utilityRelic = { id: starter, charges: maxC, maxCharges: maxC };
+  } else {
+    const def = UTILITY_RELIC_CATALOG[hero.utilityRelic.id];
+    if (def) {
+      const targetMax = def.maxCharges + trapExpertBonus;
+      if (hero.utilityRelic.maxCharges < targetMax) {
+        hero.utilityRelic.charges += targetMax - hero.utilityRelic.maxCharges;
+        hero.utilityRelic.maxCharges = targetMax;
+      }
+    }
   }
 }
 

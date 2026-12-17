@@ -63,8 +63,13 @@ import {
   executeTwoWayTrade,
   getAverageGearScore,
   getAveragePartyLevel,
+  getEffectiveAC,
   getHeroMilestoneTier,
+  getValidHeroTargetsForEnemy,
+  resolveArmorSacrificeChoice,
+  resolveEnemyAttackWithDefenseRoll,
   syncHeroSpellbook,
+  tossHeroCoinForAlly,
   getRegionForHex,
   giveItemToAlly,
   givePotionToAlly,
@@ -2368,6 +2373,24 @@ export class RoomManager {
       if (!hero) continue;
       if (hero.hp <= 0) {
         if ((hero.dyingTimer ?? 0) > 0) {
+          // Authentic Tabletop: human-controlled dying heroes physically click to roll their own Dying d20!
+          if (!hero.isAiCompanion && !hero.isStabilized && hero.ownerPlayerId) {
+            const now = Date.now();
+            room.pendingTablePrompt = {
+              id: uid('prm'),
+              kind: 'ROLL_DYING',
+              heroId: hero.id,
+              heroName: hero.name,
+              ownerPlayerId: hero.ownerPlayerId,
+              actorName: 'Dying Check',
+              statLabel: 'DYING (Nat 20 = Rise at 1 HP!)',
+              statBonus: 0,
+              targetNumber: 20,
+              createdAt: now,
+              expiresAt: now + 20_000,
+            };
+            return;
+          }
           const evt = tickDyingHero(hero, room.room.round);
           appendLog(room, evt);
           if (hero.isDead) {
@@ -2429,6 +2452,7 @@ export class RoomManager {
   stepAutomatedTurn(roomCode: string): { acted: boolean; room: GameRoomState | null } {
     const room = this.getRoom(roomCode);
     if (!room || room.phase !== 'COMBAT') return { acted: false, room: null };
+    if (room.pendingTablePrompt) return { acted: false, room };
     const actor = room.turnOrder[room.activeTurnIndex];
     if (!actor) return { acted: false, room };
 
@@ -2436,6 +2460,48 @@ export class RoomManager {
       const enemy = room.enemies.find((e) => e.id === actor.id);
       let hasClash = false;
       if (enemy && enemy.hp > 0) {
+        // Authentic Tabletop Player-Facing Active Defense:
+        // If this enemy is about to make a normal attack against a human-controlled hero, prompt them to ROLL DEFENSE!
+        const canPromptDefense =
+          !enemy.telegraphedStrike &&
+          (enemy.stunnedRounds ?? 0) <= 0 &&
+          (enemy.frozenRounds ?? 0) <= 0 &&
+          !(enemy.intent ?? '').toLowerCase().includes('heal');
+        if (canPromptDefense) {
+          const validTargets = getValidHeroTargetsForEnemy(enemy.attackKind, room.heroes);
+          const taunting = validTargets.find((h) => (h.tauntingRounds ?? 0) > 0);
+          const chosenTarget = taunting ?? validTargets[0];
+          if (chosenTarget && !chosenTarget.isAiCompanion && chosenTarget.ownerPlayerId) {
+            const ac = getEffectiveAC(
+              chosenTarget,
+              room.heroes,
+              room.room.terrain,
+              getActiveRealmBlessings(room.overland)
+            );
+            const defenseMod = Math.min(10, Math.max(0, ac - 10));
+            const enemyAtkExtra = Math.max(0, Math.min(4, Math.floor((enemy.attackBonus ?? 0) / 2)));
+            const brokenSunder = Boolean(enemy.chunks?.some((c) => c.destroyed && c.effect === 'SUNDER_CLAW'));
+            const defenseTn = Math.min(20, Math.max(10, room.room.targetNumber + enemyAtkExtra - (brokenSunder ? 2 : 0)));
+            const now = Date.now();
+            room.pendingTablePrompt = {
+              id: uid('prm'),
+              kind: 'ROLL_DEFENSE',
+              heroId: chosenTarget.id,
+              heroName: chosenTarget.name,
+              ownerPlayerId: chosenTarget.ownerPlayerId,
+              actorName: enemy.name,
+              actorId: enemy.id,
+              statLabel: 'DEFENSE',
+              statBonus: defenseMod,
+              targetNumber: defenseTn,
+              enemyAttackData: { enemyId: enemy.id },
+              createdAt: now,
+              expiresAt: now + 20_000,
+            };
+            return { acted: true, room };
+          }
+        }
+
         const events = runEnemyAiTurn({
           enemy,
           heroes: room.heroes,
@@ -2551,6 +2617,153 @@ export class RoomManager {
     if (!room || !room.awaitingClashAck) return;
     room.awaitingClashAck = false;
     this.maybeAutoEndHeroTurn(room);
+  }
+
+  resolveTablePrompt(
+    roomCode: string,
+    playerId: string,
+    promptId: string,
+    choice?: 'SACRIFICE' | 'TAKE_HIT',
+    isAutoTimeout = false
+  ): { ok: true; room: GameRoomState } | { ok: false; reason: string } {
+    const room = this.getRoom(roomCode);
+    if (!room || room.phase !== 'COMBAT') return { ok: false, reason: 'Combat is not active.' };
+    const prompt = room.pendingTablePrompt;
+    if (!prompt || prompt.id !== promptId) {
+      return { ok: false, reason: 'That table prompt has already resolved.' };
+    }
+    if (!isAutoTimeout && prompt.ownerPlayerId !== playerId && !this.isPartyLeader(room, playerId)) {
+      return { ok: false, reason: `Waiting for ${prompt.heroName}'s player to roll.` };
+    }
+
+    const hero = room.heroes.find((h) => h.id === prompt.heroId);
+    room.pendingTablePrompt = null;
+
+    if (!hero) {
+      if (!this.checkEncounterOutcome(room)) this.advanceTurn(room);
+      return { ok: true, room };
+    }
+
+    if (prompt.kind === 'ROLL_DYING') {
+      const evt = tickDyingHero(hero, room.room.round);
+      appendLog(room, evt);
+      if (hero.isDead) {
+        this.recordHeroPermadeath(room, hero, room.room.name);
+      }
+      if (!this.checkEncounterOutcome(room)) {
+        if (hero.hp > 0) {
+          this.prepareActiveHeroTurn(room);
+        } else {
+          this.advanceTurn(room);
+        }
+      }
+      return { ok: true, room };
+    }
+
+    if (prompt.kind === 'ROLL_DEFENSE') {
+      const enemy = room.enemies.find((e) => e.id === prompt.enemyAttackData?.enemyId);
+      if (!enemy || enemy.hp <= 0) {
+        if (!this.checkEncounterOutcome(room)) this.advanceTurn(room);
+        return { ok: true, room };
+      }
+      const res = resolveEnemyAttackWithDefenseRoll({
+        enemy,
+        targetHero: hero,
+        heroes: room.heroes,
+        allEnemies: room.enemies,
+        roomTarget: room.room.targetNumber,
+        round: room.room.round,
+        terrain: room.room.terrain,
+        realmBlessings: getActiveRealmBlessings(room.overland),
+        allowArmorChoice: !isAutoTimeout,
+      });
+      appendLog(room, res.event);
+      if (res.pendingArmorSacrifice) {
+        const now = Date.now();
+        room.pendingTablePrompt = {
+          id: uid('prm'),
+          kind: 'SACRIFICE_ARMOR',
+          heroId: hero.id,
+          heroName: hero.name,
+          ownerPlayerId: prompt.ownerPlayerId,
+          actorName: enemy.name,
+          actorId: enemy.id,
+          statLabel: 'SACRIFICE ARMOR?',
+          statBonus: 0,
+          targetNumber: 0,
+          incomingDamage: res.pendingArmorSacrifice.incomingDamage,
+          armorItemName: res.pendingArmorSacrifice.armorItemName,
+          armorWillDestroy: res.pendingArmorSacrifice.armorWillDestroy,
+          enemyAttackData: { enemyId: enemy.id },
+          createdAt: now,
+          expiresAt: now + 20_000,
+        };
+        return { ok: true, room };
+      }
+      this.processZeroHpHeroes(room, enemy.name);
+      if (!this.checkEncounterOutcome(room)) {
+        this.advanceTurn(room);
+        room.awaitingClashAck = true;
+      } else {
+        room.awaitingClashAck = false;
+      }
+      return { ok: true, room };
+    }
+
+    if (prompt.kind === 'SACRIFICE_ARMOR') {
+      // Safe AFK default: TAKE_HIT so prized Gold armor is never permanently destroyed while AFK!
+      const finalChoice: 'SACRIFICE' | 'TAKE_HIT' = isAutoTimeout ? 'TAKE_HIT' : (choice ?? 'TAKE_HIT');
+      const evt = resolveArmorSacrificeChoice({
+        hero,
+        choice: finalChoice,
+        incomingDamage: prompt.incomingDamage ?? 1,
+        attackerName: prompt.actorName,
+        round: room.room.round,
+      });
+      appendLog(room, evt);
+      this.processZeroHpHeroes(room, prompt.actorName);
+      if (!this.checkEncounterOutcome(room)) {
+        this.advanceTurn(room);
+      }
+      return { ok: true, room };
+    }
+
+    if (!this.checkEncounterOutcome(room)) this.advanceTurn(room);
+    return { ok: true, room };
+  }
+
+  autoResolveExpiredPrompt(roomCode: string): void {
+    const room = this.getRoom(roomCode);
+    if (!room || !room.pendingTablePrompt) return;
+    this.resolveTablePrompt(roomCode, room.pendingTablePrompt.ownerPlayerId, room.pendingTablePrompt.id, undefined, true);
+  }
+
+  tossHeroCoin(
+    roomCode: string,
+    playerId: string,
+    donorHeroId: string,
+    targetHeroId: string
+  ): { ok: true; room: GameRoomState } | { ok: false; reason: string } {
+    const room = this.getRoom(roomCode);
+    if (!room || room.phase !== 'COMBAT') return { ok: false, reason: 'Combat is not active.' };
+    if (!this.canControlHero(room, playerId, donorHeroId)) {
+      return { ok: false, reason: 'You do not control that hero.' };
+    }
+    const donorHero = room.heroes.find((h) => h.id === donorHeroId);
+    const targetHero = room.heroes.find((h) => h.id === targetHeroId);
+    if (!donorHero || !targetHero) return { ok: false, reason: 'Hero not found.' };
+    const res = tossHeroCoinForAlly({
+      donorHero,
+      targetHero,
+      heroes: room.heroes,
+      enemies: room.enemies,
+      roomTarget: room.room.targetNumber,
+      round: room.room.round,
+    });
+    if (!res.ok) return res;
+    appendLog(room, res.event);
+    this.checkEncounterOutcome(room);
+    return { ok: true, room };
   }
 
   pickLoot(

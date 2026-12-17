@@ -18,7 +18,7 @@ import type {
   ZoneMeta,
 } from './types.js';
 import { getHeroPerks, type ActiveRealmBlessings } from './progression.js';
-import { getAbilitySpellTier, getHeroSlotUsage, isRollToCastAbility, isSpellEquipped } from './spellbook.js';
+import { getAbilitySpellTier, getHeroSlotUsage, isRollToCastAbility, isSpellEquipped, rollMercurialMishap } from './spellbook.js';
 import { UTILITY_RELIC_CATALOG } from './utilityRelics.js';
 import { evaluateDuoPerkModifiers } from './duoPerks.js';
 
@@ -1567,6 +1567,7 @@ export function resolveHeroAbility(params: {
     if (hardPush) missMods.push('HARD Push +3');
     if (sanityHardOffset > 0) missMods.push(`${sanityState.stage} +3`);
     const modNote = missMods.length > 0 ? ` [${missMods.join(', ')}]` : '';
+    const mishap = d20 === 1 && isRtc ? rollMercurialMishap(hero, heroes, enemies, rng) : null;
     events.push({
       id: uid('evt', rng),
       timestamp: Date.now(),
@@ -1578,7 +1579,8 @@ export function resolveHeroAbility(params: {
       vfxKind: ability.kind,
       abilityName: ability.name,
       spellLost: lost,
-      summary: `${hero.name} ${getActionVerbs(ability.kind, ability.name).miss} ${target.name} with ${ability.name} and misses (${total} vs TN ${effectiveTn}${modNote}) — next retry is EASY (-3 TN)!`,
+      mishapText: mishap?.summary,
+      summary: `${hero.name} ${getActionVerbs(ability.kind, ability.name).miss} ${target.name} with ${ability.name} and misses (${total} vs TN ${effectiveTn}${modNote})${mishap ? ` ${mishap.summary}` : ' — next retry is EASY (-3 TN)!'}`,
       d20Roll: d20,
       statBonus: effectiveStatBonus,
       targetNumber: effectiveTn,
@@ -3189,7 +3191,8 @@ export function useHeroUtilityRelic(params: {
   if (hero.hp <= 0 || hero.isDead || hero.isUnconscious) {
     return { ok: false, reason: `${hero.name} is Downed and cannot use a Utility Relic.` };
   }
-  if (hero.relicUsedThisTurn) {
+  const isTrapExpert = hero.classId === 'RANGER' && getHeroMasteryInfo(hero).tier >= 3;
+  if (hero.relicUsedThisTurn && !isTrapExpert) {
     return { ok: false, reason: `${hero.name} already used a Utility Relic this turn (1 Free Action/turn).` };
   }
   const state = hero.utilityRelic;
@@ -3960,4 +3963,343 @@ export function getRollOutcomeLabel(
     return event.isHit ? 'HIT!' : 'MISS!';
   }
   return event.isHit ? 'SUCCESS!' : 'FAIL!';
+}
+
+/**
+ * ICRPG Master Edition Player-Facing Active Defense (p. 108):
+ * The targeted hero rolls d20 + Defense Mod (effectiveAC - 10, capped +10) vs Room Target (+ Elite/Boss bonus).
+ * On a lethal non-overkill hit when wearing armor, returns `pendingArmorSacrifice` so the player can consciously choose
+ * whether to shatter/crack their armor to survive at 1 HP or drop to 0 HP & roll 1d4 Dying!
+ */
+export function resolveEnemyAttackWithDefenseRoll(params: {
+  enemy: Enemy;
+  targetHero: Hero;
+  heroes: Hero[];
+  allEnemies?: Enemy[];
+  roomTarget: number;
+  round: number;
+  terrain?: TerrainType;
+  realmBlessings?: ActiveRealmBlessings;
+  allowArmorChoice?: boolean;
+  rng?: RngFn;
+}): {
+  ok: true;
+  event: CombatEvent;
+  defenseSucceeded: boolean;
+  pendingArmorSacrifice?: {
+    incomingDamage: number;
+    armorItemName: string;
+    armorWillDestroy: boolean;
+  };
+} {
+  const {
+    enemy,
+    targetHero,
+    heroes,
+    allEnemies = [],
+    roomTarget,
+    round,
+    terrain,
+    realmBlessings,
+    allowArmorChoice = true,
+    rng = defaultRng,
+  } = params;
+
+  const ac = getEffectiveAC(targetHero, heroes, terrain, realmBlessings);
+  const defenseMod = Math.min(10, Math.max(0, ac - 10));
+  const traits = enemy.traits ?? [];
+  const enemyAtkExtra = Math.max(0, Math.min(4, Math.floor((enemy.attackBonus ?? 0) / 2)));
+  const brokenSunder = Boolean(enemy.chunks?.some((c) => c.destroyed && c.effect === 'SUNDER_CLAW'));
+  const defenseTn = Math.min(20, Math.max(10, roomTarget + enemyAtkExtra - (brokenSunder ? 2 : 0)));
+
+  const d20 = rollDie(20, rng);
+  if (d20 === 20) targetHero.nat20Count = (targetHero.nat20Count ?? 0) + 1;
+  const total = d20 + defenseMod;
+  const defenseSucceeded = d20 === 20 || (d20 !== 1 && total >= defenseTn);
+
+  if (defenseSucceeded) {
+    const notes: string[] = [];
+    if (
+      targetHero.classId === 'WARRIOR' &&
+      getHeroMasteryInfo(targetHero).tier >= 2 &&
+      targetHero.hp > 0 &&
+      targetHero.hp < targetHero.maxHp
+    ) {
+      const defHeal = rollDie(4, rng);
+      targetHero.hp = Math.min(targetHero.maxHp, targetHero.hp + defHeal);
+      notes.push(`🛡 Defender Mastery +${defHeal} HP!`);
+    }
+    return {
+      ok: true,
+      defenseSucceeded: true,
+      event: {
+        id: uid('evt', rng),
+        timestamp: Date.now(),
+        round,
+        actorId: enemy.id,
+        actorName: enemy.name,
+        actorSide: 'ENEMY',
+        targetId: targetHero.id,
+        vfxKind: enemy.attackKind,
+        d20Roll: d20,
+        statBonus: defenseMod,
+        targetNumber: defenseTn,
+        isCrit: d20 === 20,
+        isHit: false,
+        summary: `🛡️ ${targetHero.name} ROLLS DEFENSE (${total} vs TN ${defenseTn}) and DEFLECTS ${enemy.name}'s strike!${notes.length > 0 ? ` [${notes.join(' • ')}]` : ''}`,
+      },
+    };
+  }
+
+  // Defense failed — calculate incoming damage
+  const isFumble = d20 === 1;
+  const effDie: EffortDie = isFumble ? 12 : enemy.effortDie;
+  const effortRoll = rollDie(effDie, rng);
+  const packFrenzyActive =
+    traits.includes('PACK_FRENZY') &&
+    allEnemies.some((e) => e.id !== enemy.id && e.hp > 0 && e.zone === enemy.zone);
+  const enragedBonus =
+    enemy.affix === 'ENRAGED' && enemy.hp <= Math.floor(enemy.maxHp / 2) ? 2 : 0;
+  const dmg = Math.max(
+    1,
+    effortRoll + enemy.damageBonus + enragedBonus + (packFrenzyActive ? 2 : 0)
+  );
+  const traitNotes: string[] = [];
+
+  // Cleric Mastery I (Healer's Aura)
+  if (
+    targetHero.classId === 'CLERIC' &&
+    getHeroMasteryInfo(targetHero).tier >= 1 &&
+    enemy.attackKind === 'MELEE' &&
+    (enemy.family === 'UNDEAD' || enemy.family === 'FELL_KIN' || enemy.family === 'WITCHCRAFT')
+  ) {
+    const auraDmg = rollDie(6, rng);
+    enemy.hp = Math.max(0, enemy.hp - auraDmg);
+    traitNotes.push(`✦ Healer's Aura smites ${enemy.name} for ${auraDmg} Radiant!`);
+  }
+
+  const equippedArmorLootIdx = targetHero.loot.findIndex(
+    (i) => i.slot === 'ARMOR' || (i.acBonus ?? 0) > 0
+  );
+  const hasBaseIntactArmor = !targetHero.crackedArmor && targetHero.armorBonus > 0;
+  const wouldDropToZero = targetHero.hp > 0 && targetHero.hp - dmg <= 0;
+  const isBlownToBits = targetHero.hp - dmg <= -20;
+
+  if (allowArmorChoice && wouldDropToZero && !isBlownToBits && (equippedArmorLootIdx >= 0 || hasBaseIntactArmor)) {
+    const candidate = equippedArmorLootIdx >= 0 ? targetHero.loot[equippedArmorLootIdx] : null;
+    const armorItemName = candidate ? candidate.name : 'Worn Armor';
+    const armorWillDestroy = Boolean(candidate && !(candidate.reinforced && !targetHero.crackedArmor));
+    return {
+      ok: true,
+      defenseSucceeded: false,
+      pendingArmorSacrifice: {
+        incomingDamage: dmg,
+        armorItemName,
+        armorWillDestroy,
+      },
+      event: {
+        id: uid('evt', rng),
+        timestamp: Date.now(),
+        round,
+        actorId: enemy.id,
+        actorName: enemy.name,
+        actorSide: 'ENEMY',
+        targetId: targetHero.id,
+        vfxKind: enemy.attackKind,
+        d20Roll: d20,
+        statBonus: defenseMod,
+        targetNumber: defenseTn,
+        isHit: true,
+        effortRoll,
+        effortDie: effDie,
+        finalValue: dmg,
+        summary: `⚔️ ${targetHero.name} FAILED DEFENSE (${total} vs TN ${defenseTn}) — ${enemy.name} lands a LETHAL ${dmg} DMG blow! Choose: Sacrifice ${armorItemName} or fall to 0 HP!`,
+      },
+    };
+  }
+
+  if (isBlownToBits) {
+    targetHero.hp = 0;
+    targetHero.dyingTimer = null;
+    targetHero.isUnconscious = false;
+    targetHero.isDead = true;
+    traitNotes.push('💀 BLOWN TO BITS (-20 HP OVERKILL) — MIST AND MEMORIES!');
+  } else {
+    targetHero.hp = Math.max(0, targetHero.hp - dmg);
+    if (targetHero.hp === 0) {
+      targetHero.tauntingRounds = 0;
+      if (targetHero.dyingTimer === null) {
+        targetHero.dyingTimer = rollDie(4, rng);
+      }
+    }
+  }
+
+  if (traits.includes('BLEED') && targetHero.hp > 0) {
+    targetHero.bleedRounds = Math.max(targetHero.bleedRounds ?? 0, 2);
+    traitNotes.push('Bleeding');
+  }
+  if (traits.includes('POISON') && targetHero.hp > 0) {
+    targetHero.poisonRounds = Math.max(targetHero.poisonRounds ?? 0, 2);
+    traitNotes.push('Poisoned');
+  }
+  if (traits.includes('LIFE_DRAIN') && enemy.hp > 0) {
+    const drained = Math.max(2, Math.floor(dmg / 2));
+    const before = enemy.hp;
+    enemy.hp = Math.min(enemy.maxHp, enemy.hp + drained);
+    if (enemy.hp > before) traitNotes.push(`Drained +${enemy.hp - before} HP`);
+  }
+
+  return {
+    ok: true,
+    defenseSucceeded: false,
+    event: {
+      id: uid('evt', rng),
+      timestamp: Date.now(),
+      round,
+      actorId: enemy.id,
+      actorName: enemy.name,
+      actorSide: 'ENEMY',
+      targetId: targetHero.id,
+      vfxKind: enemy.attackKind,
+      d20Roll: d20,
+      statBonus: defenseMod,
+      targetNumber: defenseTn,
+      isHit: true,
+      effortRoll,
+      effortDie: effDie,
+      finalValue: dmg,
+      summary: `⚔️ ${targetHero.name} FAILED DEFENSE (${total} vs TN ${defenseTn}) — ${enemy.name} hits for ${dmg} DMG!${traitNotes.length > 0 ? ` [${traitNotes.join(' • ')}]` : ''}`,
+    },
+  };
+}
+
+/**
+ * Resolves the player's conscious SACRIFICE_ARMOR choice on a lethal blow (ICRPG Master Edition p. 44).
+ */
+export function resolveArmorSacrificeChoice(params: {
+  hero: Hero;
+  choice: 'SACRIFICE' | 'TAKE_HIT';
+  incomingDamage: number;
+  attackerName: string;
+  round: number;
+  rng?: RngFn;
+}): CombatEvent {
+  const { hero, choice, incomingDamage, attackerName, round, rng = defaultRng } = params;
+  const equippedArmorLootIdx = hero.loot.findIndex(
+    (i) => i.slot === 'ARMOR' || (i.acBonus ?? 0) > 0
+  );
+  const hasBaseIntactArmor = !hero.crackedArmor && hero.armorBonus > 0;
+
+  if (choice === 'SACRIFICE' && (equippedArmorLootIdx >= 0 || hasBaseIntactArmor)) {
+    if (equippedArmorLootIdx >= 0) {
+      const candidate = hero.loot[equippedArmorLootIdx];
+      if (candidate.reinforced && !hero.crackedArmor) {
+        hero.crackedArmor = true;
+        hero.hp = 1;
+        return {
+          id: uid('evt', rng),
+          timestamp: Date.now(),
+          round,
+          actorId: hero.id,
+          actorName: hero.name,
+          actorSide: 'HERO',
+          vfxKind: 'SUPPORT',
+          isHit: true,
+          summary: `🛡 ${hero.name} CRACKS Reinforced ${candidate.name} (-3 AC) to absorb ${attackerName}'s ${incomingDamage} DMG blow — SURVIVES AT 1 HP!`,
+        };
+      }
+      const [sacrificed] = hero.loot.splice(equippedArmorLootIdx, 1);
+      removeItemMaxHp(hero, sacrificed);
+      hero.hp = 1;
+      return {
+        id: uid('evt', rng),
+        timestamp: Date.now(),
+        round,
+        actorId: hero.id,
+        actorName: hero.name,
+        actorSide: 'HERO',
+        vfxKind: 'SUPPORT',
+        isHit: true,
+        summary: `💥 ${hero.name} SACRIFICES ${sacrificed.name} (DESTROYED!) to deflect ${attackerName}'s lethal ${incomingDamage} DMG blow — SURVIVES AT 1 HP!`,
+      };
+    }
+    hero.crackedArmor = true;
+    hero.hp = 1;
+    return {
+      id: uid('evt', rng),
+      timestamp: Date.now(),
+      round,
+      actorId: hero.id,
+      actorName: hero.name,
+      actorSide: 'HERO',
+      vfxKind: 'SUPPORT',
+      isHit: true,
+      summary: `🛡 ${hero.name} CRACKS their armor (-3 AC) to survive ${attackerName}'s lethal blow at 1 HP!`,
+    };
+  }
+
+  // Player chose TAKE_HIT (keep prized armor intact, drop to 0 HP & roll 1d4 Dying!)
+  hero.hp = 0;
+  hero.tauntingRounds = 0;
+  hero.dyingTimer = rollDie(4, rng);
+  hero.isUnconscious = true;
+  return {
+    id: uid('evt', rng),
+    timestamp: Date.now(),
+    round,
+    actorId: hero.id,
+    actorName: hero.name,
+    actorSide: 'HERO',
+    vfxKind: 'DYING',
+    isHit: false,
+    summary: `💀 ${hero.name} keeps their armor intact and takes ${attackerName}'s ${incomingDamage} DMG blow — DOWNED (Dying Timer: ${hero.dyingTimer}r)!`,
+  };
+}
+
+/**
+ * Tabletop Hero Coin Assist: Any living teammate holding a Hero Coin can slide it across the table
+ * to immediately re-roll a friend's failed attack/spell roll!
+ */
+export function tossHeroCoinForAlly(params: {
+  donorHero: Hero;
+  targetHero: Hero;
+  heroes: Hero[];
+  enemies: Enemy[];
+  roomTarget: number;
+  round: number;
+  rng?: RngFn;
+}): { ok: true; event: CombatEvent } | { ok: false; reason: string } {
+  const { donorHero, targetHero, heroes, enemies, roomTarget, round, rng = defaultRng } = params;
+  if (donorHero.id === targetHero.id) {
+    return { ok: false, reason: 'Use your own Hero Coin button directly.' };
+  }
+  if (donorHero.isDead || donorHero.hp <= 0 || donorHero.isUnconscious) {
+    return { ok: false, reason: `${donorHero.name} is incapacitated and cannot toss a Hero Coin.` };
+  }
+  if ((donorHero.heroCoins ?? 0) <= 0) {
+    return { ok: false, reason: `${donorHero.name} has no Hero Coin to toss.` };
+  }
+  if (!targetHero.lastAttempt || targetHero.lastAttempt.isHit || targetHero.lastAttempt.rerolled) {
+    return { ok: false, reason: `${targetHero.name} does not have an eligible failed roll to rescue.` };
+  }
+  // Temporarily grant the donor's coin to targetHero and spend it on REROLL
+  donorHero.heroCoins -= 1;
+  const prevCoins = targetHero.heroCoins;
+  targetHero.heroCoins = Math.min(MAX_HERO_COINS, targetHero.heroCoins + 1);
+  const res = spendHeroCoin({
+    hero: targetHero,
+    mode: 'REROLL',
+    heroes,
+    enemies,
+    roomTarget,
+    round,
+    rng,
+  });
+  if (!res.ok) {
+    donorHero.heroCoins += 1;
+    targetHero.heroCoins = prevCoins;
+    return res;
+  }
+  res.event.summary = `🪙 ${donorHero.name} TOSSES A HERO COIN TO ${targetHero.name}! ${res.event.summary}`;
+  return { ok: true, event: res.event };
 }

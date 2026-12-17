@@ -139,8 +139,13 @@ import {
   repairHeroCrackedArmor,
   tickRoomTimerEndOfRound,
   triggerRoomTreat,
+  resolveArmorSacrificeChoice,
   resolveEnemyAttack,
+  resolveEnemyAttackWithDefenseRoll,
   resolveHeroAbility,
+  rollMercurialMishap,
+  syncHeroUtilityRelic,
+  tossHeroCoinForAlly,
   tickEnemyStartOfTurn,
   tickHeroCombatStatuses,
   resolveRoomChoice,
@@ -3303,5 +3308,102 @@ describe('Four Zones & ICRPG Rules Engine', () => {
       const capstones = getPerksForMilestone(cls, 8);
       assert.ok(capstones.length >= 6, `${cls} Tier 4 Capstone pool should include merged Lv8 + Lv10 perks`);
     }
+  });
+
+  it('supports Authentic Tabletop-Around-the-Table Master Edition: Active ROLL DEFENSE!, Conscious SACRIFICE ARMOR, Teammate Toss Hero Coin, Nat 1 Mercurial Mishaps & Trap Expert', () => {
+    const warrior = createHeroFromDraft(
+      { name: 'Rowan', classId: 'WARRIOR', bonusStat1: 'STR', bonusStat2: 'CON', isAiCompanion: false, startingLootId: 'bulwark_buckler' },
+      'p1'
+    );
+    const mage = createHeroFromDraft(
+      { name: 'Orin', classId: 'MAGE', bonusStat1: 'INT', bonusStat2: 'DEX', isAiCompanion: false, startingLootId: 'aether_focus' },
+      'p2'
+    );
+    const ranger = createHeroFromDraft(
+      { name: 'Vex', classId: 'RANGER', bonusStat1: 'DEX', bonusStat2: 'WIS', isAiCompanion: false, startingLootId: 'hunters_longbow' },
+      'p3'
+    );
+    const enemy = buildEncounterForDungeonRoom('gate', 1, buildDungeonFloorplan('ashenfell', 1), 1).enemies[0];
+
+    // 1. Active ROLL DEFENSE! success deflects enemy strike
+    const defWin = resolveEnemyAttackWithDefenseRoll({
+      enemy,
+      targetHero: warrior,
+      heroes: [warrior, mage],
+      allEnemies: [enemy],
+      roomTarget: 12,
+      round: 1,
+      rng: () => 0.95, // d20 = 20 -> guaranteed Defense Success!
+    });
+    assert.equal(defWin.defenseSucceeded, true);
+    assert.equal(defWin.event.isHit, false);
+
+    // 2. Lethal non-overkill hit with armor triggers conscious SACRIFICE_ARMOR choice
+    warrior.hp = 2;
+    const lethalHit = resolveEnemyAttackWithDefenseRoll({
+      enemy,
+      targetHero: warrior,
+      heroes: [warrior, mage],
+      allEnemies: [enemy],
+      roomTarget: 15,
+      round: 1,
+      allowArmorChoice: true,
+      rng: seqRng([0.06, 0.9]), // d20 = 2 (fail), high effort -> lethal!
+    });
+    assert.equal(lethalHit.defenseSucceeded, false);
+    assert.ok(lethalHit.pendingArmorSacrifice, 'Lethal hit with armor should prompt conscious SACRIFICE_ARMOR choice');
+
+    // Player chooses SACRIFICE -> survives at 1 HP!
+    const sacEvt = resolveArmorSacrificeChoice({
+      hero: warrior,
+      choice: 'SACRIFICE',
+      incomingDamage: lethalHit.pendingArmorSacrifice!.incomingDamage,
+      attackerName: enemy.name,
+      round: 1,
+      rng: () => 0.5,
+    });
+    assert.equal(warrior.hp, 1, 'Sacrificing armor keeps hero standing at 1 HP');
+    assert.ok(sacEvt.summary.includes('1 HP'));
+
+    // 3. Teammate Toss Hero Coin rescues failed roll
+    mage.heroCoins = 1;
+    warrior.heroCoins = 0;
+    warrior.lastAttempt = {
+      abilityId: warrior.abilities[0].id,
+      targetId: enemy.id,
+      isHit: false,
+      isCrit: false,
+      d20Roll: 3,
+      totalRoll: 6,
+      targetNumber: 12,
+      damageDealt: 0,
+      rerolled: false,
+      ultimateAdded: false,
+    };
+    const toss = tossHeroCoinForAlly({
+      donorHero: mage,
+      targetHero: warrior,
+      heroes: [warrior, mage],
+      enemies: [enemy],
+      roomTarget: 12,
+      round: 1,
+      rng: () => 0.9,
+    });
+    assert.equal(toss.ok, true, 'Teammate holding Hero Coin can toss it to re-roll a failed roll');
+    assert.equal(mage.heroCoins, 0, 'Donor Hero Coin is consumed');
+    if (toss.ok) {
+      assert.ok(toss.event.summary.includes('TOSSES A HERO COIN'));
+    }
+
+    // 4. Nat 1 Mercurial Mishap fires on Natural 1 spell cast
+    const mishap = rollMercurialMishap(mage, [warrior, mage], [enemy], () => 0.01);
+    assert.ok(mishap.summary.includes('MERCURIAL MISHAP'));
+
+    // 5. Ranger Mastery III (Trap Expert, 60 Nat 20s) grants +1 Utility Relic max charge
+    syncHeroUtilityRelic(ranger);
+    const baseMax = ranger.utilityRelic!.maxCharges;
+    ranger.nat20Count = 60;
+    syncHeroUtilityRelic(ranger);
+    assert.equal(ranger.utilityRelic!.maxCharges, baseMax + 1, 'Trap Expert Mastery III grants +1 Utility Relic charge');
   });
 });

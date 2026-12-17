@@ -481,6 +481,8 @@ export interface CombatEvent {
   spellRescued?: boolean;
   /** True when a Shadow/Undead elite snuffed 1 Party Torch on hit */
   snuffedTorch?: boolean;
+  /** ICRPG Master Edition p. 320: Nat 1 Mercurial Mishap summary when a spell/prayer backfires */
+  mishapText?: string;
   abilityName?: string;
   targetSnapshot?: {
     id: string;
@@ -994,6 +996,44 @@ export interface SyncedBarkPayload {
   };
 }
 
+export type TablePromptKind =
+  | 'ROLL_DEFENSE'
+  | 'ROLL_ROOM_SAVE'
+  | 'ROLL_DYING'
+  | 'SACRIFICE_ARMOR';
+
+export interface PendingTablePrompt {
+  id: string;
+  kind: TablePromptKind;
+  heroId: string;
+  heroName: string;
+  ownerPlayerId: string;
+  actorName: string;
+  actorId?: string;
+  statLabel: string;
+  statBonus: number;
+  targetNumber: number;
+  incomingDamage?: number;
+  armorItemName?: string;
+  armorWillDestroy?: boolean;
+  enemyAttackData?: {
+    enemyId: string;
+    isTelegraph?: boolean;
+  };
+  roomSaveQueue?: Array<{ heroId: string; stat: 'DEX' | 'CON' | 'WIS' | 'DEFENSE'; damage: number; threatName: string; threatIcon: string }>;
+  createdAt: number;
+  expiresAt: number;
+}
+
+export interface TableReactionEvent {
+  id: string;
+  playerName: string;
+  heroName?: string;
+  emoji: string;
+  label: string;
+  timestamp: number;
+}
+
 export interface GameRoomState {
   roomCode: string;
   /** Optional custom name for the table (e.g. "Friday Night Crew") */
@@ -1014,6 +1054,8 @@ export interface GameRoomState {
   turnOrder: TurnActorRef[];
   activeTurnIndex: number;
   awaitingClashAck?: boolean;
+  /** Active Tabletop-Around-the-Table prompt (ROLL DEFENSE!, ROLL DYING!, SACRIFICE ARMOR?, ROOM SAVE) */
+  pendingTablePrompt?: PendingTablePrompt | null;
   pendingDeathMove?: PendingDeathMove | null;
   pendingFateRolls?: PendingFateRolls | null;
   memorialHall?: FallenHeroMemorial[];

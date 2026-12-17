@@ -297,7 +297,7 @@ export const BattlefieldBoard: React.FC<Props> = React.memo(({
                 textOverflow: 'ellipsis',
               }}
             >
-              Lv{h.level ?? 1} {h.classId.charAt(0) + h.classId.slice(1).toLowerCase()}
+              Tier {h.milestonesEarned ?? Math.max(0, Math.min(4, Math.floor(((h.level ?? 1) - 1) / 2)))} {h.classId.charAt(0) + h.classId.slice(1).toLowerCase()}
             </span>
           </div>
         </div>

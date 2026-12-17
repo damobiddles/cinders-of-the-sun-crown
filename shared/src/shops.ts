@@ -1,5 +1,6 @@
 import type { Hero, ShopItem } from './types.js';
 import { addPotionToHero, applyLootToHero } from './rules.js';
+import { getHeroSlotUsage } from './spellbook.js';
 import { ALL_UTILITY_RELIC_IDS, UTILITY_RELIC_CATALOG } from './utilityRelics.js';
 
 export const PUB_RUMORS: string[] = [
@@ -350,6 +351,16 @@ export function buyShopItemForHero(
   }
 
   if (item.loot) {
+    const slots = getHeroSlotUsage(hero);
+    const canEquipDirectly =
+      slots.equippedUsed < slots.equippedMax &&
+      hero.loot.filter((i) => i.slot === item.loot!.slot).length < (item.loot.slot === 'TRINKET' ? 2 : 1);
+    if (!canEquipDirectly && slots.carriedUsed >= slots.carriedMax) {
+      return {
+        ok: false,
+        reason: `${hero.name}'s Carried pack is full (${slots.carriedUsed}/${slots.carriedMax}). Sell or salvage an item first!`,
+      };
+    }
     const placement = applyLootToHero(hero, { ...item.loot }, item.loot.slot === 'WEAPON');
     return {
       ok: true,

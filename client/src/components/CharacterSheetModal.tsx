@@ -181,7 +181,7 @@ export const CharacterSheetModal: React.FC<Props> = ({
             <div>
               <h2 style={{ margin: 0, fontSize: '1.35rem', display: 'flex', alignItems: 'center', gap: 8 }}>
                 <span>
-                  {hero.name} <span style={{ fontSize: '0.88rem', color: '#fde68a' }}>Lv{hero.level ?? 1} {hero.classId}</span>
+                  {hero.name} <span style={{ fontSize: '0.88rem', color: '#fde68a' }}>Tier {getHeroMilestoneTier(hero)} {hero.classId}</span>
                 </span>
                 {canManage && (
                   <button

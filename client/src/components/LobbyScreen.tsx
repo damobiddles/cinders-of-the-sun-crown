@@ -837,7 +837,7 @@ export const LobbyScreen: React.FC<Props> = React.memo(({
                 onClick={() => setCreateMode('CAMPAIGN')}
                 style={{ flex: 1 }}
               >
-                Realm Campaign (Lv 1–20)
+                Realm Campaign (Tier 1–4)
               </button>
               <button
                 className={`btn ${createMode === 'DUNGEON' ? 'btn-gold' : ''}`}

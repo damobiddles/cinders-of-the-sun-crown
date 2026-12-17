@@ -569,3 +569,97 @@ export function restoreHeroSpells(
   }
   return totalRestored;
 }
+
+export interface MercurialMishapResult {
+  id: string;
+  title: string;
+  summary: string;
+}
+
+/**
+ * ICRPG Master Edition (p. 320): 6-entry Mercurial Mishaps table triggered ONLY on a Natural 1 spell/prayer cast.
+ * Memorable wild-magic drama around the table — never triggers on normal misses!
+ */
+export function rollMercurialMishap(
+  hero: Hero,
+  heroes: Hero[],
+  enemies: Array<{ hp: number; zone?: string }>,
+  rng: () => number = Math.random
+): MercurialMishapResult {
+  const roll = Math.floor(rng() * 6);
+  switch (roll) {
+    case 0: {
+      const recoil = hero.hp > 2 ? 2 : hero.hp > 1 ? 1 : 0;
+      hero.hp = Math.max(1, hero.hp - recoil);
+      return {
+        id: 'arcane_feedback',
+        title: 'Arcane Feedback',
+        summary: `💥 MERCURIAL MISHAP (Arcane Feedback): Spell sparks backfire for −${recoil} HP!`,
+      };
+    }
+    case 1: {
+      const recoil = hero.hp > 1 ? 1 : 0;
+      hero.hp = Math.max(1, hero.hp - recoil);
+      let scorched = 0;
+      if (hero.zone === 'FORWARD') {
+        for (const e of enemies) {
+          if (e.hp > 0 && e.zone === 'ENEMY_FRONTLINE') {
+            e.hp = Math.max(0, e.hp - 2);
+            scorched += 1;
+          }
+        }
+      }
+      return {
+        id: 'wild_spark',
+        title: 'Wild Spark',
+        summary: `🔥 MERCURIAL MISHAP (Wild Spark): Wild embers singe ${hero.name} (−${recoil} HP)${scorched > 0 ? ` and scorch ${scorched} frontline foe(s) for 2 DMG` : ''}!`,
+      };
+    }
+    case 2: {
+      const prevZone = hero.zone;
+      const nextZone = prevZone === 'RANGED' ? 'DEFENSIVE' : prevZone === 'FORWARD' ? 'DEFENSIVE' : 'RANGED';
+      hero.zone = nextZone;
+      return {
+        id: 'dimensional_blink',
+        title: 'Dimensional Blink',
+        summary: `🌀 MERCURIAL MISHAP (Dimensional Blink): A rift shunts ${hero.name} from ${prevZone} → ${nextZone}!`,
+      };
+    }
+    case 3: {
+      hero.tempAcBonus = (hero.tempAcBonus ?? 0) - 1;
+      return {
+        id: 'mana_static',
+        title: 'Mana Static',
+        summary: `⚡ MERCURIAL MISHAP (Mana Static): Crackling recoil leaves ${hero.name} off-balance (−1 AC until next turn)!`,
+      };
+    }
+    case 4: {
+      const livingAllies = heroes
+        .filter((h) => !h.isDead && h.hp > 0 && h.hp < h.maxHp)
+        .sort((a, b) => a.hp - b.hp);
+      const lucky = livingAllies[0];
+      if (lucky) {
+        const before = lucky.hp;
+        lucky.hp = Math.min(lucky.maxHp, lucky.hp + 3);
+        return {
+          id: 'stray_blessing',
+          title: 'Stray Blessing',
+          summary: `✨ MERCURIAL MISHAP (Stray Blessing): Wild magic arcs sideways, healing ${lucky.name} for +${lucky.hp - before} HP!`,
+        };
+      }
+      return {
+        id: 'stray_blessing',
+        title: 'Stray Blessing',
+        summary: `✨ MERCURIAL MISHAP (Stray Blessing): Harmless golden sparks rain across the table!`,
+      };
+    }
+    default: {
+      hero.lastMissedAbilityId = null;
+      return {
+        id: 'arcane_tremor',
+        title: 'Arcane Tremor',
+        summary: `🌫 MERCURIAL MISHAP (Arcane Tremor): Concentration shatters — no EASY Retry on next cast!`,
+      };
+    }
+  }
+}

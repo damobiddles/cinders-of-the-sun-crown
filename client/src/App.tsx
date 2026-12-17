@@ -22,6 +22,7 @@ import {
   type HeroClassId,
   type HeroDraftInput,
   type PlayerZone,
+  type TableReactionEvent,
 } from '@four-zones/shared';
 import { getSocket, subscribeNetStats, type NetStats } from './socket.ts';
 import { LobbyScreen } from './components/LobbyScreen.tsx';
@@ -44,6 +45,7 @@ import { PartyVoteBanner } from './components/PartyVoteBanner.tsx';
 import { PathDiscoveryModal } from './components/PathDiscoveryModal.tsx';
 import { TableChatDrawer } from './components/TableChatDrawer.tsx';
 import { TradeOfferModal } from './components/TradeOfferModal.tsx';
+import { TabletopPromptModal } from './components/TabletopPromptModal.tsx';
 import { CookieConsentBanner } from './components/CookieConsentBanner.tsx';
 import { SiteHeader } from './components/SiteHeader.tsx';
 import { useGameAudioSync } from './hooks/useGameAudioSync.ts';
@@ -149,6 +151,7 @@ export default function App() {
   const [showLeaveConfirm, setShowLeaveConfirm] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
   const [lastReadChatId, setLastReadChatId] = useState<string | null>(null);
+  const [tableReactions, setTableReactions] = useState<TableReactionEvent[]>([]);
   const [cookieConsent, setCookieConsentState] = useState<CookieConsentValue>(() => getCookieConsent());
   const [cookieSettingsOpen, setCookieSettingsOpen] = useState(false);
   const [netStats, setNetStats] = useState<NetStats>({ status: 'offline', rttMs: null, clockOffsetMs: 0 });
@@ -994,11 +997,20 @@ export default function App() {
       });
     };
 
+    const onTableReaction = (rx: TableReactionEvent) => {
+      if (!rx?.id) return;
+      setTableReactions((prev) => [...prev.slice(-4), rx]);
+      window.setTimeout(() => {
+        setTableReactions((prev) => prev.filter((item) => item.id !== rx.id));
+      }, 3200);
+    };
+
     socket.on('room:state', onState);
     socket.on('room:chat', onChatDelta);
     socket.on('room:vote', onVoteDelta);
     socket.on('room:clashAck', onClashAckDelta);
     socket.on('room:overlandStep', onOverlandStepDelta);
+    socket.on('room:tableReaction', onTableReaction);
     return () => {
       socket.off('connect', tryReconnect);
       socket.off('room:state', onState);
@@ -1006,6 +1018,7 @@ export default function App() {
       socket.off('room:vote', onVoteDelta);
       socket.off('room:clashAck', onClashAckDelta);
       socket.off('room:overlandStep', onOverlandStepDelta);
+      socket.off('room:tableReaction', onTableReaction);
     };
   }, []);
 
@@ -1461,6 +1474,106 @@ export default function App() {
         timeOfDay={room.overland?.timeOfDay ?? 'DAY'}
         banner={banner}
       />
+      {tableReactions.length > 0 && (
+        <div
+          style={{
+            position: 'fixed',
+            top: 72,
+            right: 18,
+            zIndex: 995,
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 6,
+            pointerEvents: 'none',
+          }}
+        >
+          {tableReactions.map((rx) => (
+            <div
+              key={rx.id}
+              style={{
+                background: 'rgba(15, 12, 24, 0.94)',
+                border: '1px solid rgba(251, 191, 36, 0.65)',
+                borderRadius: 999,
+                padding: '6px 12px',
+                fontSize: '0.8rem',
+                color: '#fef3c7',
+                boxShadow: '0 8px 24px rgba(0,0,0,0.6)',
+              }}
+            >
+              <strong>{rx.heroName ?? rx.playerName}:</strong> {rx.emoji} {rx.label}
+            </div>
+          ))}
+        </div>
+      )}
+      {room.phase === 'COMBAT' && room.pendingTablePrompt && duelQueue.length === 0 && (
+        <TabletopPromptModal
+          prompt={room.pendingTablePrompt}
+          canRespond={
+            room.pendingTablePrompt.ownerPlayerId === playerId ||
+            (isLeader && Boolean(room.heroes.find((h) => h.id === room.pendingTablePrompt?.heroId)?.isAiCompanion))
+          }
+          onResolve={(promptId, choice) => {
+            soundEngine.playDiceRoll();
+            getSocket().emit(
+              'combat:resolveTablePrompt',
+              { promptId, choice },
+              (r: { ok: boolean; error?: string }) => showError(r?.error)
+            );
+          }}
+          onReact={(emoji, label) => {
+            getSocket().emit('table:react', { emoji, label });
+          }}
+        />
+      )}
+      {duelQueue[0] && (() => {
+        const failedHeroId =
+          duelQueue[0].actorSide === 'HERO' && duelQueue[0].isHit === false ? duelQueue[0].actorId : null;
+        const failedHero = failedHeroId ? room.heroes.find((h) => h.id === failedHeroId) : null;
+        const eligibleDonor =
+          failedHero && failedHero.lastAttempt && !failedHero.lastAttempt.isHit && !failedHero.lastAttempt.rerolled
+            ? room.heroes.find(
+                (h) =>
+                  h.id !== failedHero.id &&
+                  !h.isDead &&
+                  h.hp > 0 &&
+                  (h.heroCoins ?? 0) > 0 &&
+                  (h.ownerPlayerId === playerId || (isLeader && h.isAiCompanion))
+              )
+            : null;
+        if (!eligibleDonor || !failedHero) return null;
+        return (
+          <div
+            style={{
+              position: 'fixed',
+              bottom: 24,
+              left: '50%',
+              transform: 'translateX(-50%)',
+              zIndex: 996,
+            }}
+          >
+            <button
+              type="button"
+              className="btn btn-gold"
+              style={{
+                padding: '10px 18px',
+                fontSize: '0.88rem',
+                fontWeight: 800,
+                boxShadow: '0 10px 30px rgba(245, 158, 11, 0.45)',
+              }}
+              onClick={() => {
+                setDuelQueue((prev) => prev.slice(1));
+                getSocket().emit(
+                  'combat:tossHeroCoin',
+                  { donorHeroId: eligibleDonor.id, targetHeroId: failedHero.id },
+                  (r: { ok: boolean; error?: string }) => showError(r?.error)
+                );
+              }}
+            >
+              🪙 Toss {eligibleDonor.name}&apos;s Hero Coin to Re-Roll {failedHero.name}!
+            </button>
+          </div>
+        );
+      })()}
       {duelQueue[0] && (
         <Suspense fallback={null}>
           <DuelClashOverlay
@@ -1475,6 +1588,8 @@ export default function App() {
             onImpact={(evt) => {
               if (evt.isCrit) {
                 triggerBanner('NAT 20 ULTIMATE!', evt.summary, 'GOLD');
+              } else if (evt.mishapText) {
+                triggerBanner('MERCURIAL MISHAP!', evt.mishapText, 'ARCANE');
               }
             }}
             onFinalBlowImpact={() => {

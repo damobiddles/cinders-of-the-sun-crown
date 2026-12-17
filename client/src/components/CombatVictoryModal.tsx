@@ -81,7 +81,10 @@ export const CombatVictoryModal: React.FC<Props> = ({ summary, heroes, onChooseP
               fontSize: 'var(--text-sm)',
             }}
           >
-            <Sparkles size={15} /> +{summary.xpGained} XP Each
+            <Sparkles size={15} />{' '}
+            {summary.xpGained > 0
+              ? `+${summary.xpGained} Heroic Feat${summary.xpGained === 1 ? '' : 's'} Each`
+              : '0 Feats (Slay Bosses & Bounties for Milestones)'}
           </span>
         </div>
 
@@ -149,7 +152,9 @@ export const CombatVictoryModal: React.FC<Props> = ({ summary, heroes, onChooseP
                           color: leveledUp ? '#1a1207' : '#e2e8f0',
                         }}
                       >
-                        {leveledUp ? `LEVEL UP! Lv${h.newLevel}` : `Lv${h.newLevel}`}
+                        {leveledUp
+                          ? `MILESTONE! Tier ${Math.min(4, Math.floor(h.newLevel / 2))}`
+                          : `Tier ${Math.min(4, Math.floor(h.newLevel / 2))}`}
                       </span>
                     </div>
                     <div style={{ fontSize: 'var(--text-xs)', color: '#cbd5e1', marginTop: 3 }}>

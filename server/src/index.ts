@@ -77,8 +77,23 @@ function broadcastAndScheduleAi(roomCode: string): void {
     return;
   }
 
-  // Always clear prior timer before arming a fresh watchdog or AI turn
+  // Always clear prior timer before arming a fresh watchdog, table prompt timer, or AI turn
   clearRoomTimer(room.roomCode);
+
+  // Tabletop Prompt 20s AFK safety timer: pauses AI until the targeted human clicks Roll/Choose (or times out safely)
+  if (room.pendingTablePrompt) {
+    const msLeft = Math.max(1_000, room.pendingTablePrompt.expiresAt - Date.now());
+    const promptTimer = setTimeout(() => {
+      activeTimers.delete(room.roomCode);
+      const cur = rooms.getRoom(room.roomCode);
+      if (cur && cur.phase === 'COMBAT' && cur.pendingTablePrompt) {
+        rooms.autoResolveExpiredPrompt(cur.roomCode);
+        broadcastAndScheduleAi(cur.roomCode);
+      }
+    }, msLeft);
+    activeTimers.set(room.roomCode, promptTimer);
+    return;
+  }
 
   // Safety watchdog: if awaitingClashAck stays stuck for >10s (e.g. dropped client ack), auto-resume combat!
   if (room.awaitingClashAck) {
@@ -394,6 +409,53 @@ io.on('connection', (socket) => {
     io.to(res.room.roomCode).emit('room:clashAck', { awaitingClashAck: false });
     broadcastAndScheduleAi(res.room.roomCode);
   });
+
+  socket.on(
+    'combat:resolveTablePrompt',
+    (
+      payload: { promptId: string; choice?: 'SACRIFICE' | 'TAKE_HIT' },
+      cb?: (r: { ok: boolean; error?: string }) => void
+    ) => {
+      if (!boundRoom || !boundPlayerId || !payload?.promptId) return;
+      const res = rooms.resolveTablePrompt(boundRoom, boundPlayerId, payload.promptId, payload.choice);
+      if (!res.ok) return cb?.({ ok: false, error: res.reason });
+      cb?.({ ok: true });
+      broadcastAndScheduleAi(res.room.roomCode);
+    }
+  );
+
+  socket.on(
+    'combat:tossHeroCoin',
+    (
+      payload: { donorHeroId: string; targetHeroId: string },
+      cb?: (r: { ok: boolean; error?: string }) => void
+    ) => {
+      if (!boundRoom || !boundPlayerId || !payload?.donorHeroId || !payload?.targetHeroId) return;
+      const res = rooms.tossHeroCoin(boundRoom, boundPlayerId, payload.donorHeroId, payload.targetHeroId);
+      if (!res.ok) return cb?.({ ok: false, error: res.reason });
+      cb?.({ ok: true });
+      broadcastAndScheduleAi(res.room.roomCode);
+    }
+  );
+
+  socket.on(
+    'table:react',
+    (payload: { emoji: string; label: string }) => {
+      if (!boundRoom || !boundPlayerId || !payload?.emoji || !payload?.label) return;
+      const room = rooms.getRoom(boundRoom);
+      if (!room) return;
+      const player = room.players.find((p) => p.playerId === boundPlayerId);
+      const hero = room.heroes.find((h) => h.ownerPlayerId === boundPlayerId && !h.isAiCompanion);
+      io.to(room.roomCode).emit('room:tableReaction', {
+        id: `rx_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        playerName: player?.name ?? 'Player',
+        heroName: hero?.name,
+        emoji: String(payload.emoji).slice(0, 6),
+        label: String(payload.label).slice(0, 24),
+        timestamp: Date.now(),
+      });
+    }
+  );
 
   socket.on('combat:recoverFromDefeat', (cb?: (r: { ok: boolean; error?: string }) => void) => {
     if (!boundRoom || !boundPlayerId) {
