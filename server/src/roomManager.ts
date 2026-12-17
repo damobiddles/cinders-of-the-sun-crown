@@ -485,6 +485,30 @@ export class RoomManager {
         }
       }
 
+      // Auto-heal duplicate TOMBSTONE/BOSS_SCAR cairns & lingering permadead heroes from earlier saves
+      if (room.overland?.hexTraces && room.overland.hexTraces.length > 0) {
+        const seenTraces = new Set<string>();
+        room.overland.hexTraces = room.overland.hexTraces.filter((t) => {
+          if (t.kind !== 'TOMBSTONE' && t.kind !== 'BOSS_SCAR') return true;
+          const key = `${t.hexId}::${t.kind}::${t.title}`;
+          if (seenTraces.has(key)) return false;
+          seenTraces.add(key);
+          return true;
+        });
+      }
+      if (room.memorialHall && room.memorialHall.length > 0) {
+        const seenMem = new Set<string>();
+        room.memorialHall = room.memorialHall.filter((m) => {
+          const key = `${m.heroName}::${m.classId}::${(m.fallenAt ?? '').slice(0, 10)}`;
+          if (seenMem.has(key)) return false;
+          seenMem.add(key);
+          return true;
+        });
+      }
+      if (room.phase !== 'COMBAT' && room.heroes.some((h) => h.isDead)) {
+        this.prunePermadeadHeroes(room);
+      }
+
       // Auto-migrate older 24x20 overland saves cleanly into the expanded 32x26 Vast Realm
       if (room.overland && room.overland.cols !== OVERLAND_COLS) {
         const old = room.overland;
@@ -967,8 +991,8 @@ export class RoomManager {
     if (!room.overland.hexTraces) room.overland.hexTraces = [];
     const hexId = room.overland.currentHexId;
     if (
-      trace.kind === 'BOSS_SCAR' &&
-      room.overland.hexTraces.some((t) => t.hexId === hexId && t.kind === 'BOSS_SCAR' && t.title === trace.title)
+      (trace.kind === 'BOSS_SCAR' || trace.kind === 'TOMBSTONE') &&
+      room.overland.hexTraces.some((t) => t.hexId === hexId && t.kind === trace.kind && t.title === trace.title)
     ) {
       return;
     }
@@ -1155,9 +1179,9 @@ export class RoomManager {
         // Pure ICRPG Milestone Moments (p. 75): Only Roaming Bosses grant a Heroic Feat; roadside fights award Gold & Loot!
         const overlandFeats = room.enemies.some((e) => e.isBoss) ? 1 : 0;
         const heroSummaries = this.grantVictoryRewards(room, overlandFeats, goldGain);
-        // Pure ICRPG Master Edition: Surviving downed heroes are revived at 1 HP by their victorious allies (no d12 Fate Roll)
+        // Pure ICRPG Master Edition: Prune permadead heroes (already immortalized in Memorial Hall) and revive unconscious survivors at 1 HP
+        this.prunePermadeadHeroes(room);
         for (const h of room.heroes) {
-          if (h.isDead) continue;
           if (h.hp <= 0 || h.isUnconscious) {
             h.hp = 1;
             h.dyingTimer = null;
@@ -1476,8 +1500,8 @@ export class RoomManager {
         };
 
         room.phase = 'LOOT_DRAFT';
+        this.prunePermadeadHeroes(room);
         for (const h of room.heroes) {
-          if (h.isDead) continue;
           if (h.hp <= 0 || h.isUnconscious) {
             h.hp = 1;
             h.dyingTimer = null;
@@ -1600,7 +1624,28 @@ export class RoomManager {
     return true;
   }
 
+  private prunePermadeadHeroes(room: GameRoomState): void {
+    const deadHeroes = room.heroes.filter((h) => h.isDead);
+    if (deadHeroes.length === 0) return;
+    const deadIds = new Set(deadHeroes.map((h) => h.id));
+    for (const dead of deadHeroes) {
+      this.recordHeroPermadeath(room, dead, room.room.name || 'Battle');
+    }
+    const living = room.heroes.filter((h) => !h.isDead);
+    if (living.length > 0) {
+      room.heroes = living;
+      room.partyGold = syncPartyGoldTotal(room.heroes);
+      if (room.lootDraft) {
+        for (const deadId of deadIds) {
+          delete room.lootDraft.choicesByHeroId[deadId];
+          delete room.lootDraft.pickedByHeroId[deadId];
+        }
+      }
+    }
+  }
+
   private reviveSurvivingDownedHeroes(room: GameRoomState, bonusHeal = 0): void {
+    this.prunePermadeadHeroes(room);
     for (const h of room.heroes) {
       if (h.isDead) continue;
       if (h.hp <= 0 || h.isUnconscious || h.dyingTimer !== null) {
@@ -1617,12 +1662,13 @@ export class RoomManager {
 
   private recordHeroPermadeath(room: GameRoomState, hero: Hero, killerName: string): void {
     if (!room.memorialHall) room.memorialHall = [];
-    if (room.memorialHall.some((m) => m.heroName === hero.name && m.classId === hero.classId && m.cause === killerName)) {
+    const memorialId = `mem_${hero.id}`;
+    if (room.memorialHall.some((m) => m.id === memorialId)) {
       return;
     }
     const tier = getHeroMilestoneTier(hero);
     room.memorialHall.unshift({
-      id: uid('mem'),
+      id: memorialId,
       heroName: hero.name,
       classId: hero.classId,
       level: hero.level ?? 1,
