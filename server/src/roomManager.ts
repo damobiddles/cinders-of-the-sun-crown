@@ -65,6 +65,7 @@ import {
   getAveragePartyLevel,
   getRegionForHex,
   giveItemToAlly,
+  givePotionToAlly,
   moveHeroToZone,
   movePartyToHex,
   normalizeHeroVitals,
@@ -1126,36 +1127,20 @@ export class RoomManager {
         // Pure ICRPG Milestone Moments (p. 75): Only Roaming Bosses grant a Heroic Feat; roadside fights award Gold & Loot!
         const overlandFeats = room.enemies.some((e) => e.isBoss) ? 1 : 0;
         const heroSummaries = this.grantVictoryRewards(room, overlandFeats, goldGain);
-        // Stabilized heroes survive Victory at 1 HP; unstabilized downed (non-dead) heroes roll the d12 Fate Die!
+        // Pure ICRPG Master Edition: Surviving downed heroes are revived at 1 HP by their victorious allies (no d12 Fate Roll)
         for (const h of room.heroes) {
-          if (!h.isDead && h.hp <= 0 && h.isStabilized) {
+          if (h.isDead) continue;
+          if (h.hp <= 0 || h.isUnconscious) {
             h.hp = 1;
             h.dyingTimer = null;
+            h.isUnconscious = false;
             h.isStabilized = false;
+          } else {
+            h.hp = Math.min(h.maxHp, h.hp + 2);
+            h.dyingTimer = null;
           }
         }
-        const downedOnOverlandWin = room.heroes.filter(
-          (h) => !h.isDead && (h.hp <= 0 || h.isUnconscious)
-        );
-        for (const h of room.heroes) {
-          if (h.isDead || h.hp <= 0 || h.isUnconscious) continue;
-          h.hp = Math.min(h.maxHp, h.hp + 2);
-          h.dyingTimer = null;
-        }
-        if (downedOnOverlandWin.length > 0) {
-          room.pendingFateRolls = {
-            context: 'VICTORY',
-            killerName: room.room.name || 'Wilderness Ambush',
-            entries: downedOnOverlandWin.map((h) => ({
-              heroId: h.id,
-              heroName: h.name,
-              classId: h.classId,
-              level: h.level ?? 1,
-              portraitId: h.portraitId,
-              isAiCompanion: h.isAiCompanion,
-            })),
-          };
-        }
+        room.pendingFateRolls = null;
         room.lastVictorySummary = {
           id: uid('vic'),
           encounterTitle: room.room.name || 'Wilderness Ambush',
@@ -1462,34 +1447,18 @@ export class RoomManager {
 
         room.phase = 'LOOT_DRAFT';
         for (const h of room.heroes) {
-          if (!h.isDead && h.hp <= 0 && h.isStabilized) {
+          if (h.isDead) continue;
+          if (h.hp <= 0 || h.isUnconscious) {
             h.hp = 1;
             h.dyingTimer = null;
+            h.isUnconscious = false;
             h.isStabilized = false;
+          } else {
+            h.hp = Math.min(h.maxHp, h.hp + 3);
+            h.dyingTimer = null;
           }
         }
-        const downedOnDungeonWin = room.heroes.filter(
-          (h) => !h.isDead && (h.hp <= 0 || h.isUnconscious)
-        );
-        for (const h of room.heroes) {
-          if (h.isDead || h.hp <= 0 || h.isUnconscious) continue;
-          h.hp = Math.min(h.maxHp, h.hp + 3);
-          h.dyingTimer = null;
-        }
-        if (downedOnDungeonWin.length > 0) {
-          room.pendingFateRolls = {
-            context: 'VICTORY',
-            killerName: room.room.name || 'Dungeon Encounter',
-            entries: downedOnDungeonWin.map((h) => ({
-              heroId: h.id,
-              heroName: h.name,
-              classId: h.classId,
-              level: h.level ?? 1,
-              portraitId: h.portraitId,
-              isAiCompanion: h.isAiCompanion,
-            })),
-          };
-        }
+        room.pendingFateRolls = null;
         if (!room.lootPity) room.lootPity = { epicDryCount: 0, goldDryCount: 0 };
         const ownedNames = new Set<string>();
         for (const hh of room.heroes) {
@@ -1553,36 +1522,20 @@ export class RoomManager {
       return true;
     }
 
-    if (room.pendingDeathMove) return false;
-
     const allHeroesLost =
       room.heroes.length === 0 ||
       room.heroes.every((h) => h.hp <= 0 || Boolean(h.isUnconscious) || Boolean(h.isDead));
     if (allHeroesLost) {
       room.phase = 'DEFEAT';
       room.awaitingClashAck = false;
-      const fallen = room.heroes.filter((h) => !h.isDead);
-      if (fallen.length > 0) {
-        room.pendingFateRolls = {
-          context: 'DEFEAT',
-          killerName: room.enemies.find((e) => e.hp > 0)?.name ?? room.room.name ?? 'the Dark',
-          entries: fallen.map((h) => ({
-            heroId: h.id,
-            heroName: h.name,
-            classId: h.classId,
-            level: h.level ?? 1,
-            portraitId: h.portraitId,
-            isAiCompanion: h.isAiCompanion,
-          })),
-        };
-      }
+      room.pendingFateRolls = null;
       appendLog(room, {
         id: uid('evt'),
         timestamp: Date.now(),
         round: room.room.round,
         actorName: 'AI Game Master',
         actorSide: 'GM',
-        summary: 'DEFEAT! The party has fallen — every downed hero must toss the d12 Fate Die!',
+        summary: 'DEFEAT! The party has fallen — surviving downed companions can be hauled back to Wick Temple (-25% rescue gold toll).',
       });
       saveCampaignToDisk(room);
       return true;
@@ -2130,6 +2083,39 @@ export class RoomManager {
     return { ok: true, room };
   }
 
+  heroGivePotion(
+    roomCode: string,
+    playerId: string,
+    fromHeroId: string,
+    toHeroId: string,
+    potionId: string
+  ): { ok: true; room: GameRoomState; potionName: string } | { ok: false; reason: string } {
+    const room = this.getRoom(roomCode);
+    if (!room) return { ok: false, reason: 'Room not found.' };
+    if (!this.canControlHero(room, playerId, fromHeroId)) {
+      return { ok: false, reason: 'You do not control that Character.' };
+    }
+    const fromHero = room.heroes.find((h) => h.id === fromHeroId);
+    const toHero = room.heroes.find((h) => h.id === toHeroId);
+    if (!fromHero || !toHero) return { ok: false, reason: 'Character not found.' };
+    const res = givePotionToAlly(fromHero, toHero, potionId);
+    if (!res.ok) return res;
+    appendLog(room, {
+      id: uid('evt'),
+      timestamp: Date.now(),
+      round: room.room.round,
+      actorId: fromHero.id,
+      actorName: fromHero.name,
+      actorSide: 'HERO',
+      targetId: toHero.id,
+      summary: `🧪 ${fromHero.name} handed ${res.potionName} to ${toHero.name}.`,
+    });
+    if (room.mode === 'CAMPAIGN' && room.overland) {
+      saveCampaignToDisk(room);
+    }
+    return { ok: true, room, potionName: res.potionName };
+  }
+
   heroToggleEquipSpell(
     roomCode: string,
     playerId: string,
@@ -2180,23 +2166,16 @@ export class RoomManager {
     appendLog(room, res.event);
 
     if (res.fled) {
-      const killerName = room.enemies.find((e) => e.hp > 0)?.name ?? 'Hostile Foes';
       room.enemies = [];
       room.momentum = 0;
-      const downedOnFlee = room.heroes.filter((h) => !h.isDead && (h.hp <= 0 || h.isUnconscious));
-      if (downedOnFlee.length > 0) {
-        room.pendingFateRolls = {
-          context: 'VICTORY',
-          killerName,
-          entries: downedOnFlee.map((h) => ({
-            heroId: h.id,
-            heroName: h.name,
-            classId: h.classId,
-            portraitId: h.portraitId,
-            level: h.level ?? 1,
-            isAiCompanion: h.isAiCompanion,
-          })),
-        };
+      room.pendingFateRolls = null;
+      for (const h of room.heroes) {
+        if (!h.isDead && (h.hp <= 0 || h.isUnconscious)) {
+          h.hp = 1;
+          h.dyingTimer = null;
+          h.isUnconscious = false;
+          h.isStabilized = false;
+        }
       }
       if (room.mode === 'CAMPAIGN' && room.overland) {
         if (room.overland.pendingCombatReturnPhase === 'EXPLORE' && room.dungeon) {

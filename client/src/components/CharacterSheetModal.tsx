@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
+  CLASS_MASTERY_ABILITIES,
+  MASTERY_THRESHOLDS,
   MAX_HERO_HP_CAP,
   MAX_STAT_CAP,
   PATH_CATALOG,
@@ -46,6 +48,7 @@ interface Props {
   onProposeTrade: (fromHeroId: string, toHeroId: string) => void;
   onOptimize: (heroId: string) => void;
   onDrinkPotion?: (heroId: string, potionId: string) => void;
+  onGivePotion?: (fromHeroId: string, toHeroId: string, potionId: string) => void;
   onUpdateProfile: (heroId: string, updates: { name?: string; portraitId?: string }) => void;
   onEquipRelic?: (heroId: string, relicId: UtilityRelicId) => void;
   onToggleEquipSpell?: (heroId: string, abilityId: string) => void;
@@ -69,6 +72,7 @@ export const CharacterSheetModal: React.FC<Props> = ({
   onProposeTrade,
   onOptimize,
   onDrinkPotion,
+  onGivePotion,
   onUpdateProfile,
   onEquipRelic,
   onToggleEquipSpell,
@@ -222,7 +226,14 @@ export const CharacterSheetModal: React.FC<Props> = ({
                       </div>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', fontSize: '0.78rem' }}>
                         <span>Zone: <strong>{hero.zone}</strong></span>
-                        <span>• Milestone: <strong style={{ color: '#fef08a' }}>Tier {getHeroMilestoneTier(hero)}/4</strong></span>
+                        <span>
+                          • Milestone: <strong style={{ color: '#fef08a' }}>Tier {getHeroMilestoneTier(hero)}/4</strong>
+                          {getHeroMilestoneTier(hero) < 4 && (
+                            <span style={{ color: '#94a3b8', fontSize: '0.72rem' }}>
+                              {' '}(Feats {hero.xp ?? 0}/{hero.xpToNext ?? 1})
+                            </span>
+                          )}
+                        </span>
                         <span>• Gold: <strong style={{ color: '#fde047' }}>{hero.gold ?? 0}g</strong></span>
                         {(() => {
                           const slots = getHeroSlotUsage(hero);
@@ -232,9 +243,9 @@ export const CharacterSheetModal: React.FC<Props> = ({
                               <span
                                 className="badge"
                                 style={{ background: '#181424', border: '1px solid #b89348', color: '#e3cea3', fontSize: '0.68rem' }}
-                                title="ICRPG Master Edition (pp. 29, 47): 10 Equipped Slots (Gear, Relic, Potions, Prepared Spells) + 10 Carried Slots."
+                                title={`10 Equipped Breakdown — Gear: ${slots.equippedGearCount}, Relic/Potions: ${slots.equippedUtilityCount}, Spells: ${slots.spellScholarFree ? '0 (Spell Scholar)' : slots.equippedSpellCount} | Carried Pack: ${slots.carriedUsed}/${slots.carriedMax}`}
                               >
-                                🎒 Equipped {slots.equippedUsed}/{slots.equippedMax} • Carried {slots.carriedUsed}/{slots.carriedMax}
+                                🎒 Equipped {slots.equippedUsed}/{slots.equippedMax} (Gear {slots.equippedGearCount} • Util {slots.equippedUtilityCount} • Spells {slots.equippedSpellCount}) • Pack {slots.carriedUsed}/{slots.carriedMax}
                               </span>
                               <span
                                 className="badge"
@@ -251,14 +262,28 @@ export const CharacterSheetModal: React.FC<Props> = ({
                             </>
                           );
                         })()}
-                        <span
-                          className="badge"
-                          style={{ background: '#1f1730', border: '1px solid #9268c7', color: '#e9d5ff', fontSize: '0.68rem' }}
-                          title={`ICRPG Nat 20 Mastery Track (20/40/60 Nat 20s): ${mastery.unlockedAbilities.map((a) => `${a.name}: ${a.summary}`).join(' | ') || 'Roll 20 Natural 20s to unlock your first Class Mastery Ability!'}`}
-                        >
-                          ★ {mastery.label} • Nat 20s: {mastery.nat20Count}
-                          {mastery.nextTierAt ? `/${mastery.nextTierAt}` : ' (MAX)'}
-                        </span>
+                      </div>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, marginTop: 4 }}>
+                        {(CLASS_MASTERY_ABILITIES[hero.classId] ?? []).map((ab, idx) => {
+                          const threshold = MASTERY_THRESHOLDS[idx];
+                          const unlocked = (hero.nat20Count ?? 0) >= threshold;
+                          return (
+                            <span
+                              key={ab.name}
+                              className="badge"
+                              style={{
+                                background: unlocked ? '#2a1d3d' : 'rgba(15, 20, 32, 0.55)',
+                                border: `1px solid ${unlocked ? '#b89348' : 'rgba(148, 163, 184, 0.25)'}`,
+                                color: unlocked ? '#fef08a' : '#94a3b8',
+                                fontSize: '0.64rem',
+                                padding: '2px 7px',
+                              }}
+                              title={`${ab.name} (${threshold} Nat 20s): ${ab.summary}`}
+                            >
+                              {unlocked ? '★' : '🔒'} {ab.name} ({Math.min(hero.nat20Count ?? 0, threshold)}/{threshold})
+                            </span>
+                          );
+                        })}
                       </div>
                     </>
                   );
@@ -615,26 +640,51 @@ export const CharacterSheetModal: React.FC<Props> = ({
                     </div>
                     <div style={{ fontSize: '0.72rem', color: '#cbd5e1' }}>{pot.description}</div>
                   </div>
-                  {canManage && onDrinkPotion && (
-                    <button
-                      type="button"
-                      className="btn"
-                      disabled={inCombat && Boolean(hero.potionUsedThisTurn)}
-                      style={{
-                        padding: '5px 11px',
-                        fontSize: '0.74rem',
-                        whiteSpace: 'nowrap',
-                        borderColor: 'rgba(52, 211, 153, 0.65)',
-                        background: 'rgba(16, 185, 129, 0.28)',
-                        color: '#ecfdf5',
-                      }}
-                      onClick={() => {
-                        onDrinkPotion(hero.id, pot.id);
-                        flashGift(`✓ ${hero.name} drank ${pot.name}!`);
-                      }}
-                    >
-                      <FlaskConical size={12} /> Drink Now
-                    </button>
+                  {canManage && (
+                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                      {onDrinkPotion && (
+                        <button
+                          type="button"
+                          className="btn"
+                          disabled={inCombat && Boolean(hero.potionUsedThisTurn)}
+                          style={{
+                            padding: '5px 11px',
+                            fontSize: '0.74rem',
+                            whiteSpace: 'nowrap',
+                            borderColor: 'rgba(52, 211, 153, 0.65)',
+                            background: 'rgba(16, 185, 129, 0.28)',
+                            color: '#ecfdf5',
+                          }}
+                          onClick={() => {
+                            onDrinkPotion(hero.id, pot.id);
+                            flashGift(`✓ ${hero.name} drank ${pot.name}!`);
+                          }}
+                        >
+                          <FlaskConical size={12} /> Drink
+                        </button>
+                      )}
+                      {onGivePotion && targetAlly && !inCombat && (
+                        <button
+                          type="button"
+                          className="btn"
+                          style={{
+                            padding: '5px 9px',
+                            fontSize: '0.72rem',
+                            whiteSpace: 'nowrap',
+                            borderColor: '#b89348',
+                            background: '#261f12',
+                            color: '#fef08a',
+                          }}
+                          onClick={() => {
+                            onGivePotion(hero.id, targetAlly.id, pot.id);
+                            flashGift(`✓ Handed ${pot.name} to ${targetAlly.name}!`);
+                          }}
+                          title={`Hand ${pot.name} to ${targetAlly.name}`}
+                        >
+                          Give → {targetAlly.name.split(' ')[0]}
+                        </button>
+                      )}
+                    </div>
                   )}
                 </div>
               ))}

@@ -677,8 +677,7 @@ export const DuelClashOverlay: React.FC<Props> = ({
                         color: '#fef08a',
                       }}
                     >
-                      🪙 {event.spellLost ? 'Spend Hero Coin — Rescue & Reroll Spell!' : 'Spend Hero Coin — Reroll!'}{' '}
-                      ({heroForReroll.heroCoins} left)
+                      🪙 Spend Hero Coin — Reroll! ({heroForReroll.heroCoins} left)
                     </button>
                   )}
                   <button

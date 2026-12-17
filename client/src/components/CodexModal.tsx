@@ -107,12 +107,12 @@ const UI_GUIDE_ENTRIES: UiGuideEntry[] = [
       'Each turn you get 1 Move, 1 Action, and 1 Free Potion Action. Melee strikes require the Melee zone; Ranged attacks work from Ranged. You can also pour a potion into any wounded or DOWNED ally in your same combat zone to heal or revive them!',
   },
   {
-    id: 'downed-fate',
+    id: 'dying-permadeath',
     icon: '💀',
-    title: 'Downed State & Fate d12',
-    badge: 'Survival Stakes',
+    title: 'Dying Timer (1d4), Stabilize & Permadeath',
+    badge: '1d4 Rounds • Nat 20 Miracle',
     summary:
-      'Dropping to 0 HP renders a character DOWNED (cannot act or flee). Revive them before combat ends with Cleric healing or a same-lane potion. Any character still Downed when a battle ends or the party flees must roll the Fate d12: 1–4 Permadeath, 5–10 Survive at Half HP, 11–12 Miracle Boon.',
+      'Dropping to 0 HP starts a visible 1d4 Dying countdown. Each turn while Dying, you roll a d20 — a Natural 20 triggers IT’S A MIRACLE! (revive at 1 HP). Allies can heal you, pour a same-lane potion, or click Stabilize (INT/WIS vs Room TN) to freeze your timer. If your timer hits 0 — or a single blow drops you to −20 HP (Blown to Bits) — you suffer instant Permadeath and are immortalized in The Crooked Raven Memorial Hall.',
   },
   {
     id: 'roll-to-cast',

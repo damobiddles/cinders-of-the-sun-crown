@@ -807,11 +807,22 @@ export const BattlefieldBoard: React.FC<Props> = React.memo(({
                   />
                 </div>
                 {e.chunks && e.chunks.length > 0 && (
-                  <div style={{ marginTop: 5, display: 'flex', flexDirection: 'column', gap: 3 }}>
-                    <div style={{ fontSize: '0.58rem', color: '#e3cea3', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                      Boss Chunks (Click to Aim):
+                  <div
+                    style={{
+                      marginTop: 6,
+                      padding: '5px 6px',
+                      borderRadius: 4,
+                      background: 'rgba(20, 10, 18, 0.72)',
+                      border: '1px solid rgba(227, 104, 114, 0.35)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 4,
+                    }}
+                  >
+                    <div style={{ fontSize: '0.6rem', color: '#fde68a', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                      🎯 Breakable Parts — Click a part to attack &amp; shatter it:
                     </div>
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
                       {e.chunks.map((chunk) => (
                         <button
                           key={chunk.id}
@@ -825,21 +836,35 @@ export const BattlefieldBoard: React.FC<Props> = React.memo(({
                           }}
                           title={
                             chunk.destroyed
-                              ? `${chunk.name} DESTROYED (${chunk.effectSummary})`
-                              : `Aim at ${chunk.name} (${chunk.hp}/${chunk.maxHp} HP) — Breaking: ${chunk.effectSummary}`
+                              ? `${chunk.name} SHATTERED (${chunk.effectSummary})`
+                              : `Click to strike ${chunk.name} (${chunk.hp}/${chunk.maxHp} HP) directly — breaking it: ${chunk.effectSummary}`
                           }
                           style={{
-                            padding: '2px 6px',
-                            fontSize: '0.62rem',
-                            borderRadius: 2,
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            gap: 6,
+                            width: '100%',
+                            textAlign: 'left',
+                            padding: '3px 7px',
+                            fontSize: '0.63rem',
+                            borderRadius: 3,
                             cursor: !chunk.destroyed && isValidTarget ? 'pointer' : 'default',
-                            background: chunk.destroyed ? 'rgba(30, 24, 38, 0.5)' : 'rgba(65, 16, 26, 0.78)',
+                            background: chunk.destroyed ? 'rgba(30, 24, 38, 0.5)' : 'rgba(79, 18, 24, 0.85)',
                             border: `1px solid ${chunk.destroyed ? '#3a3047' : '#e36872'}`,
                             color: chunk.destroyed ? '#64748b' : '#fecaca',
                             textDecoration: chunk.destroyed ? 'line-through' : 'none',
                           }}
                         >
-                          {chunk.icon} {chunk.name} {chunk.destroyed ? '✓' : `${chunk.hp}/${chunk.maxHp}`}
+                          <span>
+                            <strong>{chunk.icon} {chunk.name}</strong>{' '}
+                            <span style={{ color: chunk.destroyed ? '#64748b' : '#e3cea3' }}>
+                              — {chunk.effectSummary}
+                            </span>
+                          </span>
+                          <span style={{ fontWeight: 800, whiteSpace: 'nowrap', color: chunk.destroyed ? '#34d399' : '#fef08a' }}>
+                            {chunk.destroyed ? 'BROKEN ✓' : `${chunk.hp}/${chunk.maxHp} HP`}
+                          </span>
                         </button>
                       ))}
                     </div>
@@ -1131,30 +1156,38 @@ export const BattlefieldBoard: React.FC<Props> = React.memo(({
             fontSize: '0.73rem',
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-            <span style={{ color: '#e9d5ff', fontWeight: 800 }}>
-              {roomObjective.icon} Task Objective: {roomObjective.name}
-            </span>
-            <HeartMeter
-              hp={roomObjective.effortCurrent}
-              maxHp={roomObjective.effortMax}
-              variant="HERO"
-              size={12}
-              showNumbers={false}
-            />
-            <span style={{ color: '#cbd5e1' }}>
-              {roomObjective.effortCurrent}/{roomObjective.effortMax} Effort
-              {!roomObjective.completed && !roomObjective.failed ? ` • ${roomObjective.roundsLeft}r left` : ''}
-            </span>
-            {roomObjective.completed && (
-              <span className="badge" style={{ background: '#12382b', border: '1px solid #34d399', color: '#a7f3d0', fontSize: '0.64rem' }}>
-                ✓ COMPLETED (-1 TN Rung & Foes Exposed)
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 3, flex: '1 1 280px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <span style={{ color: '#e9d5ff', fontWeight: 800 }}>
+                {roomObjective.icon} Room Objective: {roomObjective.name}
               </span>
-            )}
-            {roomObjective.failed && (
-              <span className="badge" style={{ background: '#731a22', border: '1px solid #f87171', color: '#fecaca', fontSize: '0.64rem' }}>
-                ⚠ EXPIRED (Room TN Escalated!)
+              <HeartMeter
+                hp={roomObjective.effortCurrent}
+                maxHp={roomObjective.effortMax}
+                variant="HERO"
+                size={12}
+                showNumbers={false}
+              />
+              <span style={{ color: '#cbd5e1' }}>
+                {roomObjective.effortCurrent}/{roomObjective.effortMax} Effort
+                {!roomObjective.completed && !roomObjective.failed ? ` • ${roomObjective.roundsLeft}r left` : ''}
               </span>
+              {roomObjective.completed && (
+                <span className="badge" style={{ background: '#12382b', border: '1px solid #34d399', color: '#a7f3d0', fontSize: '0.64rem' }}>
+                  ✓ COMPLETED (-1 TN Rung & Foes Exposed)
+                </span>
+              )}
+              {roomObjective.failed && (
+                <span className="badge" style={{ background: '#731a22', border: '1px solid #f87171', color: '#fecaca', fontSize: '0.64rem' }}>
+                  ⚠ EXPIRED (Room TN Escalated!)
+                </span>
+              )}
+            </div>
+            {!roomObjective.completed && !roomObjective.failed && (
+              <div style={{ fontSize: '0.67rem', color: '#cbd5e1' }}>
+                <strong style={{ color: '#a7f3d0' }}>Finish:</strong> {roomObjective.rewardSummary}{' '}
+                • <strong style={{ color: '#fca5a5' }}>Expire:</strong> {roomObjective.penaltySummary}
+              </div>
             )}
           </div>
           {onWorkObjective && !roomObjective.completed && !roomObjective.failed && (
@@ -1164,9 +1197,9 @@ export const BattlefieldBoard: React.FC<Props> = React.memo(({
               disabled={!canControlActive || !activeHero || activeHero.actionRemaining <= 0 || activeHero.hp <= 0}
               onClick={onWorkObjective}
               style={{ padding: '4px 10px', minHeight: 28, fontSize: '0.72rem' }}
-              title={`${roomObjective.stat} vs TN ${roomTarget}: ${roomObjective.rewardSummary}`}
+              title={`Spend Action: Roll ${roomObjective.stat} vs TN ${roomTarget} to add ${roomObjective.stat === 'INT' || roomObjective.stat === 'WIS' ? 'd10 Magic' : 'd6 Tool'} Effort toward ${roomObjective.name}!`}
             >
-              {roomObjective.icon} Work Objective [{roomObjective.stat}]
+              {roomObjective.icon} Work Objective ({roomObjective.stat} • {roomObjective.stat === 'INT' || roomObjective.stat === 'WIS' ? 'd10' : 'd6'})
             </button>
           )}
         </div>

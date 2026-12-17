@@ -54,7 +54,6 @@ function broadcastAndScheduleAi(roomCode: string): void {
   io.to(room.roomCode).emit('room:state', publicRoom(room, true));
 
   if (room.phase !== 'COMBAT') return;
-  if (room.pendingDeathMove) return;
 
   // Safety watchdog: if awaitingClashAck stays stuck for >10s (e.g. dropped client ack), auto-resume combat!
   if (room.awaitingClashAck) {
@@ -298,6 +297,26 @@ io.on('connection', (socket) => {
   });
 
   socket.on(
+    'hero:givePotion',
+    (
+      payload: { fromHeroId: string; toHeroId: string; potionId: string },
+      cb?: (r: { ok: boolean; potionName?: string; error?: string }) => void
+    ) => {
+      if (!boundRoom || !boundPlayerId) return;
+      const res = rooms.heroGivePotion(
+        boundRoom,
+        boundPlayerId,
+        payload.fromHeroId,
+        payload.toHeroId,
+        payload.potionId
+      );
+      if (!res.ok) return cb?.({ ok: false, error: res.reason });
+      cb?.({ ok: true, potionName: res.potionName });
+      broadcastAndScheduleAi(res.room.roomCode);
+    }
+  );
+
+  socket.on(
     'hero:toggleEquipSpell',
     (
       payload: { heroId: string; abilityId: string },
@@ -352,54 +371,6 @@ io.on('connection', (socket) => {
     cb?.({ ok: true });
     // Fast-path ack so all co-op screens dismiss the clash overlay simultaneously
     io.to(res.room.roomCode).emit('room:clashAck', { awaitingClashAck: false });
-    broadcastAndScheduleAi(res.room.roomCode);
-  });
-
-  socket.on(
-    'combat:deathMove',
-    (
-      payload: { choice: 'BLAZE_OF_GLORY' | 'AVOID_DEATH' | 'RISK_IT_ALL'; abilityId?: string; targetId?: string },
-      cb?: (r: { ok: boolean; outcome?: string; error?: string }) => void
-    ) => {
-      if (!boundRoom || !boundPlayerId) {
-        return cb?.({ ok: false, error: 'Reconnecting to server — please click again in a moment.' });
-      }
-      const res = rooms.resolveHeroDeathMove(
-        boundRoom,
-        boundPlayerId,
-        payload.choice,
-        payload.abilityId,
-        payload.targetId
-      );
-      if (!res.ok) return cb?.({ ok: false, error: res.reason });
-      cb?.({ ok: true, outcome: res.outcome });
-      broadcastAndScheduleAi(res.room.roomCode);
-    }
-  );
-
-  socket.on(
-    'combat:rollFate',
-    (
-      payload: { heroId: string },
-      cb?: (r: { ok: boolean; roll?: number; outcome?: string; error?: string }) => void
-    ) => {
-      if (!boundRoom || !boundPlayerId) {
-        return cb?.({ ok: false, error: 'Reconnecting to server — please click again in a moment.' });
-      }
-      const res = rooms.rollHeroFate(boundRoom, boundPlayerId, payload.heroId);
-      if (!res.ok) return cb?.({ ok: false, error: res.reason });
-      cb?.({ ok: true, roll: res.roll, outcome: res.outcome });
-      broadcastAndScheduleAi(res.room.roomCode);
-    }
-  );
-
-  socket.on('combat:finishFateRolls', (cb?: (r: { ok: boolean; error?: string }) => void) => {
-    if (!boundRoom || !boundPlayerId) {
-      return cb?.({ ok: false, error: 'Reconnecting to server — please click again in a moment.' });
-    }
-    const res = rooms.finishFateRolls(boundRoom, boundPlayerId);
-    if (!res.ok) return cb?.({ ok: false, error: res.reason });
-    cb?.({ ok: true });
     broadcastAndScheduleAi(res.room.roomCode);
   });
 

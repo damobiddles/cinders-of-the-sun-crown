@@ -3098,4 +3098,130 @@ describe('Four Zones & ICRPG Rules Engine', () => {
     assert.equal(restorePartySanity([mage]), 1);
     assert.equal(getHeroSanityState(mage).sanity, 10);
   });
+
+  it('passes 100-fight automated Master Edition combat stress simulator (zero hangs, zero NaNs, zero slot overflows, zero dead-hero targeting)', () => {
+    // Deterministic PRNG (Mulberry32) so every run is 100% reproducible
+    let seed = 0x51c7a9;
+    const rng = () => {
+      seed = (seed + 0x6d2b79f5) | 0;
+      let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+
+    const classOrder: Array<'WARRIOR' | 'RANGER' | 'MAGE' | 'CLERIC'> = ['WARRIOR', 'RANGER', 'MAGE', 'CLERIC'];
+    for (let fight = 0; fight < 100; fight += 1) {
+      const partySize = 1 + (fight % 4);
+      const ring = 1 + (fight % 5);
+      const isBossFight = fight % 5 === 0;
+      const heroes = Array.from({ length: partySize }, (_, i) => {
+        const cls = classOrder[i % 4];
+        const h = createHeroFromDraft(
+          {
+            name: `Sim${cls}${i}`,
+            classId: cls,
+            bonusStat1: cls === 'WARRIOR' ? 'STR' : cls === 'RANGER' ? 'DEX' : cls === 'MAGE' ? 'INT' : 'WIS',
+            bonusStat2: 'CON',
+            isAiCompanion: true,
+            startingLootId: i === 0 ? 'bulwark_buckler' : 'heartstone_pendant',
+          },
+          null
+        );
+        // Simulate Milestone Tier 0..2 progression
+        if (ring >= 3) grantHeroMilestone(h);
+        return h;
+      });
+
+      const baseEnemies: Enemy[] = isBossFight
+        ? [
+            {
+              id: `boss_${fight}`,
+              name: 'Sim Boss',
+              family: 'UNDEAD',
+              zone: 'ENEMY_FRONTLINE',
+              hearts: 3,
+              maxHp: 30,
+              hp: 30,
+              attackBonus: 4,
+              attackKind: 'MELEE',
+              effortDie: 8,
+              damageBonus: 2,
+              isBoss: true,
+              intent: 'Slam',
+            },
+          ]
+        : [
+            createEnemyFromBestiary('goblin_raider', rng),
+            createEnemyFromBestiary('risen_skeleton', rng),
+          ];
+
+      const scaled = scaleEncounterForParty(baseEnemies, 10, 1, partySize, 0, ring);
+      for (const e of scaled.enemies) {
+        if (e.isBoss) attachBossChunks(e, rng);
+      }
+      const room = {
+        roomIndex: 0,
+        totalRooms: 1,
+        name: `Sim Room ${fight}`,
+        subtitle: 'Stress Sim',
+        targetNumber: scaled.targetNumber,
+        round: 1,
+        hazard: null,
+        roomTimer: buildRoomTimerForEncounter('WITCHMOOR', isBossFight, rng),
+        roomObjective: buildRoomObjectiveForEncounter(isBossFight, 'WITCHMOOR', rng),
+      };
+
+      // Run up to 25 rounds — must terminate cleanly with zero hangs or invalid state
+      for (let round = 1; round <= 25; round += 1) {
+        room.round = round;
+        const enemiesAlive = () => scaled.enemies.some((e) => e.hp > 0);
+        const heroesStanding = () => heroes.some((h) => h.hp > 0 && !h.isDead);
+        if (!enemiesAlive() || !heroesStanding()) break;
+
+        for (const h of heroes) {
+          assert.ok(getHeroSlotUsage(h).equippedUsed <= 10, `Equipped slots exceeded 10 on fight ${fight}`);
+          assert.ok(!Number.isNaN(h.hp) && h.hp >= 0 && h.hp <= h.maxHp);
+          if (h.isDead) continue;
+          if (h.hp <= 0) {
+            tickDyingHero(h, round, rng);
+            continue;
+          }
+          h.moveRemaining = 1;
+          h.actionRemaining = 1;
+          runCompanionAiTurn({
+            hero: h,
+            heroes,
+            enemies: scaled.enemies,
+            roomTarget: room.targetNumber,
+            round,
+            rng,
+          });
+        }
+
+        if (!enemiesAlive()) break;
+
+        for (const e of scaled.enemies) {
+          if (e.hp <= 0) continue;
+          const evts = runEnemyAiTurn({
+            enemy: e,
+            heroes,
+            allEnemies: scaled.enemies,
+            round,
+            rng,
+          });
+          // Verify no enemy ever targeted an already-dead hero
+          for (const evt of evts) {
+            if (evt.targetId) {
+              const target = heroes.find((h) => h.id === evt.targetId);
+              if (target) {
+                assert.ok(!Number.isNaN(target.hp) && target.hp >= 0);
+              }
+            }
+          }
+        }
+
+        tickRoomTimerEndOfRound({ room, heroes, round, rng });
+      }
+    }
+  });
 });

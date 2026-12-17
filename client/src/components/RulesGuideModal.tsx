@@ -107,12 +107,12 @@ export const RulesGuideModal: React.FC<Props> = ({ onClose }) => {
           <div className="stone-panel" style={{ padding: 14, background: '#11141c' }}>
             <strong style={{ color: '#fca5a5', fontSize: '0.88rem' }}>
               <Skull size={14} style={{ verticalAlign: 'middle', marginRight: 6 }} />
-              d12 Fate Roll &amp; Fallen Cairns
+              Dying Timer (1d4), Stabilize &amp; Fallen Cairns
             </strong>
             <ul style={{ margin: '6px 0 0', paddingLeft: 16, fontSize: '0.8rem', color: '#cbd5e1', lineHeight: 1.48 }}>
-              <li><strong>1–3:</strong> Permadeath — stamps a permanent <strong>Fallen Cairn</strong> on that hex. Future treks can <strong>Pay Respects (+1 Hero Coin)</strong>.</li>
-              <li><strong>4–11:</strong> Survive at half HP until healed.</li>
-              <li><strong>12:</strong> Revive at full HP with a permanent <strong>Sun-Crown Boon</strong>!</li>
+              <li><strong>At 0 HP:</strong> Roll <code>1d4</code> Dying rounds. On your turn, a <strong>Nat 20</strong> is <em>It’s a Miracle!</em> (+1 HP).</li>
+              <li><strong>Stabilize (INT/WIS):</strong> Any ally can freeze your Dying timer without needing potions or spells.</li>
+              <li><strong>Permadeath:</strong> Timer hitting <code>0</code> (or <code>−20 HP</code> Blown to Bits) permanently kills the hero and stamps a <strong>Fallen Cairn</strong> on the map.</li>
             </ul>
           </div>
         </div>

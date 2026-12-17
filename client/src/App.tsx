@@ -99,9 +99,7 @@ const CampaignChronicleModal = lazy(() =>
   import('./components/CampaignChronicleModal.tsx').then((m) => ({ default: m.CampaignChronicleModal }))
 );
 import { recordChampionVictory } from './utils/championsRoster.ts';
-const FateRollModal = lazy(() =>
-  import('./components/FateRollModal.tsx').then((m) => ({ default: m.FateRollModal }))
-);
+
 import {
   OutcomeSplashOverlay,
   type OutcomeSplashData,
@@ -602,9 +600,9 @@ export default function App() {
         return;
       }
 
-      // Preserve Final Blow clash even after phase transitions out of COMBAT!
+      // Preserve Final Blow clash even after phase transitions out of COMBAT (scan last 16 events so victory/loot logs never push it out!)
       const recentFinalBlow = nextRoom.combatLog
-        .slice(-5)
+        .slice(-16)
         .find((e) => e.isFinalBlow && e.id !== seenFinalBlowIdRef.current);
       if (recentFinalBlow) {
         seenFinalBlowIdRef.current = recentFinalBlow.id;
@@ -1183,7 +1181,7 @@ export default function App() {
   // Combat keyboard shortcuts: 1-5 arm ability, P potion, R recovery, E end turn, Esc disarm
   useEffect(() => {
     if (!room || room.phase !== 'COMBAT') return;
-    if (duelQueue.length > 0 || pendingVictory || room.pendingFateRolls || sheetHeroId || showRules || showCodex || showBugReport) {
+    if (duelQueue.length > 0 || pendingVictory || sheetHeroId || showRules || showCodex || showBugReport) {
       return;
     }
     const actor = room.turnOrder[room.activeTurnIndex];
@@ -1504,40 +1502,6 @@ export default function App() {
               setPerkModalHeroId(heroId);
             }}
             onContinue={() => setPendingVictory(null)}
-          />
-        </Suspense>
-      )}
-      {duelQueue.length === 0 && !pendingVictory && room.pendingFateRolls && (
-        <Suspense fallback={null}>
-          <FateRollModal
-            pending={room.pendingFateRolls}
-            heroes={room.heroes}
-            playerId={playerId}
-            isLeader={isLeader || isHost}
-            onRollFate={(heroId, onResult, onError) =>
-              getSocket().emit(
-                'combat:rollFate',
-                { heroId },
-                (r: {
-                  ok: boolean;
-                  roll?: number;
-                  outcome?: 'PERMADEATH' | 'SURVIVED_HALF' | 'BOON_FULL';
-                  error?: string;
-                }) => {
-                  if (r?.ok && r.roll !== undefined && r.outcome) {
-                    onResult(r.roll, r.outcome);
-                  } else {
-                    onError();
-                    showError(r?.error);
-                  }
-                }
-              )
-            }
-            onFinish={() =>
-              getSocket().emit('combat:finishFateRolls', (r: { ok: boolean; error?: string }) =>
-                showError(r?.error)
-              )
-            }
           />
         </Suspense>
       )}
@@ -2314,7 +2278,7 @@ export default function App() {
         </main>
 
         {/* Loot Draft Modal (waits until Final Blow, Battle Victory & Fate Rolls finish) */}
-        {duelQueue.length === 0 && !pendingVictory && !room.pendingFateRolls && (
+        {duelQueue.length === 0 && !pendingVictory && (
           <LootDraftModal
             room={room}
             playerId={playerId}
@@ -2678,6 +2642,16 @@ export default function App() {
                   { heroId, potionId },
                   (r: { ok: boolean; error?: string }) => {
                     if (r?.ok) soundEngine.playPotion();
+                    showError(r?.error);
+                  }
+                )
+              }
+              onGivePotion={(fromHeroId, toHeroId, potionId) =>
+                getSocket().emit(
+                  'hero:givePotion',
+                  { fromHeroId, toHeroId, potionId },
+                  (r: { ok: boolean; error?: string }) => {
+                    if (r?.ok) soundEngine.playEquip();
                     showError(r?.error);
                   }
                 )

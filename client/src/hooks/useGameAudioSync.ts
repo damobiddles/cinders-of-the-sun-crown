@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import type { BattleVictorySummary, GameRoomState } from '@four-zones/shared';
 import { soundEngine, type AmbienceState } from '../audio/soundEngine.ts';
 
@@ -32,6 +32,7 @@ export function useGameAudioSync({
 }: UseGameAudioSyncParams): void {
   const phase = room?.phase;
   const dungeonId = room?.dungeon?.dungeonId;
+  const activeCombatMusicRef = useRef<'COMBAT' | 'BOSS' | 'MORKAEL_COMBAT'>('COMBAT');
 
   useEffect(() => {
     if (!phase || phase === 'LOBBY') {
@@ -49,11 +50,16 @@ export function useGameAudioSync({
 
     const inMorKael = dungeonId === 'mor_kael';
 
-    // Still showing a combat clash (before Final Blow horn fires) or in active COMBAT: play battle music
+    // Still showing a combat clash (including Final Blow!) or in active COMBAT: lock active battle music!
     if (duelQueueLength > 0 || phase === 'COMBAT') {
-      soundEngine.setMusicState(
-        inMorKael ? 'MORKAEL_COMBAT' : hasLivingBoss ? 'BOSS' : 'COMBAT'
-      );
+      if (phase === 'COMBAT') {
+        activeCombatMusicRef.current = inMorKael
+          ? 'MORKAEL_COMBAT'
+          : hasLivingBoss
+            ? 'BOSS'
+            : 'COMBAT';
+      }
+      soundEngine.setMusicState(activeCombatMusicRef.current);
       soundEngine.setAmbienceState(inMorKael ? 'MORKAEL' : 'SANCTUM');
       return;
     }

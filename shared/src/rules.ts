@@ -3489,6 +3489,37 @@ export function unequipToBackpack(
   return { ok: true, item };
 }
 
+export function givePotionToAlly(
+  fromHero: Hero,
+  toHero: Hero,
+  potionId: string
+): { ok: true; potionName: string } | { ok: false; reason: string } {
+  if (fromHero.id === toHero.id) return { ok: false, reason: 'Cannot give a potion to yourself.' };
+  if (toHero.isDead) return { ok: false, reason: `${toHero.name} has fallen.` };
+  if (!fromHero.potions || fromHero.potions.length === 0) {
+    return { ok: false, reason: `${fromHero.name} has no potions to give.` };
+  }
+  const idx = fromHero.potions.findIndex((p) => p.id === potionId);
+  if (idx < 0) return { ok: false, reason: 'Potion not found.' };
+  if (!toHero.potions) toHero.potions = [];
+  if (toHero.potions.length >= 5) {
+    return { ok: false, reason: `${toHero.name}'s potion pouch is full (5/5).` };
+  }
+  // If recipient doesn't yet have a potion pouch slot, ensure they have 1 free Equipped Slot!
+  if (toHero.potions.length === 0) {
+    const slots = getHeroSlotUsage(toHero);
+    if (slots.equippedUsed >= slots.equippedMax) {
+      return {
+        ok: false,
+        reason: `${toHero.name}'s 10 Equipped Slots are full (${slots.equippedUsed}/${slots.equippedMax}). Free a slot first!`,
+      };
+    }
+  }
+  const [pot] = fromHero.potions.splice(idx, 1);
+  toHero.potions.push(pot);
+  return { ok: true, potionName: pot.name };
+}
+
 export function giveItemToAlly(params: {
   fromHero: Hero;
   toHero: Hero;
