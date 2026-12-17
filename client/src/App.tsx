@@ -1505,26 +1505,53 @@ export default function App() {
           ))}
         </div>
       )}
-      {room.phase === 'COMBAT' && room.pendingTablePrompt && duelQueue.length === 0 && (
-        <TabletopPromptModal
-          prompt={room.pendingTablePrompt}
-          canRespond={
-            room.pendingTablePrompt.ownerPlayerId === playerId ||
-            (isLeader && Boolean(room.heroes.find((h) => h.id === room.pendingTablePrompt?.heroId)?.isAiCompanion))
-          }
-          onResolve={(promptId, choice) => {
-            soundEngine.playDiceRoll();
-            getSocket().emit(
-              'combat:resolveTablePrompt',
-              { promptId, choice },
-              (r: { ok: boolean; error?: string }) => showError(r?.error)
-            );
-          }}
-          onReact={(emoji, label) => {
-            getSocket().emit('table:react', { emoji, label });
-          }}
-        />
-      )}
+      {room.phase === 'COMBAT' && room.pendingTablePrompt && duelQueue.length === 0 && (() => {
+        const prompt = room.pendingTablePrompt!;
+        const targetHero = room.heroes.find((h) => h.id === prompt.heroId);
+        const coinDonor =
+          targetHero && (targetHero.heroCoins ?? 0) < 1
+            ? room.heroes.find(
+                (h) =>
+                  h.id !== targetHero.id &&
+                  !h.isDead &&
+                  h.hp > 0 &&
+                  (h.heroCoins ?? 0) > 0 &&
+                  (h.ownerPlayerId === playerId || (isLeader && h.isAiCompanion))
+              )
+            : null;
+        return (
+          <TabletopPromptModal
+            prompt={prompt}
+            canRespond={
+              prompt.ownerPlayerId === playerId ||
+              (isLeader && Boolean(targetHero?.isAiCompanion))
+            }
+            onResolve={(promptId, choice) => {
+              soundEngine.playDiceRoll();
+              getSocket().emit(
+                'combat:resolveTablePrompt',
+                { promptId, choice },
+                (r: { ok: boolean; error?: string }) => showError(r?.error)
+              );
+            }}
+            onReact={(emoji, label) => {
+              getSocket().emit('table:react', { emoji, label });
+            }}
+            coinDonorName={coinDonor?.name ?? null}
+            onGiveHeroCoin={
+              coinDonor && targetHero
+                ? () => {
+                    getSocket().emit(
+                      'combat:giveHeroCoin',
+                      { fromHeroId: coinDonor.id, toHeroId: targetHero.id },
+                      (r: { ok: boolean; error?: string }) => showError(r?.error)
+                    );
+                  }
+                : undefined
+            }
+          />
+        );
+      })()}
       {duelQueue[0] && (() => {
         const failedHeroId =
           duelQueue[0].actorSide === 'HERO' && duelQueue[0].isHit === false ? duelQueue[0].actorId : null;

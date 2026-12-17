@@ -190,6 +190,9 @@ export interface LootCard {
 export interface LastAttemptInfo {
   abilityId: string;
   targetId?: string;
+  targetChunkId?: string;
+  targetEnemyZone?: EnemyZone;
+  hardPush?: boolean;
   isHit: boolean;
   isCrit: boolean;
   d20Roll: number;

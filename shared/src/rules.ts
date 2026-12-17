@@ -1553,6 +1553,8 @@ export function resolveHeroAbility(params: {
     hero.lastAttempt = {
       abilityId: ability.id,
       targetId: target.id,
+      targetChunkId,
+      hardPush: Boolean(hardPush),
       isHit: false,
       isCrit: false,
       d20Roll: d20,
@@ -1886,9 +1888,12 @@ export function spendHeroCoin(params: {
     hero.heroCoins -= 1;
     last.rerolled = true;
 
-    const statBonus = getHeroStat(hero, ability.stat) + getAbilityGearAttackBonus(hero, ability.kind);
-    const tn = roomTarget + ability.difficultyOffset;
+    const rawStatBonus = getHeroStat(hero, ability.stat) + getAbilityGearAttackBonus(hero, ability.kind);
+    const statBonus = Math.min(MAX_ATTEMPT_BONUS_CAP, rawStatBonus);
+    // Preserve exact Target Number from the original attempt (EASY Retry, HARD Push, Tier offset, Sanity, Exposed)
+    const tn = last.targetNumber > 0 ? last.targetNumber : roomTarget + ability.difficultyOffset;
     const d20 = rollDie(20, rng);
+    if (d20 === 20) hero.nat20Count = (hero.nat20Count ?? 0) + 1;
     const isCrit = d20 >= getHeroCritThreshold(hero);
     const total = d20 + statBonus;
     const isHit = isCrit || (d20 !== 1 && total >= tn);
@@ -1915,12 +1920,15 @@ export function spendHeroCoin(params: {
       };
     }
 
+    hero.lastMissedAbilityId = null;
     const effDie: EffortDie = isCrit ? 12 : ability.effortDie;
     const effortRoll = rollDie(effDie, rng);
+    const hardPushBonus = last.hardPush ? rollDie(6, rng) : 0;
     const zoneDmgMod = ability.kind === 'HEAL_PRAYER' ? 0 : ZONE_META[hero.zone].dmgMod;
     const val = Math.max(
       1,
       effortRoll +
+        hardPushBonus +
         (ability.kind === 'HEAL_PRAYER'
           ? getHeroStat(hero, ability.stat)
           : ability.bonusDamage ?? 0) +
@@ -1934,6 +1942,7 @@ export function spendHeroCoin(params: {
         ally.hp = Math.min(ally.maxHp, Math.max(0, ally.hp) + val);
         ally.dyingTimer = null;
         ally.isUnconscious = false;
+        ally.isStabilized = false;
         if (ability.cleansesAilments && ally.ailments?.length) ally.ailments = [];
       }
     } else if (ability.kind === 'HEAL_PRAYER') {
@@ -1943,22 +1952,42 @@ export function spendHeroCoin(params: {
         if (ally.hp > 0) {
           ally.dyingTimer = null;
           ally.isUnconscious = false;
+          ally.isStabilized = false;
         }
         if (ability.cleansesAilments && ally.ailments?.length) ally.ailments = [];
+      } else {
+        // Turn Undead offensive HEAL_PRAYER reroll against an Undead enemy!
+        const undeadFoe = enemies.find((e) => e.id === last.targetId && e.hp > 0);
+        if (undeadFoe) {
+          undeadFoe.hp = Math.max(0, undeadFoe.hp - val);
+        }
       }
     } else if (ability.targetScope === 'SELF') {
       if (ability.tempAcSelf) hero.tempAcBonus += ability.tempAcSelf;
     } else if (ability.targetScope === 'ENEMY_LANE') {
-      const living = enemies.filter((e) => e.hp > 0);
-      for (const foe of living) foe.hp = Math.max(0, foe.hp - val);
+      const anchor = enemies.find((e) => e.id === last.targetId);
+      const targetZone = last.targetEnemyZone ?? anchor?.zone ?? 'ENEMY_FRONTLINE';
+      const laneTargets = enemies.filter((e) => e.hp > 0 && e.zone === targetZone).slice(0, 2);
+      const fallbackTargets = laneTargets.length > 0 ? laneTargets : enemies.filter((e) => e.hp > 0).slice(0, 2);
+      for (const foe of fallbackTargets) foe.hp = Math.max(0, foe.hp - val);
       const lifesteal = getHeroLifesteal(hero);
-      if (living.length > 0 && lifesteal > 0 && hero.hp > 0 && hero.hp < hero.maxHp) {
+      if (fallbackTargets.length > 0 && lifesteal > 0 && hero.hp > 0 && hero.hp < hero.maxHp) {
         hero.hp = Math.min(hero.maxHp, hero.hp + lifesteal);
       }
     } else {
       const enemy = enemies.find((e) => e.id === last.targetId && e.hp > 0);
       if (enemy) {
-        enemy.hp = Math.max(0, enemy.hp - val);
+        const aimedChunk = last.targetChunkId
+          ? enemy.chunks?.find((c) => c.id === last.targetChunkId && !c.destroyed)
+          : undefined;
+        if (aimedChunk) {
+          aimedChunk.hp = Math.max(0, aimedChunk.hp - val);
+          if (aimedChunk.hp === 0) aimedChunk.destroyed = true;
+        } else {
+          const hasArmorPlate = Boolean(enemy.chunks?.some((c) => !c.destroyed && c.effect === 'ARMOR_PLATE'));
+          const effectiveDmg = Math.max(1, val - (hasArmorPlate ? 2 : 0));
+          enemy.hp = Math.max(0, enemy.hp - effectiveDmg);
+        }
         const lifesteal = getHeroLifesteal(hero);
         if (lifesteal > 0 && hero.hp > 0 && hero.hp < hero.maxHp) {
           hero.hp = Math.min(hero.maxHp, hero.hp + lifesteal);

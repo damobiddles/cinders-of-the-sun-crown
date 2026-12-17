@@ -7,6 +7,8 @@ interface TabletopPromptModalProps {
   canRespond: boolean;
   onResolve: (promptId: string, choice?: 'SACRIFICE' | 'TAKE_HIT') => void;
   onReact: (emoji: string, label: string) => void;
+  coinDonorName?: string | null;
+  onGiveHeroCoin?: () => void;
 }
 
 export const TABLE_REACTIONS: ReadonlyArray<{ emoji: string; label: string }> = [
@@ -21,6 +23,8 @@ export function TabletopPromptModal({
   canRespond,
   onResolve,
   onReact,
+  coinDonorName,
+  onGiveHeroCoin,
 }: TabletopPromptModalProps) {
   const [secondsLeft, setSecondsLeft] = useState(() =>
     Math.max(0, Math.ceil((prompt.expiresAt - Date.now()) / 1000))
@@ -100,6 +104,16 @@ export function TabletopPromptModal({
               {rx.emoji} {rx.label}
             </button>
           ))}
+          {coinDonorName && onGiveHeroCoin && (prompt.kind === 'ROLL_DEFENSE' || prompt.kind === 'ROLL_DYING') && (
+            <button
+              type="button"
+              className="btn btn-gold"
+              style={{ padding: '3px 9px', fontSize: '0.72rem', fontWeight: 700 }}
+              onClick={onGiveHeroCoin}
+            >
+              🪙 Toss {coinDonorName.split(' ')[0]}&apos;s Coin → {prompt.heroName.split(' ')[0]}
+            </button>
+          )}
         </div>
       </div>
     );
