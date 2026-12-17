@@ -4076,7 +4076,7 @@ export function resolveEnemyAttackWithDefenseRoll(params: {
         targetNumber: defenseTn,
         isCrit: d20 === 20,
         isHit: false,
-        summary: `🛡️ ${targetHero.name} ROLLS DEFENSE (${total} vs TN ${defenseTn}) and DEFLECTS ${enemy.name}'s strike!${notes.length > 0 ? ` [${notes.join(' • ')}]` : ''}`,
+        summary: `🛡️ ${targetHero.name} ROLLS DEFENSE (${total} vs TN ${defenseTn}) and DEFLECTS ${enemy.name}'s ${enemy.attackKind === 'RANGED_SPELL' ? 'spell' : enemy.attackKind === 'BALLISTIC' ? 'shot' : 'strike'}!${notes.length > 0 ? ` [${notes.join(' • ')}]` : ''}`,
       },
     };
   }
@@ -4143,7 +4143,7 @@ export function resolveEnemyAttackWithDefenseRoll(params: {
         effortRoll,
         effortDie: effDie,
         finalValue: dmg,
-        summary: `⚔️ ${targetHero.name} FAILED DEFENSE (${total} vs TN ${defenseTn}) — ${enemy.name} lands a LETHAL ${dmg} DMG blow! Choose: Sacrifice ${armorItemName} or fall to 0 HP!`,
+        summary: `⚔️ ${targetHero.name} FAILED DEFENSE (${total} vs TN ${defenseTn}) — ${enemy.name}'s ${enemy.attackKind === 'RANGED_SPELL' ? 'spell' : enemy.attackKind === 'BALLISTIC' ? 'shot' : 'strike'} lands a LETHAL ${dmg} DMG! Choose: Sacrifice ${armorItemName} or fall to 0 HP!`,
       },
     };
   }
@@ -4282,7 +4282,7 @@ export function resolveEnemyAttackWithDefenseRoll(params: {
       effortDie: effDie,
       finalValue: dmg,
       snuffedTorch,
-      summary: `⚔️ ${targetHero.name} FAILED DEFENSE (${total} vs TN ${defenseTn}) — ${enemy.name} hits for ${dmg} DMG!${traitNotes.length > 0 ? ` [${traitNotes.join(' • ')}]` : ''}`,
+      summary: `⚔️ ${targetHero.name} FAILED DEFENSE (${total} vs TN ${defenseTn}) — ${enemy.name}'s ${enemy.attackKind === 'RANGED_SPELL' ? 'spell' : enemy.attackKind === 'BALLISTIC' ? 'shot' : 'strike'} hits for ${dmg} DMG!${traitNotes.length > 0 ? ` [${traitNotes.join(' • ')}]` : ''}`,
     },
   };
 }
