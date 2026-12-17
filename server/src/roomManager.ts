@@ -1571,6 +1571,32 @@ export class RoomManager {
     return false;
   }
 
+  private checkOverlandDefeat(room: GameRoomState, causeSummary?: string): boolean {
+    const allHeroesLost =
+      room.heroes.length === 0 ||
+      room.heroes.every((h) => h.hp <= 0 || Boolean(h.isUnconscious) || Boolean(h.isDead));
+    if (!allHeroesLost) return false;
+    room.phase = 'DEFEAT';
+    room.awaitingClashAck = false;
+    room.pendingTablePrompt = null;
+    room.pendingFateRolls = null;
+    if (room.overland) {
+      room.overland.pendingEvent = null;
+    }
+    appendLog(room, {
+      id: uid('evt'),
+      timestamp: Date.now(),
+      round: 1,
+      actorName: 'AI Game Master',
+      actorSide: 'GM',
+      summary: causeSummary
+        ? `DEFEAT! ${causeSummary} The party has fallen in the wilds — surviving unconscious companions can be hauled back to Wick Temple (-25% rescue gold toll).`
+        : 'DEFEAT! The party has fallen in the wilds — surviving unconscious companions can be hauled back to Wick Temple (-25% rescue gold toll).',
+    });
+    saveCampaignToDisk(room);
+    return true;
+  }
+
   private reviveSurvivingDownedHeroes(room: GameRoomState, bonusHeal = 0): void {
     for (const h of room.heroes) {
       if (h.isDead) continue;
@@ -3245,6 +3271,9 @@ export class RoomManager {
     if (res.goldGain > 0) {
       this.grantVictoryRewards(room, 0, res.goldGain);
     }
+    if (this.checkOverlandDefeat(room, res.event.summary)) {
+      return { ok: true, room };
+    }
     if (res.event.actorName === 'Buried Treasure' && Math.random() < 0.5) {
       this.triggerPathDiscovery(room, 'Buried Treasure');
     }
@@ -3393,6 +3422,9 @@ export class RoomManager {
     }
     room.partyGold = syncPartyGoldTotal(room.heroes);
     // Overland events award Gold, Loot & Lore (Milestones come from Bosses, Dungeons & Bounties!)
+    if (this.checkOverlandDefeat(room, res.outcomeText)) {
+      return { ok: true, room };
+    }
     if (res.discoveredPathItem) {
       const discoverer =
         room.heroes.find((h) => h.ownerPlayerId === playerId) ?? room.heroes[0];

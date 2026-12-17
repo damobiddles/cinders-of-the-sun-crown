@@ -842,6 +842,26 @@ function pickBiomeUnseen(
   return chosen;
 }
 
+/** Apply lethal Master Edition overland hazard damage (drops to 0 HP & marks unconscious; no 1 HP safety floor). */
+function applyOverlandHazardDamage(targets: Hero[], amount: number): Hero[] {
+  const fallen: Hero[] = [];
+  for (const h of targets) {
+    if (h.isDead || h.hp <= 0) continue;
+    h.hp = Math.max(0, h.hp - amount);
+    if (h.hp <= 0) {
+      h.hp = 0;
+      h.isUnconscious = true;
+      fallen.push(h);
+    }
+  }
+  return fallen;
+}
+
+function formatFallenNote(fallen: Hero[]): string {
+  if (fallen.length === 0) return '';
+  return ` 💀 ${fallen.map((h) => h.name).join(', ')} dropped to 0 HP!`;
+}
+
 export function rollOverlandD100(params: {
   terrain: TerrainType;
   partyLevel: number;
@@ -1026,9 +1046,7 @@ export function rollOverlandD100(params: {
   // 69-78 (or < ambushStart on Roads/Scouted): Terrain Hazard (incl. Bleakmoor Witch-Fog) OR Wayfarer's Cache
   if (roll < ambushStart) {
     if (terrain === 'SWAMP' || terrain === 'VOLCANO' || terrain === 'MOUNTAIN' || terrain === 'WITCHMOOR') {
-      for (const h of heroes) {
-        h.hp = Math.max(1, h.hp - 1);
-      }
+      const fallen = applyOverlandHazardDamage(heroes, 1);
       const victim = heroes[turnCount % Math.max(1, heroes.length)];
       let ailmentNote = '';
       if (victim) {
@@ -1053,7 +1071,7 @@ export function rollOverlandD100(params: {
         isAmbush: false,
         xpGain: 25,
         goldGain: 0,
-        summary: `[d100=${roll}] ${hazardText}.${ailmentNote}`,
+        summary: `[d100=${roll}] ${hazardText}.${ailmentNote}${formatFallenNote(fallen)}`,
         pendingEvent: null,
       };
     }
@@ -1250,14 +1268,14 @@ export function resolveOverlandChoice(params: {
       if (choiceId === 'fend_werewolf' || choiceId === 'resist_vampire') {
         const curseKind = choiceId === 'fend_werewolf' ? 'WEREWOLF' : 'VAMPIRE';
         const victim =
-          heroes.find((h) => !h.darkCurse) ?? bestHero ?? heroes[0];
+          heroes.find((h) => !h.isDead && h.hp > 0 && !h.darkCurse) ?? bestHero ?? heroes[0];
+        const fallen = victim ? applyOverlandHazardDamage([victim], 2) : [];
         if (victim) {
-          victim.hp = Math.max(1, victim.hp - 2);
           victim.darkCurse = { kind: curseKind, stage: 'BITTEN', hexesLeft: 6 };
         }
         xpGain = 20;
         const icon = curseKind === 'WEREWOLF' ? '🐺' : '🦇';
-        outcomeText = `FAILED (${rollTag})! ${icon} ${victim?.name ?? 'A hero'} is BITTEN by the ${curseKind.toLowerCase()} (-2 HP)! Reach a Town Temple within 6 hexes or transform!`;
+        outcomeText = `FAILED (${rollTag})! ${icon} ${victim?.name ?? 'A hero'} is BITTEN by the ${curseKind.toLowerCase()} (-2 HP)! Reach a Town Temple within 6 hexes or transform!${formatFallenNote(fallen)}`;
       } else if (choiceMeta.riskCombat) {
         triggerCombat = true;
         ev.escalatedCombat = true;
@@ -1270,11 +1288,11 @@ export function resolveOverlandChoice(params: {
         xpGain = 15;
         outcomeText = `FAILED (${rollTag})! The herbs are tainted — only +2 HP restored${ail ? ` and ${victim.name} contracts MIRE ROT (-1 AC)!` : '.'}`;
       } else {
-        for (const h of heroes) h.hp = Math.max(1, h.hp - 2);
+        const fallen = applyOverlandHazardDamage(heroes, 2);
         const g = 12 + partyLevel * 2;
         newGold += g;
         xpGain = 15;
-        outcomeText = `FAILED (${rollTag})! A hazard snaps for 2 HP to the party, though you salvage ${g}g & +15 XP.`;
+        outcomeText = `FAILED (${rollTag})! A hazard snaps for 2 HP to the party, though you salvage ${g}g.${formatFallenNote(fallen)}`;
       }
     }
   } else if (choiceId === 'board_phantom_carriage') {
@@ -1414,11 +1432,11 @@ export function resolveOverlandChoice(params: {
       xpGain = 30;
       outcomeText = `Click! Inside rests ${relic.name} (${relic.rarity ?? 'GREEN'}) — given to ${hero?.name ?? 'party'} (${place})!`;
     } else {
-      for (const h of heroes) h.hp = Math.max(1, h.hp - 2);
+      const fallen = applyOverlandHazardDamage(heroes, 2);
       const g = 18 + partyLevel * 3;
       newGold += g;
       xpGain = 20;
-      outcomeText = `A trap snaps! Party takes 2 HP, but grabs ${g}g & +20 XP.`;
+      outcomeText = `A trap snaps! Party takes 2 HP, but grabs ${g}g.${formatFallenNote(fallen)}`;
     }
   } else if (choiceId === 'leave_safe') {
     newGold += 20;

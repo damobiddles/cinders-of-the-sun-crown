@@ -3406,4 +3406,79 @@ describe('Four Zones & ICRPG Rules Engine', () => {
     syncHeroUtilityRelic(ranger);
     assert.equal(ranger.utilityRelic!.maxCharges, baseMax + 1, 'Trap Expert Mastery III grants +1 Utility Relic charge');
   });
+
+  it('allows overland hazards and failed checks to drop heroes to 0 HP (no 1 HP safety floor)', () => {
+    const overland = buildOverlandState();
+    const soloHero = createHeroFromDraft(
+      {
+        name: 'Wulfric',
+        classId: 'WARRIOR',
+        isAiCompanion: false,
+        bonusStat1: 'STR',
+        bonusStat2: 'CON',
+        startingLootId: 'iron_greatsword',
+      },
+      'p1'
+    );
+    soloHero.hp = 1;
+
+    overland.pendingEvent = {
+      id: 'ev_test_hazard',
+      kind: 'DILEMMA',
+      d100Roll: 62,
+      title: 'Crumbling Relic Vault',
+      subtitle: 'Trail Dilemma',
+      prose: 'A trapped lock hums with cinder energy.',
+      choices: [
+        {
+          id: 'check_int',
+          label: 'Decipher Lock',
+          hint: 'INT check vs TN 12',
+          statCheck: 'INT',
+          targetNumber: 12,
+        },
+      ],
+    };
+
+    const res = resolveOverlandChoice({
+      overland,
+      choiceId: 'check_int',
+      heroes: [soloHero],
+      partyGold: 20,
+      partyLevel: 1,
+      rng: () => 0.15, // d20 = 4 -> fail vs TN 12
+    });
+    assert.equal(res.ok, true);
+    assert.equal(soloHero.hp, 0, 'Failed overland hazard must drop a 1 HP hero to 0 HP');
+    assert.equal(soloHero.isUnconscious, true, 'Hero dropped to 0 HP on overland must be unconscious');
+    if (res.ok) {
+      assert.ok(res.outcomeText.includes('dropped to 0 HP'), 'Outcome text must announce the fallen hero');
+    }
+
+    // Terrain hazard in SWAMP also drops 1 HP hero to 0 HP
+    const swampHero = createHeroFromDraft(
+      {
+        name: 'Lyra',
+        classId: 'RANGER',
+        isAiCompanion: false,
+        bonusStat1: 'DEX',
+        bonusStat2: 'WIS',
+        startingLootId: 'ashwood_longbow',
+      },
+      'p2'
+    );
+    swampHero.hp = 1;
+    const terrainRoll = rollOverlandD100({
+      terrain: 'SWAMP',
+      scouted: false,
+      partyLevel: 1,
+      heroes: [swampHero],
+      turnCount: 3,
+      seenEventIds: [],
+      rng: () => 0.76, // d100 = 77 -> Swamp Bog-Gas Seep terrain hazard (-1 HP)
+    });
+    assert.equal(swampHero.hp, 0, 'Swamp terrain hazard must drop a 1 HP hero to 0 HP');
+    assert.equal(swampHero.isUnconscious, true);
+    assert.ok(terrainRoll.summary.includes('dropped to 0 HP'));
+  });
 });
