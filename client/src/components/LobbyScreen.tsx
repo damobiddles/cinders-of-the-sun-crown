@@ -290,9 +290,11 @@ export const LobbyScreen: React.FC<Props> = React.memo(({
             </div>
           )}
           <div style={{ fontSize: '0.74rem', color: '#cbd5e1', marginTop: 2 }}>
-            Lv {c.avgLevel} • {c.gold}g • {c.clearedDungeons}/4 Dungeons
+            Tier {c.avgLevel} • {c.gold}g • {c.clearedDungeons}/6 Dungeons
           </div>
-          <div style={{ fontSize: '0.72rem', color: '#94a3b8', marginTop: 1 }}>{c.partySummary}</div>
+          <div style={{ fontSize: '0.72rem', color: '#94a3b8', marginTop: 1 }}>
+            {c.partySummary.replace(/\(Lv(\d+)\)/g, '(Tier $1)')}
+          </div>
         </div>
         <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
           <button
@@ -334,7 +336,7 @@ export const LobbyScreen: React.FC<Props> = React.memo(({
                 kind: 'CAMPAIGN',
                 id: c.roomCode,
                 title: `Delete Saved Table "${displayName}"?`,
-                subtitle: `#${c.roomCode} • Lv ${c.avgLevel} • ${c.gold}g • ${c.clearedDungeons}/4 Dungeons (${c.partySummary})`,
+                subtitle: `#${c.roomCode} • Tier ${c.avgLevel} • ${c.gold}g • ${c.clearedDungeons}/6 Dungeons (${c.partySummary.replace(/\(Lv(\d+)\)/g, '(Tier $1)')})`,
               })
             }
           >

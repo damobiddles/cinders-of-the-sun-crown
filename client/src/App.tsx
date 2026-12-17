@@ -386,7 +386,7 @@ export default function App() {
           role: isRoomHost ? 'HOST' : existing.role ?? 'GUEST',
           partySummary:
             room.heroes.length > 0
-              ? room.heroes.map((h) => `${h.name} (Lv${h.level ?? 1})`).join(', ')
+              ? room.heroes.map((h) => `${h.name} (Tier ${h.level ?? 1})`).join(', ')
               : room.phase === 'LOBBY'
                 ? 'Waiting in Pre-Game Lobby'
                 : existing.partySummary,
@@ -1023,7 +1023,7 @@ export default function App() {
               tableName: res.tableName || tableName?.trim() || `${playerName}'s Table`,
               role: 'HOST',
               hostToken: res.hostToken,
-              partySummary: hero ? `${hero.name} (Lv${hero.level ?? 1})` : 'Waiting in Pre-Game Lobby',
+              partySummary: hero ? `${hero.name} (Tier ${hero.level ?? 1})` : 'Waiting in Pre-Game Lobby',
               avgLevel: hero?.level ?? 1,
               gold: hero?.gold ?? 20,
               clearedDungeons: 0,
@@ -1055,7 +1055,7 @@ export default function App() {
               tableName: res.tableName || tableName?.trim() || `${playerName}'s Solo Realm`,
               role: 'HOST',
               hostToken: res.hostToken,
-              partySummary: hero ? `${hero.name} (Lv${hero.level ?? 1}) & Companions` : `${playerName} & Companions`,
+              partySummary: hero ? `${hero.name} (Tier ${hero.level ?? 1}) & Companions` : `${playerName} & Companions`,
               avgLevel: hero?.level ?? 1,
               gold: hero?.gold ?? 20,
               clearedDungeons: 0,
@@ -1087,7 +1087,7 @@ export default function App() {
             tableName: existing?.tableName || res.tableName || `Table #${res.roomCode}`,
             role: existing?.hostToken ? 'HOST' : 'GUEST',
             hostToken: existing?.hostToken,
-            partySummary: existing?.partySummary || (hero ? `${hero.name} (Lv${hero.level ?? 1})` : `${playerName} joined`),
+            partySummary: existing?.partySummary || (hero ? `${hero.name} (Tier ${hero.level ?? 1})` : `${playerName} joined`),
             avgLevel: existing?.avgLevel ?? hero?.level ?? 1,
             gold: existing?.gold ?? hero?.gold ?? 20,
             clearedDungeons: existing?.clearedDungeons ?? 0,
