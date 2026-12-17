@@ -4135,6 +4135,28 @@ export function resolveEnemyAttackWithDefenseRoll(params: {
     }
   }
 
+  // Permanent Gear Destruction & Sundered (-2 AC) on Crit/Fumble/20+ DMG (respecting SUNDER_CLAW chunk)
+  const hasSunderClawChunk = Boolean(enemy.chunks?.some((c) => c.effect === 'SUNDER_CLAW'));
+  const activeSunderClaw = Boolean(enemy.chunks?.some((c) => !c.destroyed && c.effect === 'SUNDER_CLAW'));
+  const canSunderGear = hasSunderClawChunk
+    ? activeSunderClaw
+    : traits.includes('CORROSIVE') ||
+      enemy.affix === 'ARMORED' ||
+      enemy.family === 'UNDEAD' ||
+      Boolean(enemy.isBoss);
+  if (targetHero.hp > 0 && canSunderGear) {
+    if ((isFumble || dmg >= 20) && targetHero.loot.some((i) => i.slot === 'ARMOR' || (i.acBonus ?? 0) > 0)) {
+      const shatterIdx = targetHero.loot.findIndex((i) => i.slot === 'ARMOR' || (i.acBonus ?? 0) > 0);
+      if (shatterIdx >= 0) {
+        const [broken] = targetHero.loot.splice(shatterIdx, 1);
+        removeItemMaxHp(targetHero, broken);
+        traitNotes.push(`💥 GEAR SHATTERED! ${enemy.name} permanently destroys ${broken.name}!`);
+      }
+    } else if (defenseTn - total >= 4) {
+      targetHero.armorBreakRounds = Math.max(targetHero.armorBreakRounds ?? 0, 2);
+      traitNotes.push('🛡 SUNDERED (-2 AC, 2r)');
+    }
+  }
   if (traits.includes('BLEED') && targetHero.hp > 0) {
     targetHero.bleedRounds = Math.max(targetHero.bleedRounds ?? 0, 2);
     traitNotes.push('Bleeding');
@@ -4143,12 +4165,72 @@ export function resolveEnemyAttackWithDefenseRoll(params: {
     targetHero.poisonRounds = Math.max(targetHero.poisonRounds ?? 0, 2);
     traitNotes.push('Poisoned');
   }
+  if (traits.includes('WEB_PIN') && targetHero.hp > 0) {
+    targetHero.webbedRounds = Math.max(targetHero.webbedRounds ?? 0, 1);
+    traitNotes.push('Webbed');
+  }
   if (traits.includes('LIFE_DRAIN') && enemy.hp > 0) {
     const drained = Math.max(2, Math.floor(dmg / 2));
     const before = enemy.hp;
     enemy.hp = Math.min(enemy.maxHp, enemy.hp + drained);
     if (enemy.hp > before) traitNotes.push(`Drained +${enemy.hp - before} HP`);
   }
+
+  const struckZone = targetHero.zone;
+  const affectedTargetIds: string[] = [targetHero.id];
+  if (traits.includes('SPLASH_BOMB')) {
+    const splashTargets = heroes.filter(
+      (h) => h.id !== targetHero.id && h.hp > 0 && !h.isUnconscious && !h.isDead && h.dyingTimer === null && h.zone === struckZone
+    );
+    if (splashTargets.length > 0) {
+      const splashDmg = Math.max(2, Math.floor(dmg * 0.6));
+      for (const sh of splashTargets) {
+        sh.hp = Math.max(0, sh.hp - splashDmg);
+        if (sh.hp === 0) {
+          sh.tauntingRounds = 0;
+          if (sh.dyingTimer === null) sh.dyingTimer = rollDie(4, rng);
+        }
+        affectedTargetIds.push(sh.id);
+      }
+      traitNotes.push(`Splash ${splashDmg} DMG to ${splashTargets.map((h) => h.name).join(', ')}`);
+    }
+  }
+  if (traits.includes('ZONE_SWEEP')) {
+    const sweepTargets = heroes.filter(
+      (h) => h.id !== targetHero.id && h.hp > 0 && !h.isUnconscious && !h.isDead && h.dyingTimer === null && h.zone === struckZone
+    );
+    if (sweepTargets.length > 0) {
+      const sweepDmg = Math.max(2, Math.floor(dmg * 0.7));
+      for (const sh of sweepTargets) {
+        sh.hp = Math.max(0, sh.hp - sweepDmg);
+        if (sh.hp === 0) {
+          sh.tauntingRounds = 0;
+          if (sh.dyingTimer === null) sh.dyingTimer = rollDie(4, rng);
+        }
+        affectedTargetIds.push(sh.id);
+      }
+      traitNotes.push(`Zone Sweep ${sweepDmg} DMG to ${sweepTargets.map((h) => h.name).join(', ')}`);
+    }
+  }
+  if (traits.includes('KNOCKBACK') && targetHero.hp > 0 && targetHero.zone !== 'RANGED') {
+    const curIdx = PLAYER_ZONE_ORDER.indexOf(targetHero.zone);
+    if (curIdx > 0) {
+      targetHero.zone = PLAYER_ZONE_ORDER[curIdx - 1];
+      traitNotes.push(`Knocked back → ${targetHero.zone}`);
+    }
+  }
+  if (traits.includes('PULL_IN') && targetHero.hp > 0 && targetHero.zone !== 'FORWARD') {
+    const curIdx = PLAYER_ZONE_ORDER.indexOf(targetHero.zone);
+    if (curIdx < PLAYER_ZONE_ORDER.length - 1) {
+      targetHero.zone = PLAYER_ZONE_ORDER[curIdx + 1];
+      traitNotes.push(`Pulled → ${targetHero.zone}`);
+    }
+  }
+  const canSnuffTorch =
+    (enemy.family === 'UNDEAD' || enemy.family === 'WITCHCRAFT') &&
+    (Boolean(enemy.isBoss) || Boolean(enemy.affix));
+  const snuffedTorch = canSnuffTorch && (isFumble || rng() < 0.25);
+  if (snuffedTorch) traitNotes.push('🕯️ Torch Snuffed!');
 
   return {
     ok: true,
@@ -4161,6 +4243,7 @@ export function resolveEnemyAttackWithDefenseRoll(params: {
       actorName: enemy.name,
       actorSide: 'ENEMY',
       targetId: targetHero.id,
+      targetIds: affectedTargetIds.length > 1 ? affectedTargetIds : undefined,
       vfxKind: enemy.attackKind,
       d20Roll: d20,
       statBonus: defenseMod,
@@ -4169,6 +4252,7 @@ export function resolveEnemyAttackWithDefenseRoll(params: {
       effortRoll,
       effortDie: effDie,
       finalValue: dmg,
+      snuffedTorch,
       summary: `⚔️ ${targetHero.name} FAILED DEFENSE (${total} vs TN ${defenseTn}) — ${enemy.name} hits for ${dmg} DMG!${traitNotes.length > 0 ? ` [${traitNotes.join(' • ')}]` : ''}`,
     },
   };

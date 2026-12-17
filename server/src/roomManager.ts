@@ -69,7 +69,9 @@ import {
   resolveArmorSacrificeChoice,
   resolveEnemyAttackWithDefenseRoll,
   syncHeroSpellbook,
+  tickEnemyStartOfTurn,
   tossHeroCoinForAlly,
+  tryWindUpTelegraphedStrike,
   getRegionForHex,
   giveItemToAlly,
   givePotionToAlly,
@@ -1015,6 +1017,7 @@ export class RoomManager {
     }
     const allEnemiesDown = room.enemies.every((e) => e.hp <= 0);
     if (allEnemiesDown) {
+      room.pendingTablePrompt = null;
       clearHeroCombatStatuses(room.heroes);
       if (room.overland) {
         if (!room.overland.bestiaryKills) room.overland.bestiaryKills = {};
@@ -1547,6 +1550,7 @@ export class RoomManager {
     if (allHeroesLost) {
       room.phase = 'DEFEAT';
       room.awaitingClashAck = false;
+      room.pendingTablePrompt = null;
       room.pendingFateRolls = null;
       appendLog(room, {
         id: uid('evt'),
@@ -1789,6 +1793,7 @@ export class RoomManager {
     const hero = room.heroes.find((h) => h.id === pending.heroId);
     if (!hero) {
       room.pendingDeathMove = null;
+    room.pendingTablePrompt = null;
       return { ok: false, reason: 'Hero not found.' };
     }
     if (!this.canControlHero(room, playerId, hero.id) && !this.isPartyLeader(room, playerId)) {
@@ -1836,6 +1841,7 @@ export class RoomManager {
 
     appendLog(room, res.event);
     room.pendingDeathMove = null;
+    room.pendingTablePrompt = null;
     // Check if another human hero also dropped to 0 HP on the same Zone Sweep
     this.processZeroHpHeroes(room, pending.killerName);
 
@@ -1906,6 +1912,7 @@ export class RoomManager {
     room.partyGold = syncPartyGoldTotal(room.heroes);
     room.enemies = [];
     room.pendingDeathMove = null;
+    room.pendingTablePrompt = null;
     room.awaitingClashAck = false;
     room.momentum = 0;
 
@@ -1947,6 +1954,7 @@ export class RoomManager {
   ): { ok: true; room: GameRoomState } | { ok: false; reason: string } {
     const room = this.getRoom(roomCode);
     if (!room || room.phase !== 'COMBAT') return { ok: false, reason: 'Not in combat.' };
+    if (room.pendingTablePrompt) return { ok: false, reason: 'Resolve the active tabletop roll first!' };
     const actor = room.turnOrder[room.activeTurnIndex];
     if (!actor || actor.side !== 'HERO') return { ok: false, reason: 'Not a hero turn.' };
     if (!this.canControlHero(room, playerId, actor.id)) {
@@ -2002,6 +2010,7 @@ export class RoomManager {
   ): { ok: true; room: GameRoomState } | { ok: false; reason: string } {
     const room = this.getRoom(roomCode);
     if (!room || room.phase !== 'COMBAT') return { ok: false, reason: 'Not in combat.' };
+    if (room.pendingTablePrompt) return { ok: false, reason: 'Resolve the active tabletop roll first!' };
     const actor = room.turnOrder[room.activeTurnIndex];
     if (!actor || actor.side !== 'HERO') return { ok: false, reason: 'Not a hero turn.' };
     if (!this.canControlHero(room, playerId, actor.id)) {
@@ -2243,6 +2252,7 @@ export class RoomManager {
       room.enemies = [];
       room.momentum = 0;
       room.awaitingClashAck = false;
+      room.pendingTablePrompt = null;
       room.pendingFateRolls = null;
       this.reviveSurvivingDownedHeroes(room);
       if (room.mode === 'CAMPAIGN' && room.overland) {
@@ -2331,6 +2341,7 @@ export class RoomManager {
   ): { ok: true; room: GameRoomState } | { ok: false; reason: string } {
     const room = this.getRoom(roomCode);
     if (!room || room.phase !== 'COMBAT') return { ok: false, reason: 'Not in combat.' };
+    if (room.pendingTablePrompt) return { ok: false, reason: 'Resolve the active tabletop roll first!' };
     const actor = room.turnOrder[room.activeTurnIndex];
     if (!actor || actor.side !== 'HERO') return { ok: false, reason: 'Not a hero turn.' };
     if (!this.canControlHero(room, playerId, actor.id)) {
@@ -2456,7 +2467,7 @@ export class RoomManager {
   stepAutomatedTurn(roomCode: string): { acted: boolean; room: GameRoomState | null } {
     const room = this.getRoom(roomCode);
     if (!room || room.phase !== 'COMBAT') return { acted: false, room: null };
-    if (room.pendingTablePrompt) return { acted: false, room };
+    if (room.pendingTablePrompt || room.awaitingClashAck) return { acted: false, room };
     const actor = room.turnOrder[room.activeTurnIndex];
     if (!actor) return { acted: false, room };
 
@@ -2465,17 +2476,33 @@ export class RoomManager {
       let hasClash = false;
       if (enemy && enemy.hp > 0) {
         // Authentic Tabletop Player-Facing Active Defense:
-        // If this enemy is about to make a normal attack against a human-controlled hero, prompt them to ROLL DEFENSE!
+        // Only prompt ROLL_DEFENSE when this enemy is making a direct attack against a human-controlled hero
+        // (after running start-of-turn Regen/Stun/Exposed decay & Boss Telegraph wind-ups first!)
         const canPromptDefense =
           !enemy.telegraphedStrike &&
-          (enemy.stunnedRounds ?? 0) <= 0 &&
-          (enemy.frozenRounds ?? 0) <= 0 &&
           !(enemy.intent ?? '').toLowerCase().includes('heal');
         if (canPromptDefense) {
           const validTargets = getValidHeroTargetsForEnemy(enemy.attackKind, room.heroes);
           const taunting = validTargets.find((h) => (h.tauntingRounds ?? 0) > 0);
           const chosenTarget = taunting ?? validTargets[0];
           if (chosenTarget && !chosenTarget.isAiCompanion && chosenTarget.ownerPlayerId) {
+            const wasIncapacitated = (enemy.stunnedRounds ?? 0) > 0 || (enemy.frozenRounds ?? 0) > 0;
+            const startEvt = tickEnemyStartOfTurn(enemy, room.room.round);
+            if (startEvt) appendLog(room, startEvt);
+            if (wasIncapacitated) {
+              if (!this.checkEncounterOutcome(room)) this.advanceTurn(room);
+              return { acted: true, room };
+            }
+            const telegraphEvt = tryWindUpTelegraphedStrike({
+              enemy,
+              heroes: room.heroes,
+              round: room.room.round,
+            });
+            if (telegraphEvt) {
+              appendLog(room, telegraphEvt);
+              if (!this.checkEncounterOutcome(room)) this.advanceTurn(room);
+              return { acted: true, room };
+            }
             const ac = getEffectiveAC(
               chosenTarget,
               room.heroes,
@@ -2682,6 +2709,12 @@ export class RoomManager {
         allowArmorChoice: !isAutoTimeout,
       });
       appendLog(room, res.event);
+      if (res.event.snuffedTorch && room.overland && (room.overland.supplies ?? 0) > 0) {
+        room.overland.supplies = Math.max(0, (room.overland.supplies ?? 0) - 1);
+        if (room.overland.supplies === 0) {
+          room.room.inTheDark = true;
+        }
+      }
       if (res.pendingArmorSacrifice) {
         const now = Date.now();
         room.pendingTablePrompt = {
