@@ -110,6 +110,9 @@ export const CharacterSheetModal: React.FC<Props> = ({
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={`${hero.name} Character Sheet`}
       style={{
         position: 'fixed',
         inset: 0,
@@ -117,7 +120,7 @@ export const CharacterSheetModal: React.FC<Props> = ({
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        zIndex: 70,
+        zIndex: 'var(--z-modal, 60)' as unknown as number,
         padding: 16,
       }}
     >

@@ -67,7 +67,7 @@ export const CampfireModal: React.FC<Props> = ({
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        zIndex: 76,
+        zIndex: 'var(--z-modal, 60)' as unknown as number,
         padding: 16,
       }}
     >

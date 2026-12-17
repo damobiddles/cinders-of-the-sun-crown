@@ -56,7 +56,7 @@ export const TradeOfferModal: React.FC<Props> = ({
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        zIndex: 85,
+        zIndex: 'var(--z-modal, 60)' as unknown as number,
         padding: 16,
       }}
     >

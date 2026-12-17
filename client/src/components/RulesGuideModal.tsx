@@ -8,6 +8,9 @@ interface Props {
 export const RulesGuideModal: React.FC<Props> = ({ onClose }) => {
   return (
     <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Rules and Combat Guide"
       style={{
         position: 'fixed',
         inset: 0,
@@ -15,7 +18,7 @@ export const RulesGuideModal: React.FC<Props> = ({ onClose }) => {
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        zIndex: 75,
+        zIndex: 'var(--z-modal, 60)' as unknown as number,
         padding: 12,
       }}
     >

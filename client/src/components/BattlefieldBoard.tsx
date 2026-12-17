@@ -1,4 +1,4 @@
-import React, { useLayoutEffect, useRef, useState } from 'react';
+import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   BATTLEFIELD_TERRAIN_RULES,
   ENEMY_TRAIT_META,
@@ -155,13 +155,45 @@ export const BattlefieldBoard: React.FC<Props> = React.memo(({
     selectedAbility ??
     (canControlActive && activeHero && activeHero.actionRemaining > 0 ? primaryAttackAbility ?? null : null);
 
-  const validEnemyIds = new Set<string>(
-    activeHero &&
-      effectiveEnemyAbility &&
-      (effectiveEnemyAbility.targetScope === 'ENEMY' || effectiveEnemyAbility.targetScope === 'ENEMY_LANE')
-      ? getValidEnemyTargetsForHero(activeHero, effectiveEnemyAbility, enemies).map((e) => e.id)
-      : []
+  const validEnemyIds = useMemo(
+    () =>
+      new Set<string>(
+        activeHero &&
+          effectiveEnemyAbility &&
+          (effectiveEnemyAbility.targetScope === 'ENEMY' || effectiveEnemyAbility.targetScope === 'ENEMY_LANE')
+          ? getValidEnemyTargetsForHero(activeHero, effectiveEnemyAbility, enemies).map((e) => e.id)
+          : []
+      ),
+    [activeHero, effectiveEnemyAbility, enemies]
   );
+
+  const activeDuos = useMemo(() => getActivePartyDuoPerks(heroes), [heroes]);
+
+  const enemiesByLane = useMemo(() => {
+    const map: Record<EnemyZone, { living: Enemy[]; slain: Enemy[] }> = {
+      ENEMY_FRONTLINE: { living: [], slain: [] },
+      ENEMY_BACKLINE: { living: [], slain: [] },
+    };
+    for (const e of enemies) {
+      const bucket = map[e.zone];
+      if (!bucket) continue;
+      if (e.hp > 0) bucket.living.push(e);
+      else bucket.slain.push(e);
+    }
+    return map;
+  }, [enemies]);
+
+  const heroesByZone = useMemo(() => {
+    const map: Record<PlayerZone, Hero[]> = {
+      RANGED: [],
+      DEFENSIVE: [],
+      FORWARD: [],
+    };
+    for (const h of heroes) {
+      map[h.zone]?.push(h);
+    }
+    return map;
+  }, [heroes]);
 
   const isAllyTargetMode = Boolean(
     canControlActive && activeHero && selectedAbility && selectedAbility.targetScope === 'ALLY'
@@ -522,9 +554,7 @@ export const BattlefieldBoard: React.FC<Props> = React.memo(({
   };
 
   const renderEnemyLane = (lane: EnemyZone, title: string, subtitle: string) => {
-    const laneEnemies = enemies.filter((e) => e.zone === lane);
-    const livingEnemies = laneEnemies.filter((e) => e.hp > 0);
-    const slainEnemies = laneEnemies.filter((e) => e.hp <= 0);
+    const { living: livingEnemies, slain: slainEnemies } = enemiesByLane[lane];
     return (
       <div className="zone-lane zone-enemy" title={subtitle}>
         <div style={{ borderBottom: '1px solid rgba(220,38,38,0.35)', paddingBottom: 6, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
@@ -1205,10 +1235,7 @@ export const BattlefieldBoard: React.FC<Props> = React.memo(({
         </div>
       )}
 
-      {(() => {
-        const activeDuos = getActivePartyDuoPerks(heroes);
-        if (activeDuos.length === 0) return null;
-        return (
+      {activeDuos.length > 0 && (
           <div
             style={{
               position: 'relative',
@@ -1257,13 +1284,12 @@ export const BattlefieldBoard: React.FC<Props> = React.memo(({
               </span>
             ))}
           </div>
-        );
-      })()}
+      )}
 
       <div className="battlefield-grid">
         {PLAYER_ZONE_ORDER.map((zoneId) => {
           const meta = ZONE_META[zoneId];
-          const zoneHeroes = heroes.filter((h) => h.zone === zoneId);
+          const zoneHeroes = heroesByZone[zoneId];
           const moveCheck =
             canControlActive && activeHero ? canMoveHeroToZone(activeHero, zoneId) : { ok: false as const };
 

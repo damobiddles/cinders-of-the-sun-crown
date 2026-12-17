@@ -136,6 +136,9 @@ export const TownHubModal: React.FC<Props> = ({
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={inCrookedRaven ? 'The Crooked Raven' : settlement?.name ?? 'Settlement'}
       style={{
         position: 'fixed',
         inset: 0,
@@ -143,7 +146,7 @@ export const TownHubModal: React.FC<Props> = ({
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        zIndex: 60,
+        zIndex: 'var(--z-modal, 60)' as unknown as number,
         padding: 16,
       }}
     >

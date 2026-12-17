@@ -170,6 +170,9 @@ export const CodexModal: React.FC<Props> = ({ unlockedIds, bestiaryKills = {}, o
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Realm Codex, Bestiary and Guide"
       style={{
         position: 'fixed',
         inset: 0,
@@ -177,7 +180,7 @@ export const CodexModal: React.FC<Props> = ({ unlockedIds, bestiaryKills = {}, o
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        zIndex: 75,
+        zIndex: 'var(--z-modal, 60)' as unknown as number,
         padding: 16,
       }}
     >

@@ -40,7 +40,7 @@ export const PathDiscoveryModal: React.FC<Props> = ({ discovery, heroes, onResol
   );
 
   return (
-    <div className="duel-clash-backdrop" role="dialog" aria-label={`Path Relic: ${item.name}`}>
+    <div className="duel-clash-backdrop" role="dialog" aria-modal="true" aria-label={`Path Relic: ${item.name}`}>
       <div
         className="stone-panel duel-clash-stage"
         style={{

@@ -44,7 +44,7 @@ export const PartyVoteBanner: React.FC<Props> = ({
         top: 14,
         left: '50%',
         transform: 'translateX(-50%)',
-        zIndex: 95,
+        zIndex: 'var(--z-banner, 90)' as unknown as number,
         width: 'min(680px, 94vw)',
         pointerEvents: 'auto',
       }}

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Dices, ShieldAlert, Skull, Sparkles } from 'lucide-react';
 import type { PendingTablePrompt } from '@four-zones/shared';
+import { getServerNow } from '../socket.ts';
 
 interface TabletopPromptModalProps {
   prompt: PendingTablePrompt;
@@ -26,22 +27,23 @@ export function TabletopPromptModal({
   coinDonorName,
   onGiveHeroCoin,
 }: TabletopPromptModalProps) {
+  const totalDurationSec = Math.max(5, Math.round((prompt.expiresAt - prompt.createdAt) / 1000));
   const [secondsLeft, setSecondsLeft] = useState(() =>
-    Math.max(0, Math.ceil((prompt.expiresAt - Date.now()) / 1000))
+    Math.max(0, Math.ceil((prompt.expiresAt - getServerNow()) / 1000))
   );
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
     setSubmitting(false);
     const update = () => {
-      setSecondsLeft(Math.max(0, Math.ceil((prompt.expiresAt - Date.now()) / 1000)));
+      setSecondsLeft(Math.max(0, Math.ceil((prompt.expiresAt - getServerNow()) / 1000)));
     };
     update();
     const id = window.setInterval(update, 250);
     return () => window.clearInterval(id);
   }, [prompt.id, prompt.expiresAt]);
 
-  const pct = Math.max(0, Math.min(100, (secondsLeft / 20) * 100));
+  const pct = Math.max(0, Math.min(100, (secondsLeft / totalDurationSec) * 100));
 
   const submit = (choice?: 'SACRIFICE' | 'TAKE_HIT') => {
     if (submitting) return;
@@ -53,18 +55,18 @@ export function TabletopPromptModal({
   if (!canRespond) {
     return (
       <div
+        className="stone-panel"
         style={{
           position: 'fixed',
           top: 66,
           left: '50%',
           transform: 'translateX(-50%)',
-          zIndex: 960,
+          zIndex: 'var(--z-prompt, 80)' as unknown as number,
           width: 'min(540px, 92vw)',
-          background: 'rgba(15, 12, 24, 0.96)',
-          border: '1.5px solid rgba(251, 191, 36, 0.65)',
-          borderRadius: 12,
+          border: '1.5px solid rgba(184, 147, 72, 0.85)',
+          borderRadius: 4,
           padding: '10px 14px',
-          boxShadow: '0 14px 38px rgba(0, 0, 0, 0.72)',
+          boxShadow: '0 14px 38px rgba(0, 0, 0, 0.78)',
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
@@ -123,12 +125,15 @@ export function TabletopPromptModal({
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={`${prompt.heroName} tabletop roll`}
       style={{
         position: 'fixed',
         inset: 0,
-        zIndex: 980,
-        background: 'rgba(6, 5, 12, 0.72)',
-        backdropFilter: 'blur(3px)',
+        zIndex: 'var(--z-prompt, 80)' as unknown as number,
+        background: 'rgba(6, 8, 12, 0.82)',
+        backdropFilter: 'blur(4px)',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
@@ -136,15 +141,15 @@ export function TabletopPromptModal({
       }}
     >
       <div
-        className="card"
+        className="stone-panel"
         style={{
           width: 'min(480px, 94vw)',
           border:
             prompt.kind === 'SACRIFICE_ARMOR' || prompt.kind === 'ROLL_DYING'
               ? '2px solid rgba(248, 113, 113, 0.85)'
-              : '2px solid rgba(251, 191, 36, 0.85)',
+              : '2px solid rgba(184, 147, 72, 0.9)',
           boxShadow: '0 24px 64px rgba(0, 0, 0, 0.85)',
-          padding: 18,
+          padding: 20,
           display: 'flex',
           flexDirection: 'column',
           gap: 12,

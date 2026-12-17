@@ -85,7 +85,7 @@ export const OverlandEventModal: React.FC<Props> = ({
               : Sparkles;
 
   return (
-    <div className="duel-clash-backdrop" role="dialog" aria-label={event.title}>
+    <div className="duel-clash-backdrop" role="dialog" aria-modal="true" aria-label={event.title}>
       <div
         className="stone-panel duel-clash-stage"
         style={{

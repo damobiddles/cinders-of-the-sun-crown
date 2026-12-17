@@ -136,7 +136,7 @@ export const AtmosphereLayer: React.FC<Props> = ({
             top: '18%',
             left: '50%',
             transform: 'translateX(-50%)',
-            zIndex: 70,
+            zIndex: 'var(--z-banner, 90)' as unknown as number,
             pointerEvents: 'none',
           }}
         >

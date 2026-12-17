@@ -55,6 +55,9 @@ export const LootDraftModal: React.FC<Props> = ({
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="ICRPG Loot Chest"
       style={{
         position: 'fixed',
         inset: 0,
@@ -62,7 +65,7 @@ export const LootDraftModal: React.FC<Props> = ({
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        zIndex: 60,
+        zIndex: 'var(--z-modal, 60)' as unknown as number,
         padding: 16,
       }}
     >

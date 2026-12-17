@@ -5,6 +5,7 @@ import { soundEngine } from '../audio/soundEngine.ts';
 interface Props {
   event: CombatEvent | null;
   embedded?: boolean;
+  spinMs?: number;
   onSettled?: () => void;
 }
 
@@ -185,7 +186,7 @@ const SpinningDie2D: React.FC<SingleDieProps> = ({
   );
 };
 
-export const Dice3DOverlay: React.FC<Props> = ({ event, embedded = false, onSettled }) => {
+export const Dice3DOverlay: React.FC<Props> = ({ event, embedded = false, spinMs = 950, onSettled }) => {
   const onSettledRef = useRef(onSettled);
   onSettledRef.current = onSettled;
   const hasDice = Boolean(event && (event.d20Roll !== undefined || event.effortRoll !== undefined));
@@ -198,9 +199,9 @@ export const Dice3DOverlay: React.FC<Props> = ({ event, embedded = false, onSett
     const t = setTimeout(() => {
       setSpinning(false);
       onSettledRef.current?.();
-    }, 950);
+    }, spinMs);
     return () => clearTimeout(t);
-  }, [event?.id, hasDice]);
+  }, [event?.id, hasDice, spinMs]);
 
   if (!event || !hasDice) return null;
 
@@ -268,7 +269,7 @@ export const Dice3DOverlay: React.FC<Props> = ({ event, embedded = false, onSett
         bottom: 18,
         width: 320,
         padding: '10px 14px 14px',
-        zIndex: 45,
+        zIndex: 'var(--z-dice, 50)' as unknown as number,
         borderColor: event.isCrit ? '#facc15' : 'var(--gold)',
         boxShadow: event.isCrit
           ? '0 0 32px rgba(250, 204, 21, 0.45)'

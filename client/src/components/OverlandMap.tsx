@@ -99,7 +99,7 @@ function compassDirection(dx: number, dy: number): string {
   return 'W';
 }
 
-export const OverlandMap: React.FC<Props> = React.memo(({
+const OverlandMapInner: React.FC<Props> = React.memo(({
   overland,
   heroes,
   partyGold,
@@ -130,6 +130,8 @@ export const OverlandMap: React.FC<Props> = React.memo(({
     typeof window !== 'undefined' && window.innerWidth <= 960 ? 0.82 : 1
   );
   const [panOffset, setPanOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const panRafRef = useRef<number | null>(null);
+  const pendingPanRef = useRef<{ x: number; y: number } | null>(null);
   const dragRef = useRef<{ active: boolean; startX: number; startY: number; origX: number; origY: number }>({
     active: false,
     startX: 0,
@@ -161,6 +163,14 @@ export const OverlandMap: React.FC<Props> = React.memo(({
   }, [overland.currentHexId]);
 
   useEffect(() => {
+    return () => {
+      if (panRafRef.current !== null) {
+        cancelAnimationFrame(panRafRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
     const el = viewportRef.current;
     if (!el) return;
     const update = () => {
@@ -189,8 +199,7 @@ export const OverlandMap: React.FC<Props> = React.memo(({
   const supplies = overland.supplies ?? 6;
   const expeditionStreak = overland.expeditionStreak ?? 0;
   const streakMeta = getExpeditionStreakMeta(expeditionStreak);
-  const currentHex = overland.hexes[overland.currentHexId];
-  if (!currentHex) return null;
+  const currentHex = overland.hexes[overland.currentHexId]!;
   const worldW = Math.max(2080, Math.round(OFFSET_X * 2 + overland.cols * X_STEP));
   const worldH = Math.max(1660, Math.round(OFFSET_Y * 2 + overland.rows * Y_STEP + Y_STEP * 0.5));
   const { cx: partyCx, cy: partyCy } = hexCenter(currentHex.col, currentHex.row);
@@ -217,23 +226,71 @@ export const OverlandMap: React.FC<Props> = React.memo(({
   ) ?? null;
   const clearedCount = Object.values(overland.dungeons).filter((d) => d.cleared).length;
 
-  // Local Compass calculations
-  const nearestSettlement = Object.values(overland.settlements)
-    .map((s) => {
-      const h = overland.hexes[s.hexId];
-      const dist = Math.abs(h.col - currentHex.col) + Math.abs(h.row - currentHex.row);
-      return { node: s, hex: h, dist };
-    })
-    .sort((a, b) => a.dist - b.dist)[0];
+  // Local Compass calculations (memoized so panning/hovering doesn't re-sort all settlements & dungeons)
+  const nearestSettlement = useMemo(
+    () =>
+      Object.values(overland.settlements)
+        .map((s) => {
+          const h = overland.hexes[s.hexId];
+          const dist = Math.abs(h.col - currentHex.col) + Math.abs(h.row - currentHex.row);
+          return { node: s, hex: h, dist };
+        })
+        .sort((a, b) => a.dist - b.dist)[0],
+    [overland.settlements, overland.hexes, currentHex.col, currentHex.row]
+  );
 
-  const nearestDungeon = Object.values(overland.dungeons)
-    .filter((d) => !d.cleared)
-    .map((d) => {
-      const h = overland.hexes[d.hexId];
-      const dist = Math.abs(h.col - currentHex.col) + Math.abs(h.row - currentHex.row);
-      return { node: d, hex: h, dist };
-    })
-    .sort((a, b) => a.dist - b.dist)[0];
+  const nearestDungeon = useMemo(
+    () =>
+      Object.values(overland.dungeons)
+        .filter((d) => !d.cleared)
+        .map((d) => {
+          const h = overland.hexes[d.hexId];
+          const dist = Math.abs(h.col - currentHex.col) + Math.abs(h.row - currentHex.row);
+          return { node: d, hex: h, dist };
+        })
+        .sort((a, b) => a.dist - b.dist)[0],
+    [overland.dungeons, overland.hexes, currentHex.col, currentHex.row]
+  );
+
+  // Memoized corner minimap dots (O(1) Set lookups, skipped during pan/hover frames)
+  const minimapDots = useMemo(() => {
+    const bossHexSet = new Set(
+      Object.values(overland.roamingBosses ?? {})
+        .filter((b) => !b.defeated)
+        .map((b) => b.hexId)
+    );
+    const treasureSet = new Set(overland.treasureHexIds ?? []);
+    const lairHexSet = new Set(
+      Object.values(overland.pathLairs ?? {})
+        .filter((l) => !l.cleared)
+        .map((l) => l.hexId)
+    );
+    const dots: Array<{ id: string; cx: number; cy: number; fill: string }> = [];
+    for (const h of Object.values(overland.hexes)) {
+      if (!h.visited) continue;
+      const { cx, cy } = hexCenter(h.col, h.row);
+      const fill =
+        h.id === overland.currentHexId
+          ? '#facc15'
+          : bossHexSet.has(h.id) || h.dungeonId || lairHexSet.has(h.id) || treasureSet.has(h.id)
+            ? INK_CRIMSON_BRIGHT
+            : h.settlementId || (overland.crookedRavenDiscovered && h.id === overland.crookedRavenHexId)
+              ? '#f0e7d8'
+              : h.terrain === 'SEA' || h.terrain === 'LAKE'
+                ? '#648394'
+                : '#cbb892';
+      dots.push({ id: h.id, cx, cy, fill });
+    }
+    return dots;
+  }, [
+    overland.hexes,
+    overland.roamingBosses,
+    overland.treasureHexIds,
+    overland.pathLairs,
+    overland.currentHexId,
+    overland.crookedRavenDiscovered,
+    overland.crookedRavenHexId,
+  ]);
 
   return (
     <div className="overland-layout-grid">
@@ -454,7 +511,16 @@ export const OverlandMap: React.FC<Props> = React.memo(({
             const dx = e.clientX - dragRef.current.startX;
             const dy = e.clientY - dragRef.current.startY;
             if (Math.abs(dx) > 4 || Math.abs(dy) > 4) {
-              setPanOffset({ x: dragRef.current.origX + dx, y: dragRef.current.origY + dy });
+              pendingPanRef.current = { x: dragRef.current.origX + dx, y: dragRef.current.origY + dy };
+              if (panRafRef.current === null) {
+                panRafRef.current = requestAnimationFrame(() => {
+                  panRafRef.current = null;
+                  if (pendingPanRef.current) {
+                    setPanOffset(pendingPanRef.current);
+                    pendingPanRef.current = null;
+                  }
+                });
+              }
             }
           }}
           onPointerUp={() => {
@@ -1371,27 +1437,9 @@ export const OverlandMap: React.FC<Props> = React.memo(({
               }}
             >
               <svg viewBox={`0 0 ${worldW} ${worldH}`} style={{ width: '100%', height: '100%' }}>
-                {Object.values(overland.hexes).map((h) => {
-                  if (!h.visited) return null;
-                  const { cx, cy } = hexCenter(h.col, h.row);
-                  const hasBoss = overland.roamingBosses
-                    ? Object.values(overland.roamingBosses).some((b) => !b.defeated && b.hexId === h.id)
-                    : false;
-                  const hasTreasure = (overland.treasureHexIds ?? []).includes(h.id);
-                  const hasLair = overland.pathLairs
-                    ? Object.values(overland.pathLairs).some((l) => !l.cleared && l.hexId === h.id)
-                    : false;
-                  const fill = h.id === overland.currentHexId
-                    ? '#facc15'
-                    : hasBoss || h.dungeonId || hasLair || hasTreasure
-                      ? INK_CRIMSON_BRIGHT
-                      : h.settlementId || (overland.crookedRavenDiscovered && h.id === overland.crookedRavenHexId)
-                        ? '#f0e7d8'
-                        : h.terrain === 'SEA' || h.terrain === 'LAKE'
-                          ? '#648394'
-                          : '#cbb892';
-                  return <circle key={h.id} cx={cx} cy={cy} r={28} fill={fill} />;
-                })}
+                {minimapDots.map((d) => (
+                  <circle key={d.id} cx={d.cx} cy={d.cy} r={28} fill={d.fill} />
+                ))}
               </svg>
             </div>
           )}
@@ -1827,4 +1875,9 @@ export const OverlandMap: React.FC<Props> = React.memo(({
       )}
     </div>
   );
+});
+
+export const OverlandMap: React.FC<Props> = React.memo((props) => {
+  if (!props.overland.hexes[props.overland.currentHexId]) return null;
+  return <OverlandMapInner {...props} />;
 });

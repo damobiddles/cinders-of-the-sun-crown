@@ -29,6 +29,14 @@
   --text-sm: 0.875rem;
   --text-base: 1rem;
   --text-lg: 1.25rem;
+  /* Unified Z-Index Stack (zero collisions across HUD, modals, clashes & prompts) */
+  --z-hud: 40;
+  --z-dice: 50;
+  --z-modal: 60;
+  --z-clash: 70;
+  --z-prompt: 80;
+  --z-banner: 90;
+  --z-toast: 110;
 }
 
 * {
@@ -442,7 +450,7 @@ select:focus-visible {
   position: fixed;
   inset: 0;
   pointer-events: none;
-  z-index: 60;
+  z-index: var(--z-banner, 90);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -547,7 +555,7 @@ select:focus-visible {
 .duel-clash-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 68;
+  z-index: var(--z-clash, 70);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -849,10 +857,6 @@ select:focus-visible {
   }
 }
 
-.duel-clash-stage {
-  animation: modalFadeScale var(--transition-smooth) both;
-}
-
 /* ===== Translucent Obsidian-Gold Scrollbars & Accessible Focus ===== */
 * {
   scrollbar-width: thin;
@@ -1141,11 +1145,11 @@ a,
 
 @media (pointer: coarse) {
   .btn {
-    min-height: 44px;
+    min-height: 44px !important;
   }
 
   .combat-speed-pill {
-    min-height: 36px;
+    min-height: 40px !important;
     padding: 6px 10px;
   }
 }

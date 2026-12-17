@@ -18,6 +18,9 @@ interface Props {
   onImpact?: (event: CombatEvent) => void;
   onFinalBlowImpact?: () => void;
   onSpendHeroCoinReroll?: () => void;
+  allyCoinDonorName?: string | null;
+  allyCoinTargetName?: string | null;
+  onTossAllyHeroCoin?: () => void;
   onContinue: () => void;
 }
 
@@ -46,6 +49,9 @@ export const DuelClashOverlay: React.FC<Props> = ({
   onImpact,
   onFinalBlowImpact,
   onSpendHeroCoinReroll,
+  allyCoinDonorName,
+  allyCoinTargetName,
+  onTossAllyHeroCoin,
   onContinue,
 }) => {
   const timing = SPEED_TIMINGS[speedMode];
@@ -189,9 +195,11 @@ export const DuelClashOverlay: React.FC<Props> = ({
       !heroForReroll.lastAttempt.rerolled
   );
 
+  const canOfferAllyCoinReroll = Boolean(allyCoinDonorName && onTossAllyHeroCoin && !event.isHit);
+
   useEffect(() => {
-    // Never auto-close Final Blow OR when offering a BG3-style Hero Coin Reroll!
-    if (stage < 5 || !canContinue || isFinalBlow || canOfferHeroCoinReroll) return;
+    // Never auto-close Final Blow OR when offering a Hero Coin Reroll (self or ally)!
+    if (stage < 5 || !canContinue || isFinalBlow || canOfferHeroCoinReroll || canOfferAllyCoinReroll) return;
     const autoMs = timing.autoContinue;
     setSecondsLeft(Math.ceil(autoMs / 1000));
     const startedAt = Date.now();
@@ -206,7 +214,7 @@ export const DuelClashOverlay: React.FC<Props> = ({
       clearInterval(tickId);
       clearTimeout(doneId);
     };
-  }, [stage, canContinue, isFinalBlow, canOfferHeroCoinReroll, timing.autoContinue, triggerContinue]);
+  }, [stage, canContinue, isFinalBlow, canOfferHeroCoinReroll, canOfferAllyCoinReroll, timing.autoContinue, triggerContinue]);
 
   const primaryTargetId = event.targetId ?? event.targetIds?.[0];
   const isHeroAttack = event.actorSide === 'HERO';
@@ -469,7 +477,12 @@ export const DuelClashOverlay: React.FC<Props> = ({
             </div>
 
             {stage >= 3 && hasDice && (
-              <Dice3DOverlay event={event} embedded onSettled={handleDiceSettled} />
+              <Dice3DOverlay
+                event={event}
+                embedded
+                spinMs={speedMode === 'FAST' ? 480 : 950}
+                onSettled={handleDiceSettled}
+              />
             )}
 
             {stage < 3 && (
@@ -684,9 +697,33 @@ export const DuelClashOverlay: React.FC<Props> = ({
                       🪙 Spend Hero Coin — Reroll! ({heroForReroll.heroCoins} left)
                     </button>
                   )}
+                  {canOfferAllyCoinReroll && allyCoinDonorName && onTossAllyHeroCoin && (
+                    <button
+                      type="button"
+                      className="btn btn-gold clash-continue-fade"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (continuedRef.current) return;
+                        continuedRef.current = true;
+                        onTossAllyHeroCoin();
+                      }}
+                      style={{
+                        width: '100%',
+                        justifyContent: 'center',
+                        padding: '10px 16px',
+                        fontSize: '0.88rem',
+                        fontWeight: 800,
+                        borderColor: '#b89348',
+                        backgroundColor: '#3a2b12',
+                        color: '#fef08a',
+                      }}
+                    >
+                      🪙 Toss {allyCoinDonorName}&apos;s Hero Coin to Re-Roll{allyCoinTargetName ? ` ${allyCoinTargetName}` : ''}!
+                    </button>
+                  )}
                   <button
                     type="button"
-                    className={`btn ${canOfferHeroCoinReroll ? '' : 'btn-gold'} clash-continue-fade`}
+                    className={`btn ${canOfferHeroCoinReroll || canOfferAllyCoinReroll ? '' : 'btn-gold'} clash-continue-fade`}
                     style={{
                       position: 'relative',
                       overflow: 'hidden',
@@ -705,14 +742,14 @@ export const DuelClashOverlay: React.FC<Props> = ({
                         : queueRemaining > 0
                           ? `Continue (${queueRemaining} more)`
                           : 'Continue'}{' '}
-                      {!isFinalBlow && !canOfferHeroCoinReroll && (
+                      {!isFinalBlow && !canOfferHeroCoinReroll && !canOfferAllyCoinReroll && (
                         <span style={{ opacity: 0.82, fontWeight: 600 }}>
                           ({secondsLeft}s)
                         </span>
                       )}
                     </span>{' '}
                     <ArrowRight size={16} />
-                    {!isFinalBlow && !canOfferHeroCoinReroll && (
+                    {!isFinalBlow && !canOfferHeroCoinReroll && !canOfferAllyCoinReroll && (
                       <span
                         aria-hidden="true"
                         className="clash-countdown-fill"
@@ -722,21 +759,47 @@ export const DuelClashOverlay: React.FC<Props> = ({
                   </button>
                 </div>
               ) : (
-                <div
-                  className="clash-continue-fade"
-                  style={{
-                    width: '100%',
-                    padding: '10px 18px',
-                    borderRadius: 10,
-                    background: 'rgba(15, 20, 32, 0.8)',
-                    border: '1px solid rgba(250, 204, 21, 0.3)',
-                    color: '#fde68a',
-                    fontSize: 'var(--text-sm)',
-                    textAlign: 'center',
-                    marginTop: 4,
-                  }}
-                >
-                  Waiting for <strong>{continueOwnerLabel ?? 'Active Player'}</strong> to continue…
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8, width: '100%', marginTop: 4 }}>
+                  {canOfferAllyCoinReroll && allyCoinDonorName && onTossAllyHeroCoin && (
+                    <button
+                      type="button"
+                      className="btn btn-gold clash-continue-fade"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (continuedRef.current) return;
+                        continuedRef.current = true;
+                        onTossAllyHeroCoin();
+                      }}
+                      style={{
+                        width: '100%',
+                        justifyContent: 'center',
+                        padding: '10px 16px',
+                        fontSize: '0.88rem',
+                        fontWeight: 800,
+                        borderColor: '#b89348',
+                        backgroundColor: '#3a2b12',
+                        color: '#fef08a',
+                      }}
+                    >
+                      🪙 Toss {allyCoinDonorName}&apos;s Hero Coin to Re-Roll{allyCoinTargetName ? ` ${allyCoinTargetName}` : ''}!
+                    </button>
+                  )}
+                  <div
+                    className="clash-continue-fade"
+                    style={{
+                      width: '100%',
+                      padding: '10px 18px',
+                      borderRadius: 10,
+                      background: 'rgba(15, 20, 32, 0.8)',
+                      border: '1px solid rgba(250, 204, 21, 0.3)',
+                      color: '#fde68a',
+                      fontSize: 'var(--text-sm)',
+                      textAlign: 'center',
+                      marginTop: 4,
+                    }}
+                  >
+                    Waiting for <strong>{continueOwnerLabel ?? 'Active Player'}</strong> to continue…
+                  </div>
                 </div>
               )
             )}

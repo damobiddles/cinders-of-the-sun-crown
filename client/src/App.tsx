@@ -24,25 +24,13 @@ import {
 } from '@four-zones/shared';
 import { getSocket, subscribeNetStats, type NetStats } from './socket.ts';
 import { LobbyScreen } from './components/LobbyScreen.tsx';
-import {
-  BattlefieldBoard,
-  type FloatingPopup,
-  type ProjectileVfx,
-} from './components/BattlefieldBoard.tsx';
-import { ActionBar } from './components/ActionBar.tsx';
+import type { FloatingPopup, ProjectileVfx } from './components/BattlefieldBoard.tsx';
 import { DiceTrayAndLog } from './components/DiceTrayAndLog.tsx';
-import { LootDraftModal } from './components/LootDraftModal.tsx';
 import { Dice3DOverlay } from './components/Dice3DOverlay.tsx';
 import { AtmosphereLayer } from './components/AtmosphereLayer.tsx';
-import { DungeonFloorplan } from './components/DungeonFloorplan.tsx';
-import { TurnOrderRibbon, type CombatSpeedMode } from './components/TurnOrderRibbon.tsx';
-import { OverlandEventModal } from './components/OverlandEventModal.tsx';
-import { BleakmoorNpcModal } from './components/BleakmoorNpcModal.tsx';
+import type { CombatSpeedMode } from './components/TurnOrderRibbon.tsx';
 import { PartyPresenceBar } from './components/PartyPresenceBar.tsx';
 import { PartyVoteBanner } from './components/PartyVoteBanner.tsx';
-import { PathDiscoveryModal } from './components/PathDiscoveryModal.tsx';
-import { TableChatDrawer } from './components/TableChatDrawer.tsx';
-import { TradeOfferModal } from './components/TradeOfferModal.tsx';
 import { TabletopPromptModal } from './components/TabletopPromptModal.tsx';
 import { CampfireModal } from './components/CampfireModal.tsx';
 import { CookieConsentBanner } from './components/CookieConsentBanner.tsx';
@@ -92,6 +80,36 @@ const LevelUpPerkModal = lazy(() =>
 );
 const SunCrownAltarModal = lazy(() =>
   import('./components/SunCrownAltarModal.tsx').then((m) => ({ default: m.SunCrownAltarModal }))
+);
+const BattlefieldBoard = lazy(() =>
+  import('./components/BattlefieldBoard.tsx').then((m) => ({ default: m.BattlefieldBoard }))
+);
+const ActionBar = lazy(() =>
+  import('./components/ActionBar.tsx').then((m) => ({ default: m.ActionBar }))
+);
+const LootDraftModal = lazy(() =>
+  import('./components/LootDraftModal.tsx').then((m) => ({ default: m.LootDraftModal }))
+);
+const DungeonFloorplan = lazy(() =>
+  import('./components/DungeonFloorplan.tsx').then((m) => ({ default: m.DungeonFloorplan }))
+);
+const TurnOrderRibbon = lazy(() =>
+  import('./components/TurnOrderRibbon.tsx').then((m) => ({ default: m.TurnOrderRibbon }))
+);
+const OverlandEventModal = lazy(() =>
+  import('./components/OverlandEventModal.tsx').then((m) => ({ default: m.OverlandEventModal }))
+);
+const BleakmoorNpcModal = lazy(() =>
+  import('./components/BleakmoorNpcModal.tsx').then((m) => ({ default: m.BleakmoorNpcModal }))
+);
+const PathDiscoveryModal = lazy(() =>
+  import('./components/PathDiscoveryModal.tsx').then((m) => ({ default: m.PathDiscoveryModal }))
+);
+const TableChatDrawer = lazy(() =>
+  import('./components/TableChatDrawer.tsx').then((m) => ({ default: m.TableChatDrawer }))
+);
+const TradeOfferModal = lazy(() =>
+  import('./components/TradeOfferModal.tsx').then((m) => ({ default: m.TradeOfferModal }))
 );
 const CampaignChronicleModal = lazy(() =>
   import('./components/CampaignChronicleModal.tsx').then((m) => ({ default: m.CampaignChronicleModal }))
@@ -650,7 +668,8 @@ export default function App() {
           scheduleTimer('boardShake', () => setBoardShake(false), 180);
         }
 
-        if (primaryEvt.d20Roll !== undefined || primaryEvt.effortRoll !== undefined) {
+        // Only show the corner Dice3DOverlay for non-clash rolls; DuelClashOverlay renders its own embedded dice
+        if (modalClashEvents.length === 0 && (primaryEvt.d20Roll !== undefined || primaryEvt.effortRoll !== undefined)) {
           setDiceEvent(primaryEvt);
           scheduleTimer(
             'diceEvent',
@@ -1386,7 +1405,7 @@ export default function App() {
   };
 
   return (
-    <>
+    <Suspense fallback={null}>
       <a href="#main-content" className="skip-link">Skip to main content</a>
       <AtmosphereLayer
         isDanger={isDanger}
@@ -1400,7 +1419,7 @@ export default function App() {
             position: 'fixed',
             top: 72,
             right: 18,
-            zIndex: 995,
+            zIndex: 'var(--z-banner, 90)' as unknown as number,
             display: 'flex',
             flexDirection: 'column',
             gap: 6,
@@ -1487,83 +1506,67 @@ export default function App() {
                   (h.ownerPlayerId === playerId || (isLeader && h.isAiCompanion))
               )
             : null;
-        if (!eligibleDonor || !failedHero) return null;
         return (
-          <div
-            style={{
-              position: 'fixed',
-              bottom: 24,
-              left: '50%',
-              transform: 'translateX(-50%)',
-              zIndex: 996,
-            }}
-          >
-            <button
-              type="button"
-              className="btn btn-gold"
-              style={{
-                padding: '10px 18px',
-                fontSize: '0.88rem',
-                fontWeight: 800,
-                boxShadow: '0 10px 30px rgba(245, 158, 11, 0.45)',
+          <Suspense fallback={null}>
+            <DuelClashOverlay
+              key={duelQueue[0].id}
+              event={duelQueue[0]}
+              queueRemaining={Math.max(0, duelQueue.length - 1)}
+              enemies={room.enemies}
+              heroes={room.heroes}
+              speedMode={combatSpeed === 'FAST' || combatSpeed === 'BOARD' ? 'FAST' : 'NORMAL'}
+              canContinue={canContinueClash}
+              continueOwnerLabel={continueOwnerLabel}
+              allyCoinDonorName={eligibleDonor?.name ?? null}
+              allyCoinTargetName={failedHero?.name ?? null}
+              onTossAllyHeroCoin={
+                eligibleDonor && failedHero
+                  ? () => {
+                      setDuelQueue((prev) => prev.slice(1));
+                      setDiceEvent(null);
+                      getSocket().emit(
+                        'combat:tossHeroCoin',
+                        { donorHeroId: eligibleDonor.id, targetHeroId: failedHero.id },
+                        (r: { ok: boolean; error?: string }) => showError(r?.error)
+                      );
+                    }
+                  : undefined
+              }
+              onImpact={(evt) => {
+                if (evt.isCrit) {
+                  triggerBanner('NAT 20 ULTIMATE!', evt.summary, 'GOLD');
+                } else if (evt.mishapText) {
+                  triggerBanner('MERCURIAL MISHAP!', evt.mishapText, 'ARCANE');
+                }
               }}
-              onClick={() => {
-                setDuelQueue((prev) => prev.slice(1));
-                getSocket().emit(
-                  'combat:tossHeroCoin',
-                  { donorHeroId: eligibleDonor.id, targetHeroId: failedHero.id },
-                  (r: { ok: boolean; error?: string }) => showError(r?.error)
+              onFinalBlowImpact={() => {
+                triggerVictoryHornOnce(
+                  pendingVictory?.id,
+                  room.lastVictorySummary?.id,
+                  duelQueue[0]?.id
                 );
               }}
-            >
-              🪙 Toss {eligibleDonor.name}&apos;s Hero Coin to Re-Roll {failedHero.name}!
-            </button>
-          </div>
+              onSpendHeroCoinReroll={() => {
+                setDuelQueue((prev) => prev.slice(1));
+                setDiceEvent(null);
+                getSocket().emit('combat:heroCoin', { mode: 'REROLL' }, (r: { ok: boolean; error?: string }) => {
+                  showError(r?.error);
+                });
+              }}
+              onContinue={() => {
+                const isLastInQueue = duelQueue.length <= 1;
+                setDuelQueue((prev) => prev.slice(1));
+                setDiceEvent(null);
+                if (isLastInQueue) {
+                  getSocket().emit('combat:continueClash', (r: { ok: boolean; error?: string }) =>
+                    showError(r?.error)
+                  );
+                }
+              }}
+            />
+          </Suspense>
         );
       })()}
-      {duelQueue[0] && (
-        <Suspense fallback={null}>
-          <DuelClashOverlay
-            key={duelQueue[0].id}
-            event={duelQueue[0]}
-            queueRemaining={Math.max(0, duelQueue.length - 1)}
-            enemies={room.enemies}
-            heroes={room.heroes}
-            speedMode={combatSpeed === 'FAST' || combatSpeed === 'BOARD' ? 'FAST' : 'NORMAL'}
-            canContinue={canContinueClash}
-            continueOwnerLabel={continueOwnerLabel}
-            onImpact={(evt) => {
-              if (evt.isCrit) {
-                triggerBanner('NAT 20 ULTIMATE!', evt.summary, 'GOLD');
-              } else if (evt.mishapText) {
-                triggerBanner('MERCURIAL MISHAP!', evt.mishapText, 'ARCANE');
-              }
-            }}
-            onFinalBlowImpact={() => {
-              triggerVictoryHornOnce(
-                pendingVictory?.id,
-                room.lastVictorySummary?.id,
-                duelQueue[0]?.id
-              );
-            }}
-            onSpendHeroCoinReroll={() => {
-              setDuelQueue((prev) => prev.slice(1));
-              getSocket().emit('combat:heroCoin', { mode: 'REROLL' }, (r: { ok: boolean; error?: string }) => {
-                showError(r?.error);
-              });
-            }}
-            onContinue={() => {
-              const isLastInQueue = duelQueue.length <= 1;
-              setDuelQueue((prev) => prev.slice(1));
-              if (isLastInQueue) {
-                getSocket().emit('combat:continueClash', (r: { ok: boolean; error?: string }) =>
-                  showError(r?.error)
-                );
-              }
-            }}
-          />
-        </Suspense>
-      )}
       {duelQueue.length === 0 && pendingVictory && (
         <Suspense fallback={null}>
           <CombatVictoryModal
@@ -1882,7 +1885,7 @@ export default function App() {
               top: 16,
               left: '50%',
               transform: 'translateX(-50%)',
-              zIndex: 120,
+              zIndex: 'var(--z-toast, 110)' as unknown as number,
               maxWidth: 'min(520px, 92vw)',
               background: 'rgba(127, 29, 29, 0.96)',
               border: '1.5px solid #f87171',
@@ -2852,7 +2855,7 @@ export default function App() {
             style={{
               position: 'fixed',
               inset: 0,
-              zIndex: 90,
+              zIndex: 'var(--z-prompt, 80)' as unknown as number,
               background: 'rgba(8, 10, 15, 0.78)',
               backdropFilter: 'blur(4px)',
               display: 'flex',
@@ -2988,6 +2991,6 @@ export default function App() {
           onReject={handleRejectCookies}
         />
       </div>
-    </>
+    </Suspense>
   );
 }

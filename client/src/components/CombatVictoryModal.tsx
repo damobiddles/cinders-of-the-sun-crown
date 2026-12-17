@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { getPendingMilestoneLevel, type BattleVictorySummary, type Hero } from '@four-zones/shared';
 import { getHeroPortrait } from '../assets/artMap.ts';
 import { ArrowRight, Coins, Sparkles, Swords, Trophy } from 'lucide-react';
@@ -11,10 +11,24 @@ interface Props {
 }
 
 export const CombatVictoryModal: React.FC<Props> = ({ summary, heroes, onChoosePerk, onContinue }) => {
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        const tag = (e.target as HTMLElement | null)?.tagName;
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'BUTTON') return;
+        e.preventDefault();
+        onContinue();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onContinue]);
+
   return (
     <div
       className="duel-clash-backdrop"
       role="dialog"
+      aria-modal="true"
       aria-label="Battle Victory and Spoils"
     >
       <div

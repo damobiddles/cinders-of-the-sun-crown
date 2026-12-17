@@ -28,7 +28,7 @@ export const TableLoadingOverlay: React.FC<Props> = ({ label, onCancel }) => {
       style={{
         position: 'fixed',
         inset: 0,
-        zIndex: 130,
+        zIndex: 'var(--z-toast, 110)' as unknown as number,
         background: 'radial-gradient(circle at 50% 42%, rgba(28, 22, 48, 0.92), rgba(7, 9, 15, 0.96))',
         backdropFilter: 'blur(8px)',
         display: 'flex',
