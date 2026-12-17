@@ -894,7 +894,10 @@ export class RoomManager {
       round: room.room.round,
       actorName: 'AI Game Master',
       actorSide: 'GM',
-      summary: `Rewards: +${xpAmount} XP & +${goldAmount}g.${levelUps.length > 0 ? ' ' + levelUps.join(' ') : ''}`,
+      summary:
+        xpAmount > 0
+          ? `Rewards: +${xpAmount} Heroic Feat${xpAmount === 1 ? '' : 's'} & +${goldAmount}g.${levelUps.length > 0 ? ' ' + levelUps.join(' ') : ''}`
+          : `Rewards: +${goldAmount}g.${levelUps.length > 0 ? ' ' + levelUps.join(' ') : ''}`,
     });
 
     return heroSummaries;
@@ -1052,7 +1055,7 @@ export class RoomManager {
         if (room.overland.expeditionStreak >= 2) {
           const pct = Math.round((streakMeta.rewardMult - 1) * 100);
           bMsgs.push(
-            `🔥 Expedition Streak ${room.overland.expeditionStreak}/5 (${streakMeta.label}): +${pct}% XP & Gold! Return to Town to bank ${room.overland.expeditionStreak * 15}g & ${room.overland.expeditionStreak * 5} Cinder Dust.`
+            `🔥 Expedition Streak ${room.overland.expeditionStreak}/5 (${streakMeta.label}): +${pct}% Gold! Return to Town to bank ${room.overland.expeditionStreak * 15}g & ${room.overland.expeditionStreak * 5} Cinder Dust.`
           );
         }
 
@@ -1138,7 +1141,7 @@ export class RoomManager {
               applyLootToHero(recipient, { ...WARD_MASTER_SIGNET });
             }
             bMsgs.push(
-              `ACT III COMPLETE — MOTHER GRISELDA BOUND IN IRON! +150g, +120 XP & ${WARD_MASTER_SIGNET.name} awarded to ${recipient?.name ?? 'the party'}!`
+              `ACT III COMPLETE — MOTHER GRISELDA BOUND IN IRON! +150g, +1 Heroic Feat & ${WARD_MASTER_SIGNET.name} awarded to ${recipient?.name ?? 'the party'}!`
             );
             this.stampHexTrace(room, {
               kind: 'BOSS_SCAR',
@@ -1172,7 +1175,7 @@ export class RoomManager {
           finalBlowHeroName: finalBlow.heroName,
           finalBlowEnemyName: finalBlow.enemyName,
           goldGained: goldGain,
-          xpGained: xpGain,
+          xpGained: overlandFeats,
           bountyNotes: bMsgs,
           heroes: heroSummaries,
           hasLootDraft: false,

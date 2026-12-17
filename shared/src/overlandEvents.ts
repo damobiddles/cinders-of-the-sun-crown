@@ -253,7 +253,7 @@ export function digBuriedTreasure(params: {
   const relic = generateProceduralLoot(rarity, exploded, rng);
   const placement = recipient ? applyLootToHero(recipient, relic) : 'BACKPACK';
 
-  const outcomeText = `Unearthed ${relic.name} (${relic.rarity ?? 'BLUE'}${exploded ? ' • EXPLODED!' : ''}) for ${recipient?.name ?? 'party'} (${placement === 'EQUIPPED' ? 'Equipped' : 'Backpack'}), plus +${goldGain}g & +${xpGain} XP!`;
+  const outcomeText = `Unearthed ${relic.name} (${relic.rarity ?? 'BLUE'}${exploded ? ' • EXPLODED!' : ''}) for ${recipient?.name ?? 'party'} (${placement === 'EQUIPPED' ? 'Equipped' : 'Backpack'}), plus +${goldGain}g!`;
 
   return {
     event: {
@@ -352,8 +352,8 @@ export const CAMP_ROLE_META: Record<CampRole, CampRoleMeta> = {
     id: 'SCOUT',
     label: 'Chart the Stars',
     icon: '🗺️',
-    shortEffect: 'Reveal Map • +15 XP',
-    description: 'Maps nearby hexes (radius 2) from the night sky and earns +15 XP for the party.',
+    shortEffect: 'Reveal Map (Radius 2)',
+    description: 'Maps nearby hexes (radius 2) from the night sky.',
   },
 };
 
@@ -461,7 +461,7 @@ export function makeWildCamp(params: {
       }
     }
     bonusXp = scouts * 15;
-    roleNotes.push(`🗺️ Charted the Stars (+${bonusXp} XP${revealed > 0 ? `, mapped ${revealed} hexes` : ''})`);
+    roleNotes.push(`🗺️ Charted the Stars (${revealed > 0 ? `mapped ${revealed} hexes` : 'area already mapped'})`);
   }
 
   normalizeHeroVitals(heroes);
@@ -497,14 +497,14 @@ export function triggerLandmarkDiscovery(params: {
     for (const h of heroes) {
       h.heroCoins = Math.min(1, h.heroCoins + 1);
     }
-    outcomeText = 'Inspired by the monument, every hero gains +1 Hero Coin and +35 XP!';
+    outcomeText = 'Inspired by the monument, every hero gains +1 Hero Coin!';
   } else if (landmark.rewardKind === 'FULL_HEAL_CLEANSE') {
     for (const h of heroes) {
       h.hp = h.maxHp;
       h.dyingTimer = null;
     }
     const cleansed = cleanseHeroAilments(heroes);
-    outcomeText = `Radiant waters restore every hero to Full HP${cleansed > 0 ? ` and cleanse ${cleansed} Wild Ailment(s)` : ''} (+35 XP)!`;
+    outcomeText = `Radiant waters restore every hero to Full HP${cleansed > 0 ? ` and cleanse ${cleansed} Wild Ailment(s)` : ''}!`;
   } else if (landmark.rewardKind === 'STAT_BLESSING') {
     const blessed = heroes[Math.floor(rng() * Math.max(1, heroes.length))];
     if (blessed) {
@@ -519,12 +519,12 @@ export function triggerLandmarkDiscovery(params: {
     const relic = generateProceduralLoot(rarity, exploded, rng);
     if (recipient) {
       const placement = applyLootToHero(recipient, relic);
-      outcomeText = `${recipient.name} unearths ${relic.name} (${relic.rarity ?? 'GREEN'}) — placed in ${placement === 'EQUIPPED' ? 'Equipped Gear' : 'Backpack'} (+35 XP)!`;
+      outcomeText = `${recipient.name} unearths ${relic.name} (${relic.rarity ?? 'GREEN'}) — placed in ${placement === 'EQUIPPED' ? 'Equipped Gear' : 'Backpack'}!`;
     }
   } else {
     goldGain = 45 + partyLevel * 5;
     xpGain = 40;
-    outcomeText = `Among the weathered stones you recover an antique coffer: +${goldGain}g & +${xpGain} XP!`;
+    outcomeText = `Among the weathered stones you recover an antique coffer: +${goldGain}g!`;
   }
 
   const event: OverlandEventState = {
@@ -1085,7 +1085,7 @@ export function rollOverlandD100(params: {
       isAmbush: false,
       xpGain: 20,
       goldGain: 12 + partyLevel * 2,
-      summary: `[d100=${roll}] Wayfarer's Cache in ${terrain}: party restores +2 HP, +${12 + partyLevel * 2}g & +20 XP!`,
+      summary: `[d100=${roll}] Wayfarer's Cache in ${terrain}: party restores +2 HP & +${12 + partyLevel * 2}g!`,
       pendingEvent: null,
     };
   }
@@ -1231,7 +1231,7 @@ export function resolveOverlandChoice(params: {
         const g = 22 + partyLevel * 4;
         newGold += g;
         xpGain = 35;
-        outcomeText = `SUCCESS (${rollTag})! Treasure d20 = ${tr.roll} → ${relic.name} (${tr.rarity}) for ${recipient?.name ?? 'party'} (${place}), plus +${g}g & +35 XP!`;
+        outcomeText = `SUCCESS (${rollTag})! Treasure d20 = ${tr.roll} → ${relic.name} (${tr.rarity}) for ${recipient?.name ?? 'party'} (${place}), plus +${g}g!`;
       } else if (choiceId === 'check_stat_combat' || choiceId === 'check_stat_trap') {
         if (bestHero) {
           bestHero.hp = bestHero.maxHp;
@@ -1244,12 +1244,12 @@ export function resolveOverlandChoice(params: {
         const marked = grantTreasureMap(overland, rng);
         xpGain = 35;
         outcomeText = marked
-          ? `SUCCESS (${rollTag})! Marked Buried Treasure (✕) at hex (${marked}) & +35 XP!`
-          : `SUCCESS (${rollTag})! Charted the hidden trail (+35 XP)!`;
+          ? `SUCCESS (${rollTag})! Marked Buried Treasure (✕) at hex (${marked})!`
+          : `SUCCESS (${rollTag})! Charted the hidden trail!`;
       } else if (choiceId === 'check_xp_coin') {
         for (const h of heroes) h.heroCoins = Math.min(1, h.heroCoins + 1);
         xpGain = 45;
-        outcomeText = `SUCCESS (${rollTag})! Every hero gains +1 Hero Coin & +45 XP!`;
+        outcomeText = `SUCCESS (${rollTag})! Every hero gains +1 Hero Coin!`;
       } else if (choiceId === 'check_heal') {
         for (const h of heroes) {
           h.hp = Math.min(h.maxHp, h.hp + 5);
@@ -1257,11 +1257,11 @@ export function resolveOverlandChoice(params: {
         }
         const cleansed = cleanseHeroAilments(heroes);
         xpGain = 30;
-        outcomeText = `SUCCESS (${rollTag})! Party restores +5 HP${cleansed > 0 ? ` and cures ${cleansed} Wild Ailment(s)` : ''} (+30 XP)!`;
+        outcomeText = `SUCCESS (${rollTag})! Party restores +5 HP${cleansed > 0 ? ` and cures ${cleansed} Wild Ailment(s)` : ''}!`;
       } else if (choiceId === 'fend_werewolf' || choiceId === 'resist_vampire') {
         for (const h of heroes) h.heroCoins = Math.min(1, h.heroCoins + 1);
         xpGain = 40;
-        outcomeText = `SUCCESS (${rollTag})! You drive the creature back into the night! Every hero gains +1 Hero Coin & +40 XP!`;
+        outcomeText = `SUCCESS (${rollTag})! You drive the creature back into the night! Every hero gains +1 Hero Coin!`;
       }
     } else {
       // FAILED SKILL CHECK — real tabletop stakes!
@@ -1309,10 +1309,10 @@ export function resolveOverlandChoice(params: {
     for (const h of heroes) h.heroCoins = Math.min(1, h.heroCoins + 1);
     xpGain = 30;
     const marked = rng() < 0.35 ? grantTreasureMap(overland, rng) : null;
-    outcomeText = `The ghostly horses gallop through cold mist and vanish! You step out at an unfamiliar stretch of wilds (${overland.currentHexId}) — inside the velvet pouch rest +1 Hero Coin each & +30 XP${marked ? `, plus a Buried Treasure ✕ marked at (${marked})!` : '!'}`;
+    outcomeText = `The ghostly horses gallop through cold mist and vanish! You step out at an unfamiliar stretch of wilds (${overland.currentHexId}) — inside the velvet pouch rest +1 Hero Coin each${marked ? ` and a Buried Treasure ✕ marked at (${marked})!` : '!'}`;
   } else if (choiceId === 'let_carriage_pass') {
     xpGain = 15;
-    outcomeText = 'You hold your ground as the eerie presence fades into the fog (+15 XP).';
+    outcomeText = 'You hold your ground as the eerie presence fades into the fog.';
   } else if (choiceId === 'gamble_bone_dice') {
     if (partyGold < 10) return { ok: false, reason: 'Requires 10g.' };
     newGold -= 10;
@@ -1330,17 +1330,17 @@ export function resolveOverlandChoice(params: {
         exploded: tr.exploded,
       };
       xpGain = 30;
-      outcomeText = `Bone Dice roll d20(${d20}) — YOU WIN! Treasure d20 = ${tr.roll} → ${relic.name} (${tr.rarity}) for ${recipient?.name ?? 'party'} (${place}) + 30 XP!`;
+      outcomeText = `Bone Dice roll d20(${d20}) — YOU WIN! Treasure d20 = ${tr.roll} → ${relic.name} (${tr.rarity}) for ${recipient?.name ?? 'party'} (${place})!`;
     } else {
       xpGain = 15;
-      outcomeText = `Bone Dice roll d20(${d20}) — the skeleton sweeps up your 10g with a bony grin (+15 XP).`;
+      outcomeText = `Bone Dice roll d20(${d20}) — the skeleton sweeps up your 10g with a bony grin.`;
     }
   } else if (choiceId === 'jackpot_path_relic') {
     const pathItem = rollUnownedPathItem(heroes, undefined, rng);
     xpGain = 40;
     if (pathItem) {
       discoveredPathItem = pathItem;
-      outcomeText = `RARE PATH RELIC UNEARTHED: ${pathItem.name} (${pathItem.pathId} Path)! Decide who will claim it (+40 XP)!`;
+      outcomeText = `RARE PATH RELIC UNEARTHED: ${pathItem.name} (${pathItem.pathId} Path)! Decide who will claim it!`;
     } else {
       const { rarity, exploded } = rollExplodingRarity(partyLevel + 3, true, rng);
       const relic = generateProceduralLoot(rarity, exploded, rng);
@@ -1361,7 +1361,7 @@ export function resolveOverlandChoice(params: {
     cleanseHeroAilments(heroes);
     xpGain = 50;
     outcomeText =
-      'FOURFOLD DAWNWATCH BLESSING! Every hero gains +1 Permanent Stat, Full HP, Full Cleanse, +1 Hero Coin & +50 XP!';
+      'FOURFOLD DAWNWATCH BLESSING! Every hero gains Full HP, Full Sanity, Full Cleanse, +1 Hero Coin & +60g!';
   } else if (choiceId === 'jackpot_vault_hoard') {
     const tr = rollWildernessTreasureDie(rng, 4, 15);
     const recipient = heroes[Math.floor(rng() * Math.max(1, heroes.length))] ?? heroes[0];
@@ -1378,20 +1378,20 @@ export function resolveOverlandChoice(params: {
     newGold += g;
     xpGain = 45;
     const marked = grantTreasureMap(overland, rng);
-    outcomeText = `SUN-CROWN VAULT LOOTED! Treasure d20 = ${tr.roll} → ${relic.name} (${tr.rarity}) → ${recipient?.name ?? 'party'} (${place}), +${g}g, +45 XP${marked ? ` & Buried Treasure ✕ marked at (${marked})` : ''}!`;
+    outcomeText = `SUN-CROWN VAULT LOOTED! Treasure d20 = ${tr.roll} → ${relic.name} (${tr.rarity}) → ${recipient?.name ?? 'party'} (${place}), +${g}g${marked ? ` & Buried Treasure ✕ marked at (${marked})` : ''}!`;
   } else if (choiceId === 'salute') {
     for (const h of heroes) h.heroCoins = Math.min(1, h.heroCoins + 1);
     xpGain = 20;
-    outcomeText = 'You honor the fallen. Every hero gains +1 Hero Coin & +20 XP!';
+    outcomeText = 'You honor the fallen. Every hero gains +1 Hero Coin!';
   } else if (choiceId === 'salvage') {
     const g = 28 + partyLevel * 4;
     newGold += g;
     xpGain = 25;
-    outcomeText = `You recover ${g}g in stamped Dawnwatch coin and +25 XP.`;
+    outcomeText = `You recover ${g}g in stamped Dawnwatch coin.`;
   } else if (choiceId === 'study') {
     for (const h of heroes) h.hp = Math.min(h.maxHp, h.hp + 2);
     xpGain = 35;
-    outcomeText = 'You study the ancient lore: +35 XP & +2 HP to the party.';
+    outcomeText = 'You study the ancient lore and catch your breath: +2 HP to the party.';
   } else if (choiceId === 'shatter') {
     const g = 22 + partyLevel * 3;
     newGold += g;
@@ -1401,27 +1401,27 @@ export function resolveOverlandChoice(params: {
   } else if (choiceId === 'listen') {
     for (const h of heroes) h.hp = Math.min(h.maxHp, h.hp + 4);
     xpGain = 30;
-    outcomeText = 'Warm fire and fellowship mend your spirits: +4 HP to all heroes & +30 XP.';
+    outcomeText = 'Warm fire and fellowship mend your spirits: +4 HP to all heroes.';
   } else if (choiceId === 'tip') {
     if (partyGold < 10) return { ok: false, reason: 'Requires 10g.' };
     newGold -= 10;
     for (const h of heroes) h.heroCoins = Math.min(1, h.heroCoins + 1);
     xpGain = 50;
-    outcomeText = 'Your generosity is repaid tenfold (-10g): +50 XP & +1 Hero Coin to every hero!';
+    outcomeText = 'Your generosity is repaid tenfold (-10g): +1 Hero Coin to every hero!';
   } else if (choiceId === 'tip_map') {
     if (partyGold < 10) return { ok: false, reason: 'Requires 10g.' };
     newGold -= 10;
     xpGain = 35;
     const marked = grantTreasureMap(overland, rng);
     outcomeText = marked
-      ? `The chronicler marks Buried Treasure (✕) at hex (${marked}) (-10g, +35 XP)!`
-      : 'He shares secret trails (-10g, +35 XP)!';
+      ? `The chronicler marks Buried Treasure (✕) at hex (${marked}) (-10g)!`
+      : 'He shares secret trails (-10g)!';
   } else if (choiceId === 'map_free') {
     xpGain = 25;
     const marked = grantTreasureMap(overland, rng);
     outcomeText = marked
-      ? `Treasure Map acquired! A glowing ✕ has been marked at hex (${marked}) (+25 XP)!`
-      : 'You chart the nearby wilds (+25 XP)!';
+      ? `Treasure Map acquired! A glowing ✕ has been marked at hex (${marked})!`
+      : 'You chart the nearby wilds!';
   } else if (choiceId === 'pry_bold') {
     const lucky = rollDie(20, rng) >= 9;
     if (lucky) {
@@ -1441,7 +1441,7 @@ export function resolveOverlandChoice(params: {
   } else if (choiceId === 'leave_safe') {
     newGold += 20;
     xpGain = 15;
-    outcomeText = 'Discretion wins the day: +20g in loose silver & +15 XP.';
+    outcomeText = 'Discretion wins the day: +20g in loose silver.';
   } else if (choiceId === 'drink') {
     for (const h of heroes) h.hp = Math.min(h.maxHp, h.hp + 4);
     const cleansed = cleanseHeroAilments(heroes);
